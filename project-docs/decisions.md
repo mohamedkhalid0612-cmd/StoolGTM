@@ -10,7 +10,7 @@
 | D-06 ✅ | Design | Provide the approved UI design prompt (**received 2026-11-23**, see `design-direction.md`) | Reference image received (style only); no prompt yet | A prompt describing the app screens (PRD §6.4: approval view, company detail, import, lists, queue) in the reference's style | — | — | All screens | **Yes: M1** | — | OPEN |
 | D-07 | Brand | Product name and logo | PRD has no product name | Owner supplies name + SVG logo (light/dark) | Keep working name "GTM Research Agent" for now | A working name may need renaming later | App shell, titles, emails | **Yes: M1 shell** | — | OPEN |
 | D-08 | Repo | GitHub repository URL | Owner is creating the repo | Private repo; `main` protected; required CI checks | — | — | Sessions, PRs, CI | **Yes: M0 push** | — | OPEN |
-| D-09 | Process | Who merges PRs | Five sessions open PRs | Coordinator merges after CI passes and review; owner approves each milestone Green Gate | Owner merges every PR | Owner-merges is slower but gives full control | Speed | No | — | OPEN |
+| D-09 ✅ | Process | Who merges PRs (**decided: coordinator merges**) | Five sessions open PRs | Coordinator merges after CI passes and review; owner approves each milestone Green Gate | Owner merges every PR | Owner-merges is slower but gives full control | Speed | No | — | OPEN |
 | D-10 | Integration | Invitation email provider | FR-ORG-2 needs invitations; PRD names none | Supabase built-in email for dev; Resend for the pilot | Postmark; Supabase only (rate-limited) | Built-in is free but limited | M1 invites | No (dev uses built-in) | — | OPEN |
 | D-11 ✅ | Frontend | UI kit and font (**decided by the UI prompt: Tailwind, Framer Motion, Lucide, Inter**) | PRD v2 names none | Tailwind CSS + shadcn/ui; a free font closest to the reference, approved by owner | Plain Tailwind; another kit | shadcn/ui speeds accessible components | All screens | **Yes: M1 design system** | — | OPEN |
 | D-12 | Tooling | Package manager | Not specified | npm (ships with Node) | pnpm | pnpm faster but one more tool | Lockfile | No (npm provisional) | — | PROVISIONAL |
@@ -56,6 +56,7 @@
 | P-15 | Landing copy rewritten to describe what StoolGTM really does; no claims of enrichment, verified emails, automated or LinkedIn outreach, sequences | 2026-11-23 | Owner |
 | P-16 | Stats, testimonials and logos only as clearly labelled placeholders | 2026-11-23 | Owner |
 | P-17 | Frontend stack: Tailwind CSS, Framer Motion, Lucide React, Inter | 2026-11-23 | Owner (UI prompt) |
+| P-20 | Owner permission given 2026-11-23: start Milestone 1 when the GitHub token is fixed and CI passes; coordinator merges PRs (D-09) | 2026-11-23 | Owner |
 | P-19 | App shell uses a plain text wordmark "StoolGTM" (Inter) until the owner supplies a logo (closes DQ-01; AS-04 still open, non-blocking) | 2026-11-23 | Owner |
 | P-18 | Cloud dev project is in Tokyo (ap-northeast-1): acceptable for development only; staging/production region decided under D-14 (EU recommended) | 2026-11-23 | Coordinator (recorded) |
 | P-13 | Supabase cloud project connected with the new publishable/secret keys; verified 2026-11-23 (auth 200, database API 200, fake key 401) | 2026-11-23 | Coordinator (verified) |
