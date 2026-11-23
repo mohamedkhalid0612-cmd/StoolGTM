@@ -1,0 +1,177 @@
+/**
+ * Code-side verification of AI proposals (FR-PRV-2, FR-RES-6, PRD §13.3). The AI never decides what is verified.
+ * Pure functions on strings, small CPU footprint (indexOf on normalized text, no HTML parsing).
+ *
+ * Rules:
+ *  1. The snippet must appear in the page text (whitespace-normalized; quotes/dashes folded; surrounding ellipses ignored).
+ *     Not found => label AI_HYPOTHESIS, and no snippet or URL is kept.
+ *  2. The claim must be supported by the snippet (numbers in the claim appear in the snippet; >= half of the claim's
+ *     significant words, compared by 4-letter stem, appear). Not supported => AI_HYPOTHESIS.
+ *  3. The stored snippet is at most 300 characters, cut around the claim, on word boundaries.
+ *  4. Date: the proposed published_on, else a date found near the snippet. Older than the ICP freshness months => STALE.
+ *  5. Two VERIFIED_SOURCE findings for the same `field` with different numeric values => both CONFLICTING.
+ */
+import { Finding, SNIPPET_MAX_CHARS, type ExtractionProposal } from "../contracts/research";
+
+export const normalizeText = (s: string): string =>
+  s
+    .replace(/[‘’‚′]/g, "'")
+    .replace(/[“”„″]/g, '"')
+    .replace(/[–—−]/g, "-")
+    .replace(/ /g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const stripEllipses = (s: string): string => s.replace(/^(\.{3}|…|\s)+/, "").replace(/(\.{3}|…|\s)+$/, "");
+
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const MONTH_RE = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+
+function monthIndex(name: string): number {
+  const p = name.toLowerCase().slice(0, 3);
+  return MONTHS.findIndex((m) => m.startsWith(p));
+}
+const iso = (y: number, m: number, d: number): string => `${String(y).padStart(4, "0")}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+const lastDay = (y: number, m: number): number => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+const validDate = (y: number, m: number, d: number): boolean => y >= 1990 && y <= 2100 && m >= 0 && m < 12 && d >= 1 && d <= lastDay(y, m);
+
+/** Find the first date in a text: ISO, "2 May 2024", "May 2, 2024", or "May 2024" (month only => last day of that month). */
+export function parseDateNear(text: string): string | null {
+  let m = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(text);
+  if (m && validDate(+m[1], +m[2] - 1, +m[3])) return iso(+m[1], +m[2] - 1, +m[3]);
+  m = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+${MONTH_RE}\\.?,?\\s+(\\d{4})\\b`, "i").exec(text);
+  if (m && validDate(+m[3], monthIndex(m[2]), +m[1])) return iso(+m[3], monthIndex(m[2]), +m[1]);
+  m = new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})\\b`, "i").exec(text);
+  if (m && validDate(+m[3], monthIndex(m[1]), +m[2])) return iso(+m[3], monthIndex(m[1]), +m[2]);
+  m = new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{4})\\b`, "i").exec(text);
+  if (m && validDate(+m[2], monthIndex(m[1]), 1)) return iso(+m[2], monthIndex(m[1]), lastDay(+m[2], monthIndex(m[1])));
+  return null;
+}
+
+/** True when `publishedOn` (YYYY-MM-DD) is older than `freshnessMonths` before `now`. */
+export function isStale(publishedOn: string, now: Date, freshnessMonths: number): boolean {
+  const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - freshnessMonths, now.getUTCDate()));
+  const d = new Date(`${publishedOn}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.getTime() < cutoff.getTime();
+}
+
+const STOP = new Set(["with", "from", "that", "this", "have", "has", "will", "their", "they", "your", "about", "into", "over", "also", "been", "were", "which"]);
+const stems = (s: string): Set<string> =>
+  new Set(
+    (s.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [])
+      .filter((w) => !STOP.has(w) && !/^\d+$/.test(w))
+      .map((w) => w.slice(0, 4)),
+  );
+const numbers = (s: string): string[] => (s.match(/\d[\d,.]*/g) ?? []).map((n) => n.replace(/[,.]+$/, "").replace(/,/g, ""));
+
+/** Claim supported by snippet? Numbers must all appear; at least half of the claim's significant words must appear. */
+export function isClaimSupported(claim: string, snippet: string): boolean {
+  const snipNums = new Set(numbers(snippet));
+  for (const n of numbers(claim)) if (!snipNums.has(n)) return false;
+  const claimStems = stems(claim);
+  if (claimStems.size === 0) return true;
+  const snipStems = stems(snippet);
+  let hit = 0;
+  for (const s of claimStems) if (snipStems.has(s)) hit += 1;
+  return hit / claimStems.size >= 0.5;
+}
+
+/** Cut `snippet` to <= max chars, centred on the first claim word found, on word boundaries. */
+export function truncateAroundClaim(snippet: string, claim: string, max: number = SNIPPET_MAX_CHARS): string {
+  if (snippet.length <= max) return snippet;
+  const lower = snippet.toLowerCase();
+  let anchor = 0;
+  const words = (claim.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []).sort((a, b) => b.length - a.length);
+  for (const w of words) {
+    const i = lower.indexOf(w);
+    if (i >= 0) {
+      anchor = i + Math.floor(w.length / 2);
+      break;
+    }
+  }
+  let start = Math.max(0, Math.min(anchor - Math.floor(max / 2), snippet.length - max));
+  let end = start + max;
+  if (start > 0) {
+    const sp = snippet.indexOf(" ", start);
+    if (sp >= 0 && sp < anchor) start = sp + 1;
+  }
+  if (end < snippet.length) {
+    const sp = snippet.lastIndexOf(" ", end);
+    if (sp > anchor) end = sp;
+  }
+  return snippet.slice(start, end).trim();
+}
+
+export interface VerifyContext {
+  pageText: string;
+  sourceUrl: string;
+  /** ISO datetime of retrieval. */
+  retrievedAt: string;
+  now: Date;
+  freshnessMonths: number;
+  newId?: () => string;
+}
+
+type Proposed = ExtractionProposal["findings"][number];
+
+const defaultId = (): string => globalThis.crypto.randomUUID();
+
+/** Verify one proposed finding against the fetched page text and return a contract Finding. */
+export function verifyFinding(p: Proposed, ctx: VerifyContext): Finding {
+  const newId = ctx.newId ?? defaultId;
+  const base = { id: newId(), claim: p.claim, ...(p.field ? { field: p.field } : {}), ...(p.signal_type ? { signal_type: p.signal_type } : {}) };
+  const page = normalizeText(ctx.pageText);
+  const wanted = stripEllipses(normalizeText(p.snippet));
+  const at = wanted.length >= 8 ? page.indexOf(wanted) : -1; // case-sensitive, exact after normalization
+  if (at < 0 || !isClaimSupported(p.claim, wanted)) {
+    return Finding.parse({ ...base, label: "AI_HYPOTHESIS" }); // no snippet, no URL: nothing pretends to be sourced
+  }
+  const snippet = truncateAroundClaim(wanted, p.claim);
+  const nearby = page.slice(Math.max(0, at - 200), at + wanted.length + 200);
+  const publishedOn = p.published_on ?? parseDateNear(nearby) ?? undefined;
+  const label = publishedOn && isStale(publishedOn, ctx.now, ctx.freshnessMonths) ? "STALE" : "VERIFIED_SOURCE";
+  return Finding.parse({
+    ...base,
+    label,
+    source_url: ctx.sourceUrl,
+    retrieved_at: ctx.retrievedAt,
+    snippet,
+    ...(publishedOn ? { published_on: publishedOn } : {}),
+  });
+}
+
+/** Verify a whole extraction proposal: findings are checked; hypotheses are stored as AI_HYPOTHESIS without a snippet. */
+export function verifyExtraction(proposal: ExtractionProposal, ctx: VerifyContext): Finding[] {
+  const newId = ctx.newId ?? defaultId;
+  const out = proposal.findings.map((f) => verifyFinding(f, ctx));
+  for (const h of proposal.hypotheses) out.push(Finding.parse({ id: newId(), claim: h.claim, label: "AI_HYPOTHESIS" }));
+  return out;
+}
+
+/** Default value extractor for conflict detection: the sorted numbers in the claim, or null if none. */
+export function numericValue(f: Finding): string | null {
+  const n = numbers(f.claim);
+  return n.length ? [...new Set(n)].sort().join("|") : null;
+}
+
+/**
+ * Detect conflicting values for the same `field` across VERIFIED_SOURCE findings (possibly from several pages).
+ * All findings in a conflicting group become CONFLICTING (both sides kept, never silently picked).
+ * STALE and AI_HYPOTHESIS findings never take part: an old value differing from a fresh one is expected.
+ */
+export function markConflicts(findings: Finding[], valueOf: (f: Finding) => string | null = numericValue): Finding[] {
+  const groups = new Map<string, { f: Finding; v: string }[]>();
+  for (const f of findings) {
+    if (f.label !== "VERIFIED_SOURCE" || !f.field) continue;
+    const v = valueOf(f);
+    if (v === null) continue;
+    const g = groups.get(f.field) ?? [];
+    g.push({ f, v });
+    groups.set(f.field, g);
+  }
+  const conflicting = new Set<string>();
+  for (const g of groups.values()) {
+    if (new Set(g.map((x) => x.v)).size > 1) for (const x of g) conflicting.add(x.f.id);
+  }
+  return findings.map((f) => (conflicting.has(f.id) ? { ...f, label: "CONFLICTING" as const } : f));
+}
