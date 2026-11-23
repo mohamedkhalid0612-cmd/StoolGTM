@@ -276,7 +276,35 @@ _No entries yet._
 
 ## Backend API + DB (ERR-BE-xxx)
 
-_No entries yet._
+### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote
+
+| Field | Value |
+|-------|-------|
+| Reported by | WS-BE |
+| Tags | #tooling #windows #bash |
+| Symptom | A multi-file `cat > file <<'EOF'` command aborted before writing anything |
+| Exact error message | `/usr/bin/bash: -c: line N: unexpected EOF while looking for matching ''' ` |
+| Where | Bash tool on Windows, heredoc content containing apostrophes (for example in comments) |
+| Root cause | The tool wrapper mis-parses long heredocs that contain apostrophes |
+| Fix | Create files with the editor Write tool, not shell heredocs |
+| Verified by | Files written and `npm run check` green |
+| Prevention | Avoid heredocs with apostrophes; use Write |
+| Related | ERR-CO-006 |
+
+### ERR-BE-002: `npm ci` exceeds the 2 minute tool timeout
+
+| Field | Value |
+|-------|-------|
+| Reported by | WS-BE |
+| Tags | #npm #tooling |
+| Symptom | `npm ci` in a fresh worktree was moved to the background; `node_modules` was partial (no `.bin`, no `next/dist/docs`) until it finished |
+| Exact error message | none (`Command did not complete within its 120000ms timeout`) |
+| Where | Fresh git worktree on Windows |
+| Root cause | Cold npm cache, about 380 packages |
+| Fix | Run `npm ci` in the background and wait for completion before reading `node_modules/next/dist/docs` |
+| Verified by | `npm run check` and `npm run build` pass |
+| Prevention | Always start `npm ci` with a long timeout or in the background |
+| Related | — |
 
 ## Research & AI pipeline (ERR-AI-xxx)
 
