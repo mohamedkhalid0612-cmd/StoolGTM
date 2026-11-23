@@ -20,7 +20,8 @@
     "supabase": "node node_modules/supabase/dist/supabase.js",
     "cloud": "node scripts/supabase-cloud.mjs",
     "push": "node scripts/git-auth.mjs push",
-    "git": "node scripts/git-auth.mjs git"
+    "git": "node scripts/git-auth.mjs git",
+    "pr": "node scripts/gh-pr.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.12.0",
