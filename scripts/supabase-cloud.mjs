@@ -53,11 +53,24 @@ switch (cmd) {
     // --yes is passed only when the owner has confirmed the change (CLI consent rule)
     run(["db", "push", `--remote=${env.SUPABASE_DB_URL}`, ...rest]);
     break;
+  case "db:query": {
+    // Read-only by default. Pass --write (and --yes after owner confirmation) to allow changes.
+    need("SUPABASE_DB_URL");
+    const write = rest.includes("--write");
+    const args = rest.filter((a) => a !== "--write");
+    run(["db", "query", `--remote=${env.SUPABASE_DB_URL}`, ...(write ? [] : ["--read-only"]), ...args]);
+    break;
+  }
   case "functions:deploy":
     need("SUPABASE_ACCESS_TOKEN");
     if (!projectRef) { console.error("Could not read the project ref from NEXT_PUBLIC_SUPABASE_URL"); process.exit(2); }
-    if (!rest[0]) { console.error("Usage: npm run cloud -- functions:deploy <function-name>"); process.exit(2); }
-    run(["functions", "deploy", rest[0], "--project-ref", projectRef, "--use-api"], { SUPABASE_ACCESS_TOKEN: env.SUPABASE_ACCESS_TOKEN });
+    if (!rest[0]) { console.error("Usage: npm run cloud -- functions:deploy <function-name> [--no-verify-jwt] [--yes]"); process.exit(2); }
+    run(["functions", "deploy", rest[0], "--project-ref", projectRef, "--use-api", ...rest.slice(1)], { SUPABASE_ACCESS_TOKEN: env.SUPABASE_ACCESS_TOKEN });
+    break;
+  case "functions:delete":
+    need("SUPABASE_ACCESS_TOKEN");
+    if (!projectRef || !rest[0]) { console.error("Usage: npm run cloud -- functions:delete <function-name> [--yes]"); process.exit(2); }
+    run(["functions", "delete", rest[0], "--project-ref", projectRef, ...rest.slice(1)], { SUPABASE_ACCESS_TOKEN: env.SUPABASE_ACCESS_TOKEN });
     break;
   case "secrets:set": {
     need("SUPABASE_ACCESS_TOKEN");
@@ -67,6 +80,6 @@ switch (cmd) {
     break;
   }
   default:
-    console.error("Commands: status | db:push:dry | db:push | functions:deploy <name> | secrets:set NAME...");
+    console.error("Commands: status | db:push:dry | db:push [--yes] | db:query [--write] [--yes] <sql|-f file> | functions:deploy <name> [flags] | functions:delete <name> [--yes] | secrets:set NAME...");
     process.exit(2);
 }

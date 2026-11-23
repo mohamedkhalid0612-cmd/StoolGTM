@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Deno code (Edge Functions and Edge spikes) is checked by Deno, not by the Node/Next.js toolchain
+    "supabase/functions/**",
+    "scripts/spikes/edge/**",
   ]),
 ]);
 

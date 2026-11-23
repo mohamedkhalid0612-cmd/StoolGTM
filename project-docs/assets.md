@@ -7,7 +7,7 @@
 | AS-01 | UI design prompt | Visual direction for every screen | Text | All screens | M1 | **Yes** | **Received 2026-11-23** |
 | AS-02 | UI reference image | Visual style | Image (received 2026-11-23); **style only**: layout, spacing, typography, colour, card and button style | All screens | M1 | — | Received |
 | AS-03 | Product name | App shell, page titles, emails | Text | Header, `<title>`, invitation emails | M1 | **Yes (shell)** | **Received: StoolGTM** |
-| AS-04 | Logo, light and dark | App shell | SVG, plus PNG 512×512 | Header, sign-in page | M1 | **Yes (shell)** | Missing |
+| AS-04 | Logo, light and dark | App shell | SVG, plus PNG 512×512 | Header, sign-in page | M1 | No (text wordmark approved, P-19) | Missing; replace wordmark when supplied |
 | AS-05 | Favicon | Browser tab | SVG, or ICO 32/48 px | `<head>` | M1 | No | Missing |
 | AS-06 | Brand colours | Theme tokens | Hex values | Tailwind theme | M1 | No | **Received (UI prompt)** |
 | AS-07 | Font | Typography | Inter (open licence) | Theme | M1 | No | **Decided: Inter** |

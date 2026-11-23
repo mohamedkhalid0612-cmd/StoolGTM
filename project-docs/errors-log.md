@@ -20,6 +20,8 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-007 | `refusing to allow a Personal Access Token to create or update workflow ... without 'workflow' scope` | Git push | #git #github #auth |
 | ERR-CO-008 | `Write access to repository not granted` / `returned error: 403` | Git push | #git #github #auth |
 | ERR-CO-009 | `42501 permission denied for table ...` (even with the secret key) | Supabase grants | #supabase #grants |
+| ERR-CO-010 | Queue message "visible again immediately" in a timing test | Testing (pgmq) | #supabase #pgmq #testing |
+| ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
 
 ## Entry template
 
@@ -198,6 +200,40 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `node scripts/spikes/sp04-email-rule.mjs` → 7/7 PASS |
 | Prevention | Every migration that creates a table must have a matching `sec` migration with grants; WS-SEC checks this in review |
 | Related | CR-001 |
+
+### ERR-CO-010: Queue redelivery test gave a false result because the timeout was shorter than the CLI start-up time
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M0 (spike SP-03) |
+| Reported by | Coordinator |
+| Tags | #supabase #pgmq #testing |
+| Symptom | A message read with a 3-second visibility timeout was "visible again immediately" |
+| Exact error message | None: `visible: 1` where 0 was expected |
+| Where | Separate `npm run cloud -- db:query` calls, each taking several seconds to start |
+| How to reproduce | Use a visibility timeout shorter than the delay between two CLI calls |
+| Root cause | The test, not pgmq: more than 3 s passed between the read and the re-read |
+| Fix | Re-ran with a 20 s timeout and a 25 s wait: hidden while in flight (0 visible), redelivered after timeout (read_ct 2) |
+| Verified by | SP-03 rerun output, 2026-11-23 |
+| Prevention | Make timing tests' windows much longer than the tooling's own latency; record the first invalid run instead of hiding it |
+| Related | SP-03 in `architecture.md` |
+
+### ERR-CO-011: Typecheck failed on Deno Edge Function code
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M0 |
+| Reported by | Coordinator |
+| Tags | #typescript #deno #edge-function #ci |
+| Symptom | `npm run check` failed after adding the spike Edge Function |
+| Exact error message | `error TS2307: Cannot find module 'npm:@anthropic-ai/sdk@1.12.0'` and `error TS2304: Cannot find name 'Deno'` |
+| Where | `tsc --noEmit` over `supabase/functions/**` |
+| How to reproduce | Put Deno code under the Next.js TypeScript project without excluding it |
+| Root cause | Edge Functions run on Deno (`npm:` specifiers, `Deno` global); the Node/Next.js `tsconfig` cannot type them |
+| Fix | Excluded `supabase/functions` and `scripts/spikes/edge` from `tsconfig.json` and ESLint; spike moved to `scripts/spikes/edge/` after deletion from Supabase |
+| Verified by | `npm run check` exit 0; `npm run build` exit 0 |
+| Prevention | WS-AI adds a Deno config and a `deno check` step for `supabase/functions` in M3 (coordinator adds it to CI) |
+| Related | — |
 
 ## Frontend (ERR-FE-xxx)
 

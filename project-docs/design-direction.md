@@ -65,6 +65,6 @@
 
 | # | Question | Blocking |
 |---|----------|----------|
-| DQ-01 | Logo file (SVG) for StoolGTM, or approval to use a plain text wordmark "StoolGTM" in Inter until the logo exists | M1 app shell (blocking) |
+| DQ-01 ✅ | Plain text wordmark "StoolGTM" in Inter approved until the logo exists (P-19) | Closed |
 | DQ-02 | Real photos for the final CTA, or keep a product visual | M1b (non-blocking) |
 | DQ-03 | Social media accounts for the footer | M1b (non-blocking) |

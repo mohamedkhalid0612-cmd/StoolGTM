@@ -1,6 +1,6 @@
 # M0: Foundation & Contracts (no UI)
 
-> Status: **NOT STARTED** · Gate: 🟡 needs GitHub URL (D-08)
+> Status: **COMPLETE (🟡)** · Gate: 🟡 PASS WITH NON-BLOCKING ISSUES (see `validation-report.md`); push + GitHub CI pending (M0-I1)
 
 ## Goal
 

@@ -103,7 +103,7 @@
 | NFR-SEC-2 | P0 | Another organization's record returns 404, logged `CROSS_ORG_ACCESS_DENIED` | M1 | WS-SEC | — | Milestone tests | NOT RUN |
 | NFR-SEC-3 | P0 | Role checks on every privileged action | M1 | WS-SEC | — | Milestone tests | NOT RUN |
 | NFR-SEC-4 | P0 | Exports contain only the organization's approved drafts | M5 | WS-SEC | — | Milestone tests | NOT RUN |
-| NFR-SEC-5 | P0 | Secrets (Supabase service key, Claude key, Firecrawl key, mailbox tokens if P1) only in server-side environment variables; never in the browser, code, logs or documents | M0 | WS-SEC | — | Milestone tests | NOT RUN |
+| NFR-SEC-5 | P0 | Secrets (Supabase service key, Claude key, Firecrawl key, mailbox tokens if P1) only in server-side environment variables; never in the browser, code, logs or documents | M0 | WS-SEC | `scripts/safety-scan/scan.mjs`, `.gitignore`, `.env.example` | Milestone tests + T-M0-01 | PASS (M0, 2026-11-23) |
 | NFR-SEC-6 | P0 | HTTPS only; Supabase Auth sessions expire; passwords handled only by Supabase Auth | M1 | WS-SEC | — | Milestone tests | NOT RUN |
 | NFR-UX-1 | P0 | New Admin completes setup (ICP + lists) in ≤ 20 minutes without help | M1 | WS-FE | — | Milestone tests | NOT RUN |
 | NFR-UX-2 | P0 | Every status has a one-sentence plain-English explanation | M6 | WS-FE | — | Milestone tests | NOT RUN |

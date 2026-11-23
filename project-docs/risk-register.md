@@ -31,6 +31,7 @@
 | RK11 | Costs run away | M | M | Caps, warnings, cancellation, caching | WS-BE | Open |
 | RK17 | Queue or pg_cron behaviour differs from expectations | M | M | Spike SP-03 | WS-AI | Open |
 | RK18 | Hugging Face Space downtime | M | L | Jobs independent of the Space | Coordinator | Open |
+| RK28 | Edge Function 2 s CPU limit exceeded by heavy page parsing | M | M | One company per run; Firecrawl markdown (no HTML parsing); keep checks linear; measure CPU in M3 | WS-AI | Open |
 | RK19 | Firecrawl configuration drifts to stealth/auto proxy | L | H | Single wrapper; CI scan; guardrail metric = 0 | WS-SEC | Open |
 
 ## Product, adoption and compliance risks

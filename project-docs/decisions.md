@@ -56,6 +56,7 @@
 | P-15 | Landing copy rewritten to describe what StoolGTM really does; no claims of enrichment, verified emails, automated or LinkedIn outreach, sequences | 2026-11-23 | Owner |
 | P-16 | Stats, testimonials and logos only as clearly labelled placeholders | 2026-11-23 | Owner |
 | P-17 | Frontend stack: Tailwind CSS, Framer Motion, Lucide React, Inter | 2026-11-23 | Owner (UI prompt) |
+| P-19 | App shell uses a plain text wordmark "StoolGTM" (Inter) until the owner supplies a logo (closes DQ-01; AS-04 still open, non-blocking) | 2026-11-23 | Owner |
 | P-18 | Cloud dev project is in Tokyo (ap-northeast-1): acceptable for development only; staging/production region decided under D-14 (EU recommended) | 2026-11-23 | Coordinator (recorded) |
 | P-13 | Supabase cloud project connected with the new publishable/secret keys; verified 2026-11-23 (auth 200, database API 200, fake key 401) | 2026-11-23 | Coordinator (verified) |
 

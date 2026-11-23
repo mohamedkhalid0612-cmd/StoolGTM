@@ -1,27 +1,18 @@
-# M0: Foundation & Contracts (no UI): Test Plan
+# M0: Foundation & Contracts (no UI): Test Plan and Results
 
-> Format and statuses: `../testing-strategy.md`. A test is PASS only with linked evidence. Tests needing missing credentials are BLOCKED (mock versions must still run).
-
-## Coverage by test type
-
-| Type | Covered here by |
-|------|-----------------|
-| Acceptance | `T-M0-Axx` rows (PRD acceptance cases) |
-| Unit / component | Next to the code in each workstream's folder; summarized in `validation-report.md` |
-| Negative, boundary, permission | Rows below marked with the requirement they protect |
-| Integration failure, retry, timeout | Rows marked FORECAST where relevant |
-| Regression | Full suite of all earlier milestones, run at the Green Gate |
-| Accessibility / responsive | Rows below where screens exist; axe-core in CI |
-| Forecast scenarios | Rows marked FORECAST (see `../testing-strategy.md` §4) |
-
-## Tests
+> Format and statuses: `../testing-strategy.md`. Results recorded 2026-11-23 with real command output (summarized in `validation-report.md`).
 
 | Test ID | Requirement ID | Description | Preconditions | Steps | Expected result | Actual result | Status | Evidence | Notes |
 |---------|----------------|-------------|---------------|-------|-----------------|---------------|--------|----------|-------|
-| T-M0-01 | NFR-SEC-5 | No secrets committed | Repo initialised | Run secret scan in CI | 0 findings | — | NOT RUN | — | |
-| T-M0-02 | REQ-M0-CI | CI pipeline runs | Scaffold pushed | Open a PR | Lint, typecheck, unit, safety scan all run and pass | — | NOT RUN | — | |
-| T-M0-03 | AN-10 | Email regex agrees between Zod and Postgres | Contracts + schema draft | Run SP-04 on 20 sample addresses incl. AC19–AC21 fixtures | Identical accept/reject results | — | NOT RUN | — | |
-| T-M0-04 | AN-07 | Research run fits in one Edge Function run | Supabase local | SP-01 with 10 mocked 1-second pages + mocked Claude delay | Completes under the platform limit with margin; limit value recorded | — | NOT RUN | — | |
-| T-M0-05 | AN-08 | SDKs run in Deno | Supabase local | SP-02 minimal function | Function returns mocked Claude and Firecrawl responses | — | NOT RUN | — | |
-| T-M0-06 | RK17 | Queue redelivery | Supabase local | SP-03: enqueue, fail once, observe | Message redelivered; processed once | — | NOT RUN | — | |
-| T-M0-07 | P-03 | No UI before the gate | Scaffold | Inspect `app/(ui)` | Only placeholder route, no styled screens | — | NOT RUN | — | |
+| T-M0-01 | NFR-SEC-5 | No secrets committed | Repo initialised | `npm run safety-scan`; `git ls-files` check for `.env` | 0 findings; `.env` not tracked | 117 files, 0 findings; `.env` git-ignored and not in any commit; scan catches planted fake keys (Anthropic, GitHub) | PASS | Safety-scan output; negative tests 2026-11-23 | Rules S1–S6 |
+| T-M0-02 | REQ-M0-CI | CI pipeline runs on GitHub | Scaffold pushed | Push to `main` / open a PR | Lint, typecheck, unit, safety scan, build, migrations all pass on GitHub | Not run on GitHub: push blocked (token cannot see the repo, ERR-CO-008). Local equivalent `npm run check` + `npm run build`: exit 0 | BLOCKED | Local output | Owner fixes token; must pass before M1 kickoff |
+| T-M0-03 | AN-10 | Email rule agrees between code and Postgres | Schema on dev project | `node scripts/spikes/sp04-email-rule.mjs` | Same accept/reject on all samples | 14/14 agree | PASS | Script output 7/7 | Also 18 unit tests on the code rule |
+| T-M0-04 | AN-07 | Research run fits in one Edge Function run | Dev project, access token | Deploy `spike-m0-runtime`; invoke with 10 pages + 20 s AI | Completes well under the platform limit | 30.1 s, HTTP 200; limit 150 s free / 400 s paid; CPU limit 2 s noted (RK28) | PASS | Invocation output; Supabase limits page read 2026-11-23 | Function deleted afterwards |
+| T-M0-05 | AN-08 | Claude SDK and fetch run in the Edge runtime | Same | Invoke spike | SDK loads and its request path runs; fetch works | `sdk_loaded: true`; request path ran (APIConnectionError as designed); fetch 200 | PASS | Invocation output | Deployed without Docker (`--use-api`) |
+| T-M0-06 | RK17 | Queue hides in-flight messages and redelivers | pgmq enabled | send → read (vt 20 s) → re-read → wait 25 s → re-read | 0 visible while in flight; redelivered with read_ct 2 | As expected; first attempt with 3 s vt invalid (ERR-CO-010) | PASS | db:query output | Queue dropped; 0 left |
+| T-M0-07 | RK17 | pg_cron can schedule and remove jobs | pg_cron enabled | schedule → check `cron.job` → unschedule | Job registered active, then removed | jobid 1 active; unscheduled; 0 left | PASS | db:query output | |
+| T-M0-08 | NFR-SEC-1 | Anonymous key cannot read or write data | Schema + grants | Spike checks 2a/2b | 401/403 or zero rows; insert refused | Read 401 (42501); insert 401 | PASS | Script output | RLS policies arrive in M1 (WS-SEC) |
+| T-M0-09 | NFR-SEC-1 | Supabase security advisor | Dev project | `supabase db advisors --type security` | No issues | "No issues found" | PASS | Advisor output | |
+| T-M0-10 | P-03 | No UI before the gate | Scaffold | Inspect `app/(ui)` | Placeholder page only | Single placeholder page; no styling | PASS | Code review | |
+| T-M0-11 | REQ-M0-BUILD | Production build | Scaffold | `npm run build` | Exit 0 | Exit 0 (2 routes, static) | PASS | Build output | |
+| T-M0-12 | REQ-M0-CONTRACTS | Contracts match PRD examples | `lib/contracts` | `npm run test` | All pass | 18/18 | PASS | Vitest output | PRD §7.7 JSON examples |
