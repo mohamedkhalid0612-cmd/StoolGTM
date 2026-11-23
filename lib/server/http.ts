@@ -1,0 +1,46 @@
+/** Thin HTTP helpers shared by every route handler. */
+import { unstable_rethrow } from "next/navigation";
+import type { ZodType } from "zod";
+import { ApiError } from "./errors";
+
+const NO_STORE = { "Cache-Control": "no-store" };
+
+export function json(data: unknown, status = 200): Response {
+  return Response.json(data, { status, headers: NO_STORE });
+}
+
+export function noContent(): Response {
+  return new Response(null, { status: 204, headers: NO_STORE });
+}
+
+/** Validates a request body with a contract schema; failures become VALIDATION_FAILED with per-field messages. */
+export async function parseBody<T>(req: Request, schema: ZodType<T>): Promise<T> {
+  let raw: unknown;
+  try {
+    raw = await req.json();
+  } catch {
+    throw new ApiError("VALIDATION_FAILED", "The request body must be valid JSON.", { _: "The request body must be valid JSON." });
+  }
+  const parsed = schema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  const fields: Record<string, string> = {};
+  for (const issue of parsed.error.issues) {
+    const key = issue.path.length ? issue.path.join(".") : "_";
+    if (!(key in fields)) fields[key] = issue.message;
+  }
+  throw new ApiError("VALIDATION_FAILED", "Some fields are missing or invalid.", fields);
+}
+
+/** Wraps a handler so every failure leaves as an ApiError body. Unknown errors never leak details. */
+export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response>) {
+  return async (...args: A): Promise<Response> => {
+    try {
+      return await fn(...args);
+    } catch (e) {
+      if (e instanceof ApiError) return Response.json(e.toBody(), { status: e.status, headers: NO_STORE });
+      unstable_rethrow(e); // let Next.js internal signals (dynamic rendering) through
+      console.error("Unhandled API error:", e instanceof Error ? e.name : "unknown");
+      return Response.json(new ApiError("INTERNAL", "Something went wrong. Please try again.").toBody(), { status: 500, headers: NO_STORE });
+    }
+  };
+}
