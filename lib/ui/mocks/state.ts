@@ -1,0 +1,61 @@
+/**
+ * In-memory mock backend state for UI development before WS-BE merges (NEXT_PUBLIC_UI_MOCK=1) and for tests.
+ * Never active in normal builds: the mock provider only loads when the flag is set.
+ */
+import type { Member } from "@/lib/contracts/org";
+import type { IcpVersion } from "@/lib/contracts/icp";
+import type { Role } from "@/lib/contracts/status";
+
+export interface MockDb {
+  signedIn: boolean;
+  hasOrg: boolean;
+  orgName: string;
+  user: { id: string; email: string };
+  roles: Role[];
+  members: Member[];
+  icpVersions: IcpVersion[];
+}
+
+const STORAGE_KEY = "stoolgtm.mock.v1";
+
+export function isMockMode(): boolean {
+  return process.env.NEXT_PUBLIC_UI_MOCK === "1";
+}
+
+export function createMockDb(overrides: Partial<MockDb> = {}): MockDb {
+  const roles = (process.env.NEXT_PUBLIC_UI_MOCK_ROLES?.split(",").filter(Boolean) as Role[] | undefined) ?? ["admin"];
+  return {
+    signedIn: process.env.NEXT_PUBLIC_UI_MOCK_SIGNED_IN === "1",
+    hasOrg: true,
+    orgName: "Northwind Agency (sample)",
+    user: { id: "u_1", email: "asha@example.com" },
+    roles,
+    members: [
+      { user_id: "u_1", email: "asha@example.com", roles: ["admin", "researcher", "reviewer"], status: "active" },
+      { user_id: "u_2", email: "daniel@example.com", roles: ["researcher"], status: "active" },
+      { user_id: "u_3", email: "meera@example.com", roles: ["reviewer"], status: "invited" },
+    ],
+    icpVersions: [],
+    ...overrides,
+  };
+}
+
+export const mockDb: MockDb = createMockDb();
+
+/** Browser only: keep mock state across the hard navigations used for sign-out. */
+export function loadMockDb(): void {
+  try {
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    if (raw) Object.assign(mockDb, JSON.parse(raw));
+  } catch {
+    /* storage unavailable: keep defaults */
+  }
+}
+
+export function saveMockDb(): void {
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(mockDb));
+  } catch {
+    /* storage unavailable */
+  }
+}
