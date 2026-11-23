@@ -6,7 +6,7 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL(".", import.meta.url)) } },
   test: {
     include: ["**/*.test.ts", "**/*.test.tsx"],
-    exclude: ["node_modules/**", ".next/**", "supabase/functions/**"],
+    exclude: ["node_modules/**", ".next/**", ".claude/**", "supabase/functions/**"],
     environment: "node",
   },
 });

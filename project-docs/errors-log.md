@@ -21,6 +21,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-008 | `Write access to repository not granted` / `returned error: 403` | Git push | #git #github #auth |
 | ERR-CO-009 | `42501 permission denied for table ...` (even with the secret key) | Supabase grants | #supabase #grants |
 | ERR-CO-010 | Queue message "visible again immediately" in a timing test | Testing (pgmq) | #supabase #pgmq #testing |
+| ERR-CO-013 | `require() style import is forbidden` in `.claude/worktrees/.../.next/...` | Lint across worktrees | #eslint #worktree |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
 
@@ -251,6 +252,23 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | (pending) API returns the run conclusion |
 | Prevention | Include Actions, Checks and Commit statuses (Read) when creating the project token |
 | Related | ERR-CO-007, ERR-CO-008 |
+
+### ERR-CO-013: Lint, typecheck and tests in one checkout scan other sessions' worktrees
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 (integration) |
+| Reported by | Coordinator |
+| Tags | #eslint #worktree #ci #tooling |
+| Symptom | `npm run check` on the main checkout failed with hundreds of lint errors while reviewing PR #1 |
+| Exact error message | `error A require() style import is forbidden @typescript-eslint/no-require-imports` in `...\.claude\worktrees\ws-be-m1-api-db71ee\.next\serverpp\_global-error\page.js` |
+| Where | Local main checkout; agent worktrees live in `.claude/worktrees/` INSIDE the project folder |
+| How to reproduce | Any session runs `npm run build` in its worktree; then run `npm run lint` in the parent checkout |
+| Root cause | ESLint, tsc and Vitest of the parent checkout walked into the nested worktrees and linted their generated `.next` output |
+| Fix | Excluded `.claude/**` in `eslint.config.mjs`, `tsconfig.json` and `vitest.config.mts`; added `.claude/worktrees/` to `.gitignore`. No worktree content had been committed (0 tracked `.claude` files) |
+| Verified by | `npm run check` on main exit 0 after the fix |
+| Prevention | Any new tool that walks the tree (scan scripts, formatters, test runners) must skip `.claude/` and `.next/` |
+| Related | PR #1 review |
 
 ## Frontend (ERR-FE-xxx)
 

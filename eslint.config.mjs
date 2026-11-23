@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     // Deno code (Edge Functions and Edge spikes) is checked by Deno, not by the Node/Next.js toolchain
+    ".claude/**", // agent worktrees and local settings (each session checks its own checkout)
     "supabase/functions/**",
     "scripts/spikes/edge/**",
   ]),
