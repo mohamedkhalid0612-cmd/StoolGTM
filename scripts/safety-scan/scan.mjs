@@ -89,9 +89,65 @@ if (existsSync(envExample) && !/^SEND_AFTER_APPROVAL_ENABLED=false\s*$/m.test(re
   add("S6 F1 switch off by default", envExample, "SEND_AFTER_APPROVAL_ENABLED must be false");
 }
 
+// ---------- Database rules S7–S9 (owned by WS-SEC; NFR-SEC-1, RK03) ----------
+// Parsing is deliberately simple: comments are stripped before matching, statements are split on ";".
+// Dollar-quoted function bodies are handled for S9 only. Fixture tests: tests/security/safety-scan.test.ts.
+const migrationFiles = files.filter((f) => /^supabase\/migrations\/[^/]+\.sql$/.test(rel(f)));
+const stripSqlComments = (sql) => sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+const unquote = (id) => id.replace(/"/g, "").toLowerCase();
+const bareName = (id) => unquote(id).replace(/^public\./, "");
+
+for (const f of migrationFiles) {
+  const raw = readFileSync(f, "utf8");
+  const sql = stripSqlComments(raw);
+
+  // S7: every table created in a migration is also put under Row-Level Security in the same migration.
+  const createTable = /create\s+table\s+(?:if\s+not\s+exists\s+)?((?:"?[\w]+"?\.)?"?[\w]+"?)/gi;
+  for (const m of sql.matchAll(createTable)) {
+    const name = bareName(m[1]);
+    if (name.includes(".")) continue; // only the public schema (the default) is application data
+    const enable = new RegExp(`alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?(?:"?public"?\\.)?"?${name}"?\\s+enable\\s+row\\s+level\\s+security`, "i");
+    if (!enable.test(sql)) add("S7 table without RLS", f, `table "${name}" is created but never gets "enable row level security" in the same migration`);
+  }
+
+  // S8: policies are never public. Each needs "to <role>" without anon/public, and no "using (true)".
+  for (const chunk of raw.split(";")) {
+    if (!/create\s+policy/i.test(stripSqlComments(chunk))) continue;
+    if (/--\s*allow-public\b/i.test(chunk)) continue; // explicit, coordinator-reviewed exception
+    const stmt = stripSqlComments(chunk).replace(/\s+/g, " ").trim();
+    const name = /create\s+policy\s+("[^"]+"|\S+)/i.exec(stmt)?.[1] ?? "?";
+    const to = /\bto\s+([\w",\s]+?)(?=\s+(?:using|with\s+check)\b|$)/i.exec(stmt);
+    if (!to) add("S8 policy must name roles", f, `policy ${name} has no "to" clause (defaults to public, which includes anon)`);
+    else if (/\b(anon|public)\b/i.test(to[1])) add("S8 no public policy", f, `policy ${name} is granted to anon/public without "-- allow-public"`);
+    if (/\b(using|with\s+check)\s*\(\s*(true|1\s*=\s*1)\s*\)/i.test(stmt)) add("S8 no always-true policy", f, `policy ${name} uses an always-true condition without "-- allow-public"`);
+  }
+
+  // S9: SECURITY DEFINER functions must pin search_path (header or trailing options; the body is skipped).
+  const fnStart = /create\s+(?:or\s+replace\s+)?function\b/gi;
+  for (const m of sql.matchAll(fnStart)) {
+    const rest = sql.slice(m.index);
+    const dollar = /\$([A-Za-z_]\w*)?\$/.exec(rest);
+    let header;
+    let tail = "";
+    if (dollar) {
+      header = rest.slice(0, dollar.index);
+      const bodyEnd = rest.indexOf(dollar[0], dollar.index + dollar[0].length);
+      const after = bodyEnd === -1 ? "" : rest.slice(bodyEnd + dollar[0].length);
+      tail = after.slice(0, after.indexOf(";") === -1 ? undefined : after.indexOf(";"));
+    } else {
+      header = rest.slice(0, rest.indexOf(";") === -1 ? undefined : rest.indexOf(";"));
+    }
+    const opts = `${header} ${tail}`;
+    if (/security\s+definer/i.test(opts) && !/\bset\s+search_path\b/i.test(opts)) {
+      const fname = /function\s+("?[\w.]+"?)/i.exec(header)?.[1] ?? "?";
+      add("S9 security definer needs search_path", f, `function ${fname} is SECURITY DEFINER without "set search_path"`);
+    }
+  }
+}
+
 if (violations.length) {
   console.error(`Safety scan FAILED: ${violations.length} violation(s)`);
   for (const v of violations) console.error(`  [${v.rule}] ${v.file}: ${v.detail}`);
   process.exit(1);
 }
-console.log(`Safety scan passed: ${files.length} files checked against rules S1–S6.`);
+console.log(`Safety scan passed: ${files.length} files checked against rules S1–S9.`);
