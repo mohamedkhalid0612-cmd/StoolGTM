@@ -2,6 +2,7 @@
 
 | Date | Milestone | Change | By |
 |------|-----------|--------|----|
+| 2026-11-23 | M0 → M1 | Token fixed; 8 commits pushed to `origin/main`; CI #1 green (owner-confirmed); M0 test T-M0-02 closed; M0 Green Gate 🟡 with non-blocking issues. Five M1 workstream sessions launched by the coordinator (P-20) | Coordinator |
 | 2026-11-23 | M0 | Spikes SP-01–SP-03 PASS on the dev project (Edge runtime, timing, Claude SDK, fetch, queue redelivery, pg_cron); security advisor clean; Deno code excluded from Node checks; M0 test results, implementation, issues and validation reports written: **M0 🟡** (push/CI pending token fix) | Coordinator |
 | 2026-11-23 | M0 | Schema draft + grants migrations applied to the Supabase dev project (owner-confirmed); verification and spike SP-04 7/7 PASS. UI prompt received: `design-direction.md`, CR-002 (landing page M1b), decisions P-14 to P-18 | Coordinator |
 | 2026-11-23 | M0 | Next.js 16.4.6 scaffold (placeholder page only); dependencies installed (0 vulnerabilities); `lib/contracts` with 18 passing tests; Supabase initialised (`project_id = stoolgtm`); schema draft migration with RLS enabled deny-by-default; safety scan S1–S6 (verified to catch planted violations); CI workflow; README; `.gitattributes` (LF). Git initialised and staged; **not yet committed or pushed** (waiting for commit email and private repo) | Coordinator |

@@ -6,11 +6,11 @@
 
 | Result | Date | Approved by owner |
 |--------|------|-------------------|
-| 🟡 **PASS WITH NON-BLOCKING ISSUES**, with one **pre-condition for M1 kickoff**: the first push must succeed and CI must pass on GitHub (M0-I1) | 2026-11-23 | Pending |
+| 🟡 **PASS WITH NON-BLOCKING ISSUES** (pre-condition met: push done, CI #1 green; remaining issues M0-I2 to M0-I7 are non-blocking) | 2026-11-23 | Owner approved starting M1 (P-20) |
 
 ## Test results
 
-11 PASS · 1 BLOCKED (T-M0-02: GitHub CI, waiting for the owner's token fix) · 0 FAIL · 0 NOT RUN. Details in `test.md`.
+12 PASS · 0 BLOCKED · 0 FAIL · 0 NOT RUN (T-M0-02 closed: CI #1 green on GitHub). Details in `test.md`.
 
 ## Checklist
 

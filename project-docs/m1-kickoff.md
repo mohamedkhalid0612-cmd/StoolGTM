@@ -7,9 +7,9 @@
 | # | Condition | Status |
 |---|-----------|--------|
 | 1 | Owner permission to start M1 | ✅ Given 2026-11-23 (P-20) |
-| 2 | GitHub token sees StoolGTM with Contents/Workflows/Pull requests = Read and write (ERR-CO-008); first push done | ⏳ Owner action |
-| 3 | GitHub CI green on `main` (closes M0-I1, T-M0-02) | ⏳ After 2 |
-| 4 | Coordinator dependency PR merged: Tailwind CSS 4.3.5 (+ @tailwindcss/postcss, postcss), Framer Motion 14.14.0, Lucide React 1.78.0 (Inter is added by WS-FE via next/font, no package). Prepared on branch `coord/m1-dependencies`, checks green locally | ⏳ Merge after 3 |
+| 2 | GitHub token sees StoolGTM with Contents/Workflows/Pull requests = Read and write; first push done | ✅ Done 2026-11-23 |
+| 3 | GitHub CI green on `main` (closes M0-I1, T-M0-02) | ✅ CI #1 green (owner screenshot) |
+| 4 | Coordinator dependency PR merged: Tailwind CSS 4.3.5 (+ @tailwindcss/postcss, postcss), Framer Motion 14.14.0, Lucide React 1.78.0 (Inter is added by WS-FE via next/font, no package). Prepared on branch `coord/m1-dependencies`, checks green locally | ✅ Merged to `main` in commit 0813aba (CI green) |
 | 5 | `main` protected: required checks "app" and "database"; merges by coordinator (D-09 decided) | ⏳ Owner sets branch protection on GitHub after the first push |
 | 6 | UI gate inputs (prompt, reference, name, wordmark) | ✅ Done (D-06, P-19) |
 
