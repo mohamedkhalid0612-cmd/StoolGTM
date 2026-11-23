@@ -30,7 +30,9 @@
 | Idempotency | One active run per company (unique index); completed work detected on redelivery |
 | Security | RLS on every organization table; service key never in the browser |
 | Privacy | Hosting region to be chosen with the project (GDPR: EU/UK region recommended) |
-| Test environment | Supabase CLI local stack |
+| Test environment | Supabase **cloud dev project** (CR-001; no local Docker). Tests create `test_`-prefixed organizations and delete them afterwards. CI also checks migrations on a throwaway database on GitHub's runner |
+| Projects | Dev (current project) · Staging (separate project, M7) · Production (separate, after pilot decision) |
+| CLI access | `SUPABASE_DB_URL` (session-pooler connection string) for `db push`; `SUPABASE_ACCESS_TOKEN` (personal access token) for Edge Function deploys and secrets. Both secret, `.env` only |
 | Failure behaviour | Jobs wait in the queue; UI shows status; nothing lost |
 | Monitoring | Run-log tables; Supabase dashboard |
 | Cost | Free tier for build; paid tier for pilot backups (PRD §11.5) |

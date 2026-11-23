@@ -17,6 +17,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-004 | PDF page count suddenly drops; text shrinks | Docs build | #css #pdf |
 | ERR-CO-005 | `ERESOLVE ... peer @supabase/supabase-js@"^2.114.0" from @supabase/ssr` | Dependencies | #npm #supabase |
 | ERR-CO-006 | `'Lead' is not recognized as an internal or external command` / `Cannot find module 'D:\supabase\...'` | Tooling (Windows path with `&`) | #windows #npm #path |
+| ERR-CO-007 | `refusing to allow a Personal Access Token to create or update workflow ... without 'workflow' scope` | Git push | #git #github #auth |
 
 ## Entry template
 
@@ -144,6 +145,23 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `npm run typecheck` and `npm run lint` exit 0; `supabase init` finished |
 | Prevention | Keep scripts in the `node node_modules/...` form. Better long-term fix: clone the repo into a folder without special characters (e.g. `D:\StoolGTM`) |
 | Related | `supabase init` also generated `project_id` from the folder name; set to `stoolgtm` |
+
+### ERR-CO-007: Push rejected because the saved GitHub token lacks the `workflow` scope
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M0 |
+| Reported by | Coordinator |
+| Tags | #git #github #ci #auth |
+| Symptom | First `git push` reached GitHub (authentication succeeded) but the branch was refused |
+| Exact error message | `! [remote rejected] main -> main (refusing to allow a Personal Access Token to create or update workflow '.github/workflows/ci.yml' without 'workflow' scope)` |
+| Where | `git push -u origin main`, Windows, Git Credential Manager using a saved Personal Access Token |
+| How to reproduce | Push any commit that adds or changes a file under `.github/workflows/` with a token that has no `workflow` scope |
+| Root cause | GitHub requires the `workflow` scope (classic token) or "Workflows: Read and write" (fine-grained token) to change CI files |
+| Fix | Owner updates the token's permissions (or signs in again through the browser); coordinator does not change saved credentials |
+| Verified by | (pending) successful push |
+| Prevention | When creating tokens for this project, include `repo` + `workflow` (classic) or Contents + Workflows read/write (fine-grained) |
+| Related | — |
 
 ## Frontend (ERR-FE-xxx)
 

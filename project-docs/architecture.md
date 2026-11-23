@@ -35,6 +35,7 @@ LinkedIn: never automated. Send-after-approval (P1): separate send service, off 
 | Contracts first | Shapes shared between UI, API and functions live in `lib/contracts` (Zod) and change only through a coordinator PR |
 | Data is never instructions | Page text, CSV notes and names go to Claude only inside a marked data block |
 | Fail safe | When unsure, stop and hand to a human (`NEEDS_RESOLUTION`, `RESTRICTED`, holds) |
+| Cloud dev project (CR-001) | No local Docker. The current Supabase project is **development only**; staging and production are separate projects. Never run destructive resets against the cloud; migrations are forward-only |
 
 ## 3. Components
 
@@ -74,12 +75,14 @@ PRD §7.9: browser uses only the anon key and the user's session; API routes che
 
 ## 7. Technical spikes (M0)
 
+Per **CR-001**, spikes run against the Supabase **cloud dev project** (no local Docker).
+
 | Spike | Question | Method | Result |
 |-------|----------|--------|--------|
-| SP-01 (AN-07) | Does research for one company (≤10 pages at 1 request/second + one Claude call) fit inside one Edge Function run? | Local Supabase Edge Function with mocked 1-second page delays and a mocked Claude delay; then the platform limit checked in Supabase docs | NOT RUN |
-| SP-02 (AN-08) | Do `@anthropic-ai/sdk` and a plain `fetch` Firecrawl call work inside Deno Edge Functions? | Minimal function importing the SDK via `npm:`; call mocked endpoints | NOT RUN |
-| SP-03 | Do Supabase Queues + pg_cron trigger the function reliably and redeliver on failure? | Local Supabase: enqueue, fail once, observe retry | NOT RUN |
-| SP-04 (AN-10) | Do the Postgres regex and the Zod rule agree on the AC19–AC21 fixtures? | Run both on the same 20 sample addresses | NOT RUN |
+| SP-01 (AN-07) | Does research for one company (≤10 pages at 1 request/second + one Claude call) fit inside one Edge Function run? | Deploy a spike function to the dev project that simulates 10 one-second page fetches plus a mocked Claude delay; record duration; compare with the platform limit in Supabase docs | NOT RUN (needs `SUPABASE_ACCESS_TOKEN`) |
+| SP-02 (AN-08) | Do `@anthropic-ai/sdk` and a plain `fetch` Firecrawl call work inside Deno Edge Functions? | Deployed spike function imports the SDK via `npm:` and calls a stub endpoint | NOT RUN (needs `SUPABASE_ACCESS_TOKEN`) |
+| SP-03 | Do Supabase Queues + pg_cron trigger the function reliably and redeliver on failure? | In the dev project: enqueue, fail once, observe redelivery | NOT RUN (needs `SUPABASE_DB_URL` + token) |
+| SP-04 (AN-10) | Do the Postgres regex and the Zod rule agree on the AC19–AC21 fixtures? | Run both on the same sample addresses (SQL against the dev database) | NOT RUN (needs `SUPABASE_DB_URL`) |
 
 **Fallback if SP-01 to SP-03 fail:** run the pipeline from a Next.js API route triggered by pg_cron. This is a material change and needs a change request and the owner's approval.
 

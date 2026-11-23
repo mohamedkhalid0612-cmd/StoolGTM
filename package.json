@@ -18,9 +18,7 @@
     "safety-scan": "node scripts/safety-scan/scan.mjs",
     "check": "npm run lint && npm run typecheck && npm run test && npm run safety-scan",
     "supabase": "node node_modules/supabase/dist/supabase.js",
-    "db:start": "node node_modules/supabase/dist/supabase.js start",
-    "db:stop": "node node_modules/supabase/dist/supabase.js stop",
-    "db:reset": "node node_modules/supabase/dist/supabase.js db reset"
+    "cloud": "node scripts/supabase-cloud.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.12.0",

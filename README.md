@@ -12,14 +12,18 @@ Next.js 16 (React 19, TypeScript) · Supabase (PostgreSQL + Row-Level Security, 
 
 ## Getting started
 
-Requirements: Node.js 20.9+, Docker Desktop (for local Supabase), Git.
+Requirements: Node.js 20.9+, Git. **No Docker needed**: development uses the Supabase cloud dev project (change request CR-001).
 
 ```bash
 npm install
-cp .env.example .env      # then fill in your own values; .env is git-ignored
-npm run db:start          # local Supabase in Docker (applies supabase/migrations)
-npm run dev               # http://localhost:3000
+cp .env.example .env            # fill in your own values; .env is git-ignored
+npm run cloud -- status         # shows which credentials are present (never their values)
+npm run cloud -- db:push:dry    # preview pending migrations for the cloud dev project
+npm run cloud -- db:push        # apply them
+npm run dev                     # http://localhost:3000
 ```
+
+The current Supabase project is for **development only**; staging and production are separate projects.
 
 ## Checks (same as CI)
 

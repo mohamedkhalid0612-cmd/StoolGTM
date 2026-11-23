@@ -23,6 +23,16 @@
 | Safety scans | Script in CI (no send route with F1 off; no stealth proxy option; no banned packages; no secrets in repo) | WS-SEC | Every PR |
 | Smoke | Health check + login + one import on staging | WS-QA | M7 and every deploy |
 
+### Database and Edge Function tests without Docker (CR-001)
+
+| Rule | Detail |
+|------|--------|
+| Where they run | The Supabase cloud **dev** project |
+| Isolation | Each test run creates organizations named `test_<run-id>_…` and deletes them in teardown; tests never touch non-test organizations |
+| No resets | Never run `supabase db reset` or drop tables in the cloud project |
+| Migration check first | CI's database job applies all migrations to a throwaway database on GitHub's runner before anything is pushed to the cloud |
+| Edge Functions | Tested after `supabase functions deploy` to the dev project, with mocked external services |
+
 ## 3. Test record format (used in every `test.md`)
 
 | Field | Meaning |
