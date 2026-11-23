@@ -272,7 +272,57 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 
 ## Frontend (ERR-FE-xxx)
 
-_No entries yet._
+### ERR-FE-001: Tailwind theme does not compile: no postcss.config.mjs in the repo
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 |
+| Reported by | WS-FE |
+| Tags | #frontend #tailwind #config |
+| Symptom | Tailwind 4 and `@tailwindcss/postcss` were installed but no PostCSS config existed, so `@import "tailwindcss"` would not be processed |
+| Exact error message | None (found by reading Next.js docs `01-getting-started/11-css.md` and listing the repo root) |
+| Where | Repo root (coordinator-owned root configs) |
+| How to reproduce | `ls postcss.config.*` on `main` |
+| Root cause | The dependency PR added packages but not the config |
+| Fix | WS-FE added a minimal `postcss.config.mjs` (one plugin) in its own commit: a flagged deviation from folder ownership. Coordinator may keep or replace it |
+| Verified by | `npm run build` passes and styles render (screenshots in `evidence/fe/`) |
+| Prevention | Dependency PRs that add a build plugin include its config |
+| Related | coordination.md section 2 |
+
+### ERR-FE-002: msw service worker cannot register in the in-app browser
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 |
+| Reported by | WS-FE |
+| Tags | #frontend #msw #mock |
+| Symptom | Mock mode stuck on "Starting sample data…" |
+| Exact error message | `[MSW] Failed to register the Service Worker: ... An unknown error occurred when fetching the script.` |
+| Where | Local dev, `NEXT_PUBLIC_UI_MOCK=1`, Claude in-app browser |
+| How to reproduce | Start dev with the flag and open any page |
+| Root cause | Service workers cannot be registered in that browser pane |
+| Fix | Mock mode now wraps `window.fetch` and answers `/api/*` with msw `getResponse` and the same handlers; no worker file shipped |
+| Verified by | Screenshots and axe run in mock mode |
+| Prevention | Mock mode has no service-worker dependency |
+| Related | none |
+
+### ERR-FE-003: Skip-link wrapper became a grid item and broke the desktop layout
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 |
+| Reported by | WS-FE |
+| Tags | #frontend #layout #a11y |
+| Symptom | At 1280px the sidebar and content were squeezed into the wrong columns |
+| Exact error message | None (seen in screenshot) |
+| Where | `components/shell/AppShell.tsx` |
+| How to reproduce | Wrap the skip link in a plain `<nav>` inside the `md:grid` container |
+| Root cause | A new element became the first grid cell (added to fix axe `region`) |
+| Fix | `className="contents"` on the wrapper |
+| Verified by | Screenshot `icp-form-1280.png` and axe run (0 violations) |
+| Prevention | Review screenshots at 1280 after any shell change |
+| Related | none |
+
 
 ## Backend API + DB (ERR-BE-xxx)
 
