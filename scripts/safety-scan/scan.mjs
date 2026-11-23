@@ -33,6 +33,9 @@ const SECRET_PATTERNS = [
   [/sb_secret_[A-Za-z0-9_-]{10,}/, "Supabase secret key"],
   [/sk-ant-[A-Za-z0-9_-]{10,}/, "Anthropic API key"],
   [/\bfc-[A-Za-z0-9]{20,}/, "Firecrawl API key"],
+  [/\bgithub_pat_[A-Za-z0-9_]{20,}/, "GitHub fine-grained token"],
+  [/\bghp_[A-Za-z0-9]{20,}/, "GitHub classic token"],
+  [/\bsbp_[A-Za-z0-9]{20,}/, "Supabase personal access token"],
   [/eyJhbGciOi[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}/, "JWT (possible legacy Supabase key)"],
   [/postgres(ql)?:\/\/[^:\s]+:(?!postgres@)[^@\s]{6,}@/, "Postgres connection string with a password"],
 ];

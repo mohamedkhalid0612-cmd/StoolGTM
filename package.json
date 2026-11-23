@@ -18,7 +18,9 @@
     "safety-scan": "node scripts/safety-scan/scan.mjs",
     "check": "npm run lint && npm run typecheck && npm run test && npm run safety-scan",
     "supabase": "node node_modules/supabase/dist/supabase.js",
-    "cloud": "node scripts/supabase-cloud.mjs"
+    "cloud": "node scripts/supabase-cloud.mjs",
+    "push": "node scripts/git-auth.mjs push",
+    "git": "node scripts/git-auth.mjs git"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.12.0",
