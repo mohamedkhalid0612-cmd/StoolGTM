@@ -369,4 +369,8 @@ _No entries yet._
 
 ## QA & test infrastructure (ERR-QA-xxx)
 
-_No entries yet._
+| ID | Date | What happened | Cause | Fix / status |
+|----|------|---------------|-------|--------------|
+| ERR-QA-001 | 2026-11-23 | `npm ci` and a schema-reading command exceeded the 120 s tool timeout in the worktree | Slow first install on Windows; default tool timeout | Re-ran in the background; completed. No product impact. |
+| ERR-QA-002 | 2026-11-23 | A shell command mixing a heredoc and `node -e '...'` failed to parse and ran nothing | Quoting error in my command | Used the file tools instead. No files affected. |
+| ERR-QA-003 | 2026-11-23 | Live suites could not be executed by WS-QA | By rule: no Supabase credentials in the worktree; only the coordinator runs live tests | Suites skip cleanly and are listed for the coordinator in `tests/acceptance/README.md`. Live behaviour is UNVERIFIED. |

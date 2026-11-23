@@ -1,0 +1,18 @@
+record_id,company_name,domain,country,employees,source_of_record,collected_on,contact_role,contact_email,notes
+S01,Northwind Logistics Ltd,northwind.example,GB,120,Own CRM export,2026-10-01,Head of Operations,,
+S02,Acme Retail Inc,acme..example,US,80,Manual research,2026-10-02,,,
+S03,Ghostworks Ltd,ghostworks.invalid,GB,40,Event contact,2026-09-15,,,
+S04,Bluefin Freight Ltd,bluefin.example,GB,60,Own CRM export,2026-10-01,,,
+S05,Bluefin Freight Ltd,bluefin.example,GB,60,Own CRM export,2026-10-01,,,
+S06,Harbor Supply Co,https://www.harborsupply.example/,US,200,Manual research,2026-10-05,,,
+S07,Crescent Retail Ltd,crescent.example,GB,90,Own CRM export,2026-10-06,,,
+S08,Ironclad Storage LLC,ironclad.example,US,150,Manual research,2026-10-07,,,
+S09,Quietpine Traders Ltd,quietpine.example,GB,25,Event contact,2026-10-08,,,
+S10,Tallow Retail Ltd,tallow.example,GB,45,Manual research,2026-10-09,,,
+S11,Marigold Foods Ltd,shop.marigold.example,GB,300,Own CRM export,2026-10-10,,,
+S12,Pinecrest Logistics Ltd,pinecrest.example,GB,110,Own CRM export,2026-10-11,,,
+S13,Sam Patel Trading,sampatel.example,GB,1,Event contact,2026-10-12,Owner,sam.patel@freemail.example,Sole trader
+S14,Oakridge Distribution Inc,oakridge.example,US,70,Manual research,2026-10-13,,,
+S15,Lumen Wholesale Ltd,lumen.example,GB,400,Manual research,2026-10-14,,,
+S16,Falke Logistik GmbH,falke.example,DE,180,Own CRM export,2026-10-15,,,
+S17,Vantage Parcel Ltd,vantage.example,GB,95,Own CRM export,2026-10-16,,,
