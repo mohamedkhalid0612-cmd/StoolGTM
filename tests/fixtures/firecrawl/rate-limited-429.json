@@ -1,0 +1,15 @@
+{
+  "_note": "Provider rate limit (forecast: Firecrawl 429).",
+  "request": {
+    "url": "https://northwind.example/",
+    "formats": [
+      "markdown"
+    ],
+    "proxy": "basic"
+  },
+  "status": 429,
+  "response": {
+    "success": false,
+    "error": "Rate limit exceeded"
+  }
+}

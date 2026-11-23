@@ -1,0 +1,44 @@
+{
+  "_note": "PRD s4.3 S8: draft d_9 version 1 as the validator passes it. segments cite only f_12 and f_14.",
+  "draft": {
+    "draft_id": "d_9",
+    "company_id": "c_101",
+    "version": 1,
+    "subject": "Your new Leeds warehouse",
+    "segments": [
+      {
+        "type": "statement",
+        "text": "Congratulations on opening your new Leeds warehouse this October.",
+        "fact_ids": [
+          "f_12"
+        ]
+      },
+      {
+        "type": "statement",
+        "text": "With six roles open on your careers page, it looks like a busy season.",
+        "fact_ids": [
+          "f_14"
+        ]
+      },
+      {
+        "type": "question",
+        "text": "Is the new site changing how you plan warehouse operations?",
+        "fact_ids": []
+      },
+      {
+        "type": "sender_statement",
+        "text": "We help logistics teams like yours launch new sites with clear, fast websites for recruiting and customers.",
+        "fact_ids": []
+      },
+      {
+        "type": "question",
+        "text": "Would a 15-minute call next week be useful?",
+        "fact_ids": []
+      }
+    ],
+    "validator": {
+      "passed": true,
+      "errors": []
+    }
+  }
+}

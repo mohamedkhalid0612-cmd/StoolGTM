@@ -1,0 +1,21 @@
+{
+  "_note": "Assumed Firecrawl /scrape response shape (QA fixture). WS-AI's wrapper tests pin the real shape. Reserved domain only.",
+  "request": {
+    "url": "https://northwind.example/services",
+    "formats": [
+      "markdown"
+    ],
+    "proxy": "basic"
+  },
+  "response": {
+    "success": true,
+    "data": {
+      "markdown": "# Services\n\nWe provide end-to-end warehousing and distribution for retailers across the UK.\n",
+      "metadata": {
+        "title": "Services",
+        "sourceURL": "https://northwind.example/services",
+        "statusCode": 200
+      }
+    }
+  }
+}

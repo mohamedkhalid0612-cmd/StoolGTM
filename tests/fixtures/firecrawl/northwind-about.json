@@ -1,0 +1,21 @@
+{
+  "_note": "Assumed Firecrawl /scrape response shape (QA fixture). WS-AI's wrapper tests pin the real shape. Reserved domain only.",
+  "request": {
+    "url": "https://northwind.example/about",
+    "formats": [
+      "markdown"
+    ],
+    "proxy": "basic"
+  },
+  "response": {
+    "success": true,
+    "data": {
+      "markdown": "# About\n\nNorthwind Logistics Ltd was founded in 2009. Today our team of 120 staff across three sites keeps goods moving.\n",
+      "metadata": {
+        "title": "About",
+        "sourceURL": "https://northwind.example/about",
+        "statusCode": 200
+      }
+    }
+  }
+}
