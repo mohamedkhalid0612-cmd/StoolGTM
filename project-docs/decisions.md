@@ -56,6 +56,7 @@
 | P-15 | Landing copy rewritten to describe what StoolGTM really does; no claims of enrichment, verified emails, automated or LinkedIn outreach, sequences | 2026-11-23 | Owner |
 | P-16 | Stats, testimonials and logos only as clearly labelled placeholders | 2026-11-23 | Owner |
 | P-17 | Frontend stack: Tailwind CSS, Framer Motion, Lucide React, Inter | 2026-11-23 | Owner (UI prompt) |
+| P-21 | Standing consent (2026-11-23): the coordinator may apply **reviewed, merged** M1 migrations to the Supabase **dev project** (dry run first, in order, forward-only, never reset/drop) and run live tests that create and delete `test_` organizations and users. Staging and production are NOT covered; every later milestone needs this consent renewed or confirmed | 2026-11-23 | Owner |
 | P-20 | Owner permission given 2026-11-23: start Milestone 1 when the GitHub token is fixed and CI passes; coordinator merges PRs (D-09) | 2026-11-23 | Owner |
 | P-19 | App shell uses a plain text wordmark "StoolGTM" (Inter) until the owner supplies a logo (closes DQ-01; AS-04 still open, non-blocking) | 2026-11-23 | Owner |
 | P-18 | Cloud dev project is in Tokyo (ap-northeast-1): acceptable for development only; staging/production region decided under D-14 (EU recommended) | 2026-11-23 | Coordinator (recorded) |

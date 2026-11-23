@@ -50,3 +50,12 @@ See the brief template in `coordination.md` §7. Additions for this project:
 ## What the owner will see
 
 At most one coordinator report per milestone plus any blocking question; each workstream reports PR links and real test output to the coordinator only. M1 ends with `validation-report.md` and a 🟢/🟡/🔴 for the owner to approve before M2.
+
+## Integration runbook (coordinator, after each PR)
+
+1. Review the PR diff against the owner map (`coordination.md` §2); reject any file outside the author's folders.
+2. `npm run check` and `npm run build` on the PR branch; CI result confirmed by the owner (ERR-CO-012).
+3. Merge in order (BE → SEC → AI → FE → QA) with `npm run pr -- merge <n>`; rebase later PRs on the new `main`.
+4. For merged migrations: `npm run cloud -- db:push:dry`, then `db:push --yes` (consent P-21, dev project only), then the security advisor (`db advisors --type security`).
+5. Run the live suites (`tests/security`, `tests/acceptance`) with credentials from the main checkout `.env`; record real output in `test.md`.
+6. Fill `implementation-report.md`, `validation-report.md`, traceability; ask the owner to approve the M1 Green Gate.
