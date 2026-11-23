@@ -262,7 +262,45 @@ _No entries yet._
 
 ## Research & AI pipeline (ERR-AI-xxx)
 
-_No entries yet._
+### ERR-AI-001: `npm ci` exceeds the 2-minute tool timeout in a fresh worktree
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 |
+| Reported by | WS-AI |
+| Tags | #npm #windows #worktree |
+| Symptom | `npm ci` was moved to the background after 120 s; `node_modules` was incomplete when the first read-only checks ran |
+| Root cause | Cold install of about 380 packages on Windows inside a new worktree |
+| Fix | Run `npm ci` in the background and wait for completion before importing packages |
+| Verified by | `npm run check` exit 0 |
+| Prevention | Start `npm ci` first in the background; do other reading meanwhile |
+
+### ERR-AI-002: `ResearchWarning` is exported only as a Zod value, not as a TypeScript type
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 |
+| Reported by | WS-AI |
+| Tags | #typescript #contracts |
+| Symptom | `error TS2749: 'ResearchWarning' refers to a value, but is being used as a type here` |
+| Where | `lib/contracts/research.ts` (coordinator-owned: not edited) |
+| Root cause | The contract defines `export const ResearchWarning = z.object(...)` without `export type ResearchWarning` |
+| Fix | `lib/research/injection.ts` exports a local `ResearchWarning = z.infer<typeof ...>` type. Coordinator may add the type to the contract; then this alias can be dropped |
+| Verified by | `npm run typecheck` exit 0 |
+| Prevention | Contracts export `type X = z.infer<typeof X>` for every schema |
+
+### ERR-AI-003: Safety scan S1 flagged a fake key in a unit test
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 |
+| Reported by | WS-AI |
+| Tags | #safety-scan #tests |
+| Symptom | A fake key-shaped test string matched the Anthropic key pattern of rule S1 |
+| Root cause | The scan correctly treats any such string as a possible key |
+| Fix | Test uses a short marker (too short to match) to prove error messages do not leak provider text |
+| Verified by | `npm run safety-scan` passed |
+| Prevention | Never write key-shaped literals in tests; use short markers |
 
 ## Security & compliance (ERR-SEC-xxx)
 
