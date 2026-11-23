@@ -21,6 +21,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-008 | `Write access to repository not granted` / `returned error: 403` | Git push | #git #github #auth |
 | ERR-CO-009 | `42501 permission denied for table ...` (even with the secret key) | Supabase grants | #supabase #grants |
 | ERR-CO-010 | Queue message "visible again immediately" in a timing test | Testing (pgmq) | #supabase #pgmq #testing |
+| ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
 
 ## Entry template
@@ -234,6 +235,22 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `npm run check` exit 0; `npm run build` exit 0 |
 | Prevention | WS-AI adds a Deno config and a `deno check` step for `supabase/functions` in M3 (coordinator adds it to CI) |
 | Related | — |
+
+### ERR-CO-012: Cannot read GitHub CI results with the fine-grained token
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M0 (closing T-M0-02) |
+| Reported by | Coordinator |
+| Tags | #github #ci #token |
+| Symptom | After a successful push, the coordinator could not see whether CI passed |
+| Exact error message | HTTP 403 from `GET /repos/.../actions/runs`, `/commits/<sha>/check-runs` and `/commits/<sha>/status` |
+| Where | GitHub REST API with the StoolGTM fine-grained token (Contents, Workflows, Pull requests = Read and write) |
+| Root cause | The token has no read permission for Actions, Checks or Commit statuses |
+| Fix | Owner either reads the Actions tab and reports the result, or adds Actions: Read, Checks: Read and Commit statuses: Read to the token |
+| Verified by | (pending) API returns the run conclusion |
+| Prevention | Include Actions, Checks and Commit statuses (Read) when creating the project token |
+| Related | ERR-CO-007, ERR-CO-008 |
 
 ## Frontend (ERR-FE-xxx)
 
