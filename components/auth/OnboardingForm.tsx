@@ -54,9 +54,9 @@ export function OnboardingForm() {
   return (
     <div className="flex min-h-screen flex-col items-center px-4 py-10 sm:justify-center">
       <div className="w-full max-w-md space-y-6">
-        <div className="text-center">
+        <header className="text-center">
           <Wordmark href="/onboarding" className="text-2xl" />
-        </div>
+        </header>
         <main id="main" className="rounded-panel border border-line bg-card p-6 shadow-card sm:p-8">
           <h1 className="mb-1 text-2xl">Set up your organization</h1>
           <p className="mb-6 text-sm text-muted-aa">
