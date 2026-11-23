@@ -43,8 +43,10 @@ export async function signOut(): Promise<void> {
 export function friendlyAuthError(message: string): string {
   const m = message.toLowerCase();
   if (m.includes("invalid login")) return "That email and password do not match. Check them and try again.";
+  if (m.includes("email address") && m.includes("invalid")) return "That email address is not accepted. Use a real-looking address on a normal domain, not example.com.";
   if (m.includes("already registered")) return "That email already has an account. Try signing in instead.";
   if (m.includes("password")) return "Choose a stronger password: at least 8 characters.";
+  if (m.includes("email rate limit")) return "The sign-up email limit was reached. Wait an hour, or ask the admin to turn off email confirmation for development.";
   if (m.includes("rate") || m.includes("too many")) return "Too many attempts. Please wait a minute and try again.";
   if (m.includes("fetch") || m.includes("network")) return "We could not reach the server. Check your connection and try again.";
   return "We could not complete that. Please try again.";
