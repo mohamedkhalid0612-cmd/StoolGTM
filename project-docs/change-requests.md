@@ -29,6 +29,7 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | ID | Title | Status |
 |----|-------|--------|
 | CR-001 | Develop directly against Supabase cloud; no Docker on the owner's machine | APPROVED (owner, 2026-11-23) |
+| CR-002 | Add a public marketing landing page (milestone M1b) from the owner's UI prompt | APPROVED (owner, 2026-11-23) |
 
 ### CR-001: Develop directly against Supabase cloud (no local Docker)
 | Field | Value |
@@ -45,6 +46,22 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | Risk | A bad migration affects the shared dev database (mitigated by CI migration check first and forward-only fix migrations); test data left behind (mitigated by cleanup and a `test_` org prefix); secrets in `.env` (connection string, access token) must never be committed (safety scan S1) |
 | Recommendation | Approve, with the separate-projects rule above |
 | Approval status | **APPROVED** by owner instruction, 2026-11-23 |
+
+### CR-002: Public marketing landing page (new milestone M1b)
+| Field | Value |
+|-------|-------|
+| Raised by / date | Owner UI design prompt, 2026-11-23 |
+| Original requirement | PRD v2.2 has no public website; M1 is the logged-in app shell |
+| Proposed change | Add milestone **M1b: Marketing landing page** (12 sections from the UI prompt) after the M1 app shell, using the same design system |
+| Reason | Owner wants a premium public presence for StoolGTM |
+| Impact | New frontend scope; no backend change |
+| Affected milestones | M1b (new); shares the design system built in M1 |
+| Technical impact | Public route group `app/(marketing)/` owned by WS-FE; Framer Motion, Tailwind, Lucide added |
+| UX impact | New public pages; copy rewritten to match the product (P-15); social proof as labelled placeholders (P-16); no third-party logos |
+| Timeline impact | Adds roughly one frontend workday; scheduled after M1 so the app is not delayed |
+| Risk | Marketing copy drifting into claims the product can't support. Mitigated by P-15 and a copy review against PRD §5.6 at the M1b Green Gate |
+| Recommendation | Approve as above |
+| Approval status | **APPROVED** by owner, 2026-11-23 |
 
 ### Changes already anticipated (raise only if they happen)
 

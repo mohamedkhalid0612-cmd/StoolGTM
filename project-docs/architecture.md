@@ -82,7 +82,9 @@ Per **CR-001**, spikes run against the Supabase **cloud dev project** (no local 
 | SP-01 (AN-07) | Does research for one company (≤10 pages at 1 request/second + one Claude call) fit inside one Edge Function run? | Deploy a spike function to the dev project that simulates 10 one-second page fetches plus a mocked Claude delay; record duration; compare with the platform limit in Supabase docs | NOT RUN (needs `SUPABASE_ACCESS_TOKEN`) |
 | SP-02 (AN-08) | Do `@anthropic-ai/sdk` and a plain `fetch` Firecrawl call work inside Deno Edge Functions? | Deployed spike function imports the SDK via `npm:` and calls a stub endpoint | NOT RUN (needs `SUPABASE_ACCESS_TOKEN`) |
 | SP-03 | Do Supabase Queues + pg_cron trigger the function reliably and redeliver on failure? | In the dev project: enqueue, fail once, observe redelivery | NOT RUN (needs `SUPABASE_DB_URL` + token) |
-| SP-04 (AN-10) | Do the Postgres regex and the Zod rule agree on the AC19–AC21 fixtures? | Run both on the same sample addresses (SQL against the dev database) | NOT RUN (needs `SUPABASE_DB_URL`) |
+| SP-04 (AN-10) | Do the Postgres regex and the Zod rule agree on the AC19–AC21 fixtures? | `node scripts/spikes/sp04-email-rule.mjs`: inserts 14 addresses into `contacts` in a temporary `test_m0_*` organization and compares with the code rule; deletes the test data | **PASS 2026-11-23**: 14/14 agree; also verified 18/18 tables reachable with the secret key, anonymous key denied (401/42501), cleanup OK |
+
+**Finding during M0 (ERR-CO-009):** this Supabase project does not grant table privileges to API roles automatically. Migration `20261123000200_sec_m0_grants.sql` grants them explicitly (service role read/write; authenticated read/write but still blocked by RLS; anon none; audit log insert-only). Every new table needs explicit grants in a `sec` migration.
 
 **Fallback if SP-01 to SP-03 fail:** run the pipeline from a Next.js API route triggered by pg_cron. This is a material change and needs a change request and the owner's approval.
 

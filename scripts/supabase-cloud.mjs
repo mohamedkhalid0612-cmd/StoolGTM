@@ -4,7 +4,7 @@
  * Reads credentials from .env and never prints them.
  *
  *   npm run cloud -- db:push:dry        show which migrations would be applied
- *   npm run cloud -- db:push            apply pending migrations to the dev project
+ *   npm run cloud -- db:push [--yes]    apply pending migrations to the dev project (--yes only after owner confirmation)
  *   npm run cloud -- functions:deploy <name>
  *   npm run cloud -- secrets:set NAME [NAME...]   copy named values from .env into Edge Function secrets
  *   npm run cloud -- status             check which credentials are present (values never shown)
@@ -46,11 +46,12 @@ switch (cmd) {
   }
   case "db:push:dry":
     need("SUPABASE_DB_URL");
-    run(["db", "push", "--db-url", env.SUPABASE_DB_URL, "--dry-run"]);
+    run(["db", "push", `--remote=${env.SUPABASE_DB_URL}`, "--dry-run"]);
     break;
   case "db:push":
     need("SUPABASE_DB_URL");
-    run(["db", "push", "--db-url", env.SUPABASE_DB_URL]);
+    // --yes is passed only when the owner has confirmed the change (CLI consent rule)
+    run(["db", "push", `--remote=${env.SUPABASE_DB_URL}`, ...rest]);
     break;
   case "functions:deploy":
     need("SUPABASE_ACCESS_TOKEN");

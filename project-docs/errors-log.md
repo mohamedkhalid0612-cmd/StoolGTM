@@ -18,6 +18,8 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-005 | `ERESOLVE ... peer @supabase/supabase-js@"^2.114.0" from @supabase/ssr` | Dependencies | #npm #supabase |
 | ERR-CO-006 | `'Lead' is not recognized as an internal or external command` / `Cannot find module 'D:\supabase\...'` | Tooling (Windows path with `&`) | #windows #npm #path |
 | ERR-CO-007 | `refusing to allow a Personal Access Token to create or update workflow ... without 'workflow' scope` | Git push | #git #github #auth |
+| ERR-CO-008 | `Write access to repository not granted` / `returned error: 403` | Git push | #git #github #auth |
+| ERR-CO-009 | `42501 permission denied for table ...` (even with the secret key) | Supabase grants | #supabase #grants |
 
 ## Entry template
 
@@ -162,6 +164,40 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | (pending) successful push |
 | Prevention | When creating tokens for this project, include `repo` + `workflow` (classic) or Contents + Workflows read/write (fine-grained) |
 | Related | — |
+
+### ERR-CO-008: Push with the fine-grained token returns 403 "Write access to repository not granted"
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M0 |
+| Reported by | Coordinator |
+| Tags | #git #github #auth |
+| Symptom | `npm run push` failed even though the token was valid |
+| Exact error message | `remote: Write access to repository not granted.` / `fatal: unable to access '.../StoolGTM.git/': The requested URL returned error: 403` |
+| Where | `npm run push` (scripts/git-auth.mjs), local Windows |
+| How to reproduce | Use a fine-grained token whose "Repository access" does not include the repo |
+| Root cause | Read-only API check: `GET /user` → 200 (token valid), `GET /repos/mohamedkhalid0612-cmd/StoolGTM` → **404**: the token's repository access does not include StoolGTM |
+| Fix | Owner edits the token: Repository access → Only select repositories → StoolGTM; Contents, Workflows, Pull requests → Read and write |
+| Verified by | (pending) `GET /repos/...` returns 200 with `push: true`, then a successful push |
+| Prevention | Diagnose 403s with `GET /repos/<owner>/<repo>` before changing anything; when creating tokens, select the repo explicitly |
+| Related | ERR-CO-007 |
+
+### ERR-CO-009: Even the secret (service-role) key gets "permission denied" on new tables
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M0 |
+| Reported by | Coordinator |
+| Tags | #supabase #postgres #grants #security |
+| Symptom | After applying the schema, every Data API call returned 403 (secret key) or 401 (publishable key) |
+| Exact error message | `42501 permission denied for table organizations` with hint `Grant the required privileges to the current role with: GRANT SELECT ON public.organizations TO service_role;` |
+| Where | Supabase cloud dev project, PostgREST Data API |
+| How to reproduce | Create a table by migration and call `/rest/v1/<table>` with any key before granting privileges |
+| Root cause | This project does not grant privileges on new `public` tables to `anon`/`authenticated`/`service_role` automatically |
+| Fix | Migration `20261123000200_sec_m0_grants.sql`: explicit grants per role (owner approved applying it) |
+| Verified by | `node scripts/spikes/sp04-email-rule.mjs` → 7/7 PASS |
+| Prevention | Every migration that creates a table must have a matching `sec` migration with grants; WS-SEC checks this in review |
+| Related | CR-001 |
 
 ## Frontend (ERR-FE-xxx)
 

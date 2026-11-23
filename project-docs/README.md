@@ -40,6 +40,7 @@ When two sources disagree, the higher one wins. Conflicts are **reported to the 
 | `requirements-traceability.md` | PRD requirement → milestone → task → code → test → result |
 | `risk-register.md` | Risks and anomalies with owners |
 | `assets.md` | Assets the project owner must provide, with status |
+| `design-direction.md` | UI design system, owner decisions on the UI prompt, landing-page plan |
 | `testing-strategy.md` | Test levels, forecast scenarios, statuses, Green Gate |
 | `coordination.md` | Workstreams, folder ownership, branch/PR/merge rules, session briefs |
 | `errors-log.md` | Development errors and fixes, for future debugging |

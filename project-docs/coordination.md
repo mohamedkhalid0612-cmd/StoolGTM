@@ -26,7 +26,7 @@ A session edits **only** the paths it owns. Anything else is requested from its 
 | `.github/workflows/**`, `.env.example`, `README.md` | Coordinator |
 | `lib/contracts/**` (Zod schemas, enums, canonical regexes, shared types) | Coordinator |
 | `supabase/config.toml` | Coordinator |
-| `app/(ui)/**`, `components/**`, `styles/**`, `lib/ui/**`, `public/**` | WS-FE |
+| `app/(ui)/**`, `app/(marketing)/**`, `app/layout.tsx`, `app/globals.css`, `components/**`, `styles/**`, `lib/ui/**`, `public/**` | WS-FE |
 | `app/api/**`, `lib/server/**`, `lib/domain/**`, `supabase/seed.sql` | WS-BE |
 | `supabase/migrations/*_be_*.sql` | WS-BE |
 | `supabase/functions/**`, `lib/research/**`, `lib/ai/**` | WS-AI |
