@@ -1,0 +1,61 @@
+# Decision Register
+
+> Rule: no **blocking** decision is bypassed. Non-blocking decisions may proceed on the recommended option **marked provisional**; if the owner later decides differently, a change request is raised.
+> Status values: OPEN · DECIDED · PROVISIONAL (building on the recommendation until decided)
+
+## Open decisions
+
+| ID | Area | Question | Context | Recommended | Alternatives | Trade-offs | Impact | Blocking | Owner's decision | Status |
+|----|------|----------|---------|-------------|--------------|------------|--------|----------|------------------|--------|
+| D-06 | Design | Provide the approved UI design prompt | Reference image received (style only); no prompt yet | A prompt describing the app screens (PRD §6.4: approval view, company detail, import, lists, queue) in the reference's style | — | — | All screens | **Yes: M1** | — | OPEN |
+| D-07 | Brand | Product name and logo | PRD has no product name | Owner supplies name + SVG logo (light/dark) | Keep working name "GTM Research Agent" for now | A working name may need renaming later | App shell, titles, emails | **Yes: M1 shell** | — | OPEN |
+| D-08 | Repo | GitHub repository URL | Owner is creating the repo | Private repo; `main` protected; required CI checks | — | — | Sessions, PRs, CI | **Yes: M0 push** | — | OPEN |
+| D-09 | Process | Who merges PRs | Five sessions open PRs | Coordinator merges after CI passes and review; owner approves each milestone Green Gate | Owner merges every PR | Owner-merges is slower but gives full control | Speed | No | — | OPEN |
+| D-10 | Integration | Invitation email provider | FR-ORG-2 needs invitations; PRD names none | Supabase built-in email for dev; Resend for the pilot | Postmark; Supabase only (rate-limited) | Built-in is free but limited | M1 invites | No (dev uses built-in) | — | OPEN |
+| D-11 | Frontend | UI kit and font | PRD v2 names none | Tailwind CSS + shadcn/ui; a free font closest to the reference, approved by owner | Plain Tailwind; another kit | shadcn/ui speeds accessible components | All screens | **Yes: M1 design system** | — | OPEN |
+| D-12 | Tooling | Package manager | Not specified | npm (ships with Node) | pnpm | pnpm faster but one more tool | Lockfile | No (npm provisional) | — | PROVISIONAL |
+| D-13 | Schedule | Re-baseline the timeline | PRD dates are out of date; ~6 working days left | Keep M0–M7 order; treat M6–M7 as stretch past 2026-11-30 if needed | Extend the sprint | — | Scope delivered by Day 10 | No | — | OPEN |
+| D-14 | Data | Supabase hosting region | GDPR: UK/EU prospects | EU region (e.g. Frankfurt) or UK if available | US region | Latency vs data location | Privacy | Before staging (M7) | — | OPEN |
+| AN-09 | Hosting | Which Hugging Face account/Space ("existing server") | Spaces sleep when idle | Docker Space for staging; decide pilot host after M7 (PRD D-04) | Another always-on host | — | M7 | Before M7 | — | OPEN |
+
+## Founder decisions carried from PRD v2.2 §12.1
+
+| ID | Question | Recommended | Blocking | Status |
+|----|----------|-------------|----------|--------|
+| F1 | Enable email send-after-approval | Keep off; revisit after pilot + security review | No (P1) | OPEN |
+| F2 | Approve scope and priorities | Approve | No: building provisionally | PROVISIONAL |
+| F3 | Approve prohibited actions | Approve | No: building provisionally | PROVISIONAL |
+| F4 | Enable Companies House (P1) | Yes, after terms review | No (P1) | OPEN |
+| F5 | Germany: consent confirmation or block | Consent confirmation | Before M5 | PROVISIONAL |
+| F6 | Retention periods | Approve; legal review later | No | PROVISIONAL |
+| F7 | Cap defaults | Approve for pilot | Before M6 | PROVISIONAL |
+| F8 | Self-approval with Reviewer role | Allow and log | Before M5 | PROVISIONAL |
+| F9 | Keep P2 items deferred | Keep | No | PROVISIONAL |
+| D-01 | Company Claude Console account + spending limit | Yes, $50/month | Real AI tests (M4) | OPEN |
+| D-02 | Supabase, Firecrawl, Hugging Face accounts | Yes, free tiers first | Real tests (M3), staging (M7) | OPEN |
+| D-04 | Pilot hosting | Space for staging; decide after M7 | Before pilot | OPEN |
+| D-05 | Customer interviews | Yes, 5–8 | No | OPEN |
+
+## Decided
+
+| ID | Decision | Date | By |
+|----|----------|------|----|
+| P-01 | Reference image used for **visual style only**: no Nexify name, logos, customer logos, photos or feature claims | 2026-11-23 | Owner |
+| P-02 | Owner creates a GitHub repository; coordinator initialises and pushes | 2026-11-23 | Owner |
+| P-03 | Milestone 0 (docs, repo, scaffold, CI, contracts, schema draft, spikes; no UI) may run before the UI gate | 2026-11-23 | Owner |
+| P-04 | Five workstreams (FE, BE, AI pipeline, Security, QA) under one coordinator | 2026-11-23 | Owner |
+| P-05 | Developer's flowchart (W1–W13) is the main workflow; priorities follow the Day 3 brief | 2026-11-20 | Owner |
+| P-06 | Stack: TypeScript; Next.js; Supabase (incl. jobs and email checks); Firecrawl; Claude | 2026-11-20 | Owner |
+| P-07 | No automated LinkedIn sending (incl. cookie/session replay); human copy-and-send | 2026-11-20 | Recorded (LinkedIn User Agreement) |
+| P-08 | Keep PRD requirement IDs; add `REQ-` IDs only for unnumbered items (AN-16) | 2026-11-23 | Coordinator (engineering) |
+| P-09 | One canonical email regex in `lib/contracts`, used by Zod and the DB CHECK (AN-10) | 2026-11-23 | Coordinator (engineering) |
+| P-10 | GitHub repository: `https://github.com/mohamedkhalid0612-cmd/StoolGTM` (D-08 closed). To be made **private** before the first push | 2026-11-23 | Owner |
+| P-11 | Product name: **StoolGTM** (D-07 partly closed; logo still required before M1) | 2026-11-23 | Owner |
+| P-12 | Commits use the owner's GitHub private (noreply) email, not a personal or work address | 2026-11-23 | Owner |
+| P-13 | Supabase cloud project connected with the new publishable/secret keys; verified 2026-11-23 (auth 200, database API 200, fake key 401) | 2026-11-23 | Coordinator (verified) |
+
+## Assumptions recorded (not decisions; challenge any)
+
+- English-only interface in the MVP (AN-17).
+- No SEO work: the app is behind login (AN-17).
+- FR-CAP-5 deletion after 30 days is a manual runbook in the MVP; an automated job is P1 (AN-14).

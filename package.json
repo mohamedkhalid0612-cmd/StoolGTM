@@ -1,0 +1,47 @@
+{
+  "name": "stoolgtm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "StoolGTM: research-first B2B prospecting assistant (MVP). See docs/prd/gtm-mvp-prd-v2.md and project-docs/.",
+  "engines": {
+    "node": ">=20.9"
+  },
+  "scripts": {
+    "//": "Tools are called through node directly because the local folder path contains '&', which breaks Windows .cmd shims (ERR-CO-006).",
+    "dev": "node node_modules/next/dist/bin/next dev",
+    "build": "node node_modules/next/dist/bin/next build",
+    "start": "node node_modules/next/dist/bin/next start",
+    "lint": "node node_modules/eslint/bin/eslint.js .",
+    "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
+    "test": "node node_modules/vitest/vitest.mjs run",
+    "test:watch": "node node_modules/vitest/vitest.mjs",
+    "safety-scan": "node scripts/safety-scan/scan.mjs",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run safety-scan",
+    "supabase": "node node_modules/supabase/dist/supabase.js",
+    "db:start": "node node_modules/supabase/dist/supabase.js start",
+    "db:stop": "node node_modules/supabase/dist/supabase.js stop",
+    "db:reset": "node node_modules/supabase/dist/supabase.js db reset"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.12.0",
+    "@supabase/ssr": "0.12.7",
+    "@supabase/supabase-js": "2.119.2",
+    "next": "16.4.6",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "robots-parser": "3.1.1",
+    "tldts": "7.5.5",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.4.6",
+    "msw": "2.15.0",
+    "supabase": "3.2.0",
+    "typescript": "^5",
+    "vitest": "4.1.12"
+  }
+}

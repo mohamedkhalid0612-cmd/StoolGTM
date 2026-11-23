@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+import {
+  CsvRow,
+  DraftOutput,
+  EMAIL_REGEX,
+  EmailAddress,
+  ResearchJobInput,
+  ResearchJobOutput,
+  Score,
+  VerifiedFinding,
+  emailDomain,
+} from "./index";
+
+// Examples copied from PRD v2.2 §7.7 and §5.3 so the contracts match the specification.
+const researchInput = {
+  org_id: "o_1",
+  run_id: "r_55",
+  company: { id: "c_101", name: "Northwind Logistics Ltd", domain: "northwind.example", country: "GB" },
+  icp: { version: 3, criteria: ["C1_industry", "C2_size", "C3_expansion", "C4_hiring"], freshness_months: 12 },
+  limits: { max_pages: 10, max_rps: 1, allowed_domain: "northwind.example" },
+};
+
+const researchOutput = {
+  run_id: "r_55",
+  company_id: "c_101",
+  status: "RESEARCHED",
+  findings: [
+    {
+      id: "f_12",
+      claim: "Opened a Leeds warehouse",
+      label: "VERIFIED_SOURCE",
+      source_url: "https://northwind.example/news/leeds",
+      retrieved_at: "2026-11-19T10:02:00Z",
+      published_on: "2026-10-20",
+      snippet: "...our new Leeds warehouse opens in October...",
+    },
+  ],
+  warnings: [{ code: "INJECTION_TEXT_DETECTED", url: "https://northwind.example/about" }],
+  pages_fetched: 4,
+};
+
+describe("research contract (PRD §7.7)", () => {
+  it("accepts the PRD research input example", () => {
+    expect(ResearchJobInput.safeParse(researchInput).success).toBe(true);
+  });
+  it("accepts the PRD research output example", () => {
+    expect(ResearchJobOutput.safeParse(researchOutput).success).toBe(true);
+  });
+  it("rejects more than 10 pages or more than 1 request per second (FR-RES-2)", () => {
+    expect(ResearchJobInput.safeParse({ ...researchInput, limits: { ...researchInput.limits, max_pages: 11 } }).success).toBe(false);
+    expect(ResearchJobInput.safeParse({ ...researchInput, limits: { ...researchInput.limits, max_rps: 2 } }).success).toBe(false);
+  });
+  it("requires URL, retrieval time and snippet for a verified finding (FR-PRV-2)", () => {
+    const noSnippet: Record<string, unknown> = { ...researchOutput.findings[0] };
+    delete noSnippet.snippet;
+    expect(VerifiedFinding.safeParse(researchOutput.findings[0]).success).toBe(true);
+    expect(VerifiedFinding.safeParse(noSnippet).success).toBe(false);
+  });
+  it("rejects snippets longer than 300 characters (FR-RES-6)", () => {
+    const long = { ...researchOutput.findings[0], snippet: "x".repeat(301) };
+    expect(VerifiedFinding.safeParse(long).success).toBe(false);
+  });
+});
+
+describe("score contract (FR-SCR)", () => {
+  it("accepts the PRD score example", () => {
+    const score = {
+      company_id: "c_101",
+      icp_version: 3,
+      criteria: [
+        { id: "C3_expansion", result: "MET", fact_ids: ["f_12"], explanation: "News page dated 2026-10-20 announces a new Leeds warehouse (f_12)." },
+        { id: "C2_size", result: "UNKNOWN", fact_ids: ["f_7", "f_9"], explanation: "Sources disagree: 120 employees (f_7) vs 300 (f_9). Reviewer must resolve." },
+      ],
+      summary: { met: 2, not_met: 0, unknown: 2 },
+    };
+    expect(Score.safeParse(score).success).toBe(true);
+  });
+});
+
+describe("draft contract (PRD §7.7)", () => {
+  it("accepts the PRD draft example", () => {
+    const draft = {
+      draft_id: "d_9",
+      company_id: "c_101",
+      version: 1,
+      subject: "New Leeds warehouse",
+      segments: [
+        { type: "statement", text: "Congratulations on opening your Leeds warehouse.", fact_ids: ["f_12"] },
+        { type: "question", text: "Are you hiring for the new site?", fact_ids: [] },
+      ],
+      validator: { passed: true, errors: [] },
+    };
+    expect(DraftOutput.safeParse(draft).success).toBe(true);
+  });
+});
+
+describe("canonical email rule (P-09, AC19–AC21)", () => {
+  it.each([
+    ["operations@northwind.example", true],
+    ["sam.patel@freemail.example", true], // valid format; held later as free-mail (AC19)
+    ["ceo@othercorp.example", true], // valid format; flagged later as domain mismatch (AC21)
+    ["ops@@pinecrest.example", false], // AC20 bad syntax
+    ["no-at-sign.example", false],
+    ["spaces in@name.example", false],
+    ["missing-dot@example", false],
+    ["", false],
+  ])("%s → %s", (email, valid) => {
+    expect(EMAIL_REGEX.test(email)).toBe(valid);
+    expect(EmailAddress.safeParse(email).success).toBe(valid);
+  });
+  it("extracts the lower-cased domain", () => {
+    expect(emailDomain("Ops@NorthWind.Example")).toBe("northwind.example");
+    expect(emailDomain("broken@")).toBeNull();
+  });
+});
+
+describe("CSV row contract (FR-IMP-1, AC05)", () => {
+  const row = {
+    company_name: "Northwind Logistics Ltd",
+    domain: "northwind.example",
+    country: "gb",
+    source_of_record: "Own CRM export",
+    collected_on: "2026-10-01",
+    employees: "120",
+    contact_role: "Head of Operations",
+    contact_email: "",
+    notes: "",
+  };
+  it("accepts a valid row and normalizes country and blanks", () => {
+    const r = CsvRow.safeParse(row);
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.country).toBe("GB");
+      expect(r.data.employees).toBe(120);
+      expect(r.data.contact_email).toBeUndefined();
+    }
+  });
+  it("rejects a row with the domain missing (AC05)", () => {
+    const r = CsvRow.safeParse({ ...row, domain: "" });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues[0].message).toBe("domain missing");
+  });
+});

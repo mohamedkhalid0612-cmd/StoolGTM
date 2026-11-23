@@ -1,0 +1,5 @@
+# M3: Research Pipeline: Issues
+
+| ID | Type (bug / tech debt / deferred / risk) | Description | Severity | Owner | Status | Link |
+|----|------------------------------------------|-------------|----------|-------|--------|------|
+| — | — | No issues recorded yet | — | — | — | — |

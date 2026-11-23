@@ -1,0 +1,88 @@
+# Architecture
+
+> Source: PRD v2.2 §7. This document condenses it for builders and records technical spike results. Changes need a change request (`change-requests.md`).
+
+## 1. System overview
+
+```
+┌──────────────────────────────────────┐
+│ Next.js app (Hugging Face Space)     │
+│  • React pages (UI)                  │
+│  • API routes: roles, rules, states  │
+└──────────────┬───────────────────────┘
+               │ Supabase client (user session → RLS applies)
+               ↓
+┌──────────────────────────────────────────────────────────────┐
+│ Supabase                                                     │
+│  • PostgreSQL + Row-Level Security (organization isolation)  │
+│  • Auth (login, sessions)                                    │
+│  • Queues (research and draft jobs) + pg_cron                │
+│  • Edge Functions (TypeScript): research-company, write-draft│
+└─────────┬───────────────────────────────────┬────────────────┘
+          │ /scrape, basic proxy only         │ structured JSON
+          ↓                                   ↓
+   Firecrawl API                        Claude API (Opus 5.5)
+```
+
+LinkedIn: never automated. Send-after-approval (P1): separate send service, off until founder decision F1.
+
+## 2. Principles
+
+| Principle | Rule for builders |
+|-----------|-------------------|
+| Fixed pipeline | Code decides every action; Claude only turns text into JSON and never receives tools |
+| Safety in two layers | Every rule enforced in code **and** in the database where possible (RLS, unique indexes, CHECK constraints, insert-only audit) |
+| Contracts first | Shapes shared between UI, API and functions live in `lib/contracts` (Zod) and change only through a coordinator PR |
+| Data is never instructions | Page text, CSV notes and names go to Claude only inside a marked data block |
+| Fail safe | When unsure, stop and hand to a human (`NEEDS_RESOLUTION`, `RESTRICTED`, holds) |
+
+## 3. Components
+
+| Component | Responsibility | Owner workstream |
+|-----------|----------------|------------------|
+| React pages (`app/(ui)`) | Screens in PRD §6.4 | WS-FE |
+| API routes (`app/api`) | Role and organization checks, validation, gates, state transitions | WS-BE |
+| Domain library (`lib/domain`) | Normalization, gates, labels, scoring, draft validator, state machines | WS-BE |
+| Contracts (`lib/contracts`) | Zod schemas, shared types, canonical regexes, status enums | Coordinator |
+| Research library (`lib/research`) | robots.txt, domain checks, page selection, rate limiting, Firecrawl wrapper | WS-AI |
+| AI library (`lib/ai`) | Claude client, prompts, extraction and drafting calls, mock | WS-AI |
+| Edge Functions (`supabase/functions`) | `research-company`, `write-draft` | WS-AI |
+| Schema migrations | Tables, indexes, constraints | WS-BE |
+| Queue and cron migrations | Supabase Queues, pg_cron schedules | WS-AI |
+| Security migrations | RLS policies, grants, insert-only audit | WS-SEC |
+
+## 4. Data model
+
+PRD §7.8 (entities: Organization, User, ICP, ImportJob, ImportRow, Company, Contact, ResearchRun, Finding, Score, Draft, SuppressionEntry, ClientEntry, Hold, AuditEvent, RunLogEntry, UsageCounter; SendRecord for P1). Key constraints:
+
+| Constraint | Purpose |
+|-----------|---------|
+| Unique `(org_id, domain_normalized)` | Duplicate protection |
+| Partial unique `(org_id, company_number)` | Registry duplicates |
+| Partial unique active run per company | One research run at a time |
+| `CHECK` on `contacts.email` using the canonical regex from `lib/contracts` | Email format (AN-10) |
+| Insert-only `audit_events` | Append-only audit |
+| RLS on every `org_id` table | Organization isolation |
+
+## 5. Status values and state machines
+
+PRD §6.3 (company statuses) and §7.8 (draft states). Enums live in `lib/contracts/status.ts`; database enums are generated from the same list.
+
+## 6. Security architecture
+
+PRD §7.9: browser uses only the anon key and the user's session; API routes check role and organization (404 for other organizations); Edge Functions use the service key but take `org_id` only from the job record created by an authorized API call; secrets only in server environment variables or Supabase secrets.
+
+## 7. Technical spikes (M0)
+
+| Spike | Question | Method | Result |
+|-------|----------|--------|--------|
+| SP-01 (AN-07) | Does research for one company (≤10 pages at 1 request/second + one Claude call) fit inside one Edge Function run? | Local Supabase Edge Function with mocked 1-second page delays and a mocked Claude delay; then the platform limit checked in Supabase docs | NOT RUN |
+| SP-02 (AN-08) | Do `@anthropic-ai/sdk` and a plain `fetch` Firecrawl call work inside Deno Edge Functions? | Minimal function importing the SDK via `npm:`; call mocked endpoints | NOT RUN |
+| SP-03 | Do Supabase Queues + pg_cron trigger the function reliably and redeliver on failure? | Local Supabase: enqueue, fail once, observe retry | NOT RUN |
+| SP-04 (AN-10) | Do the Postgres regex and the Zod rule agree on the AC19–AC21 fixtures? | Run both on the same 20 sample addresses | NOT RUN |
+
+**Fallback if SP-01 to SP-03 fail:** run the pipeline from a Next.js API route triggered by pg_cron. This is a material change and needs a change request and the owner's approval.
+
+## 8. Open technical decisions
+
+D-11 (UI kit and font), D-12 (package manager), D-04 / AN-09 (hosting details). See `decisions.md`.

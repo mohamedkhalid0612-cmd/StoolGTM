@@ -1,0 +1,6 @@
+# Consistent LF line endings for every session and OS (prevents CRLF/LF diff noise and merge conflicts)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.ico binary

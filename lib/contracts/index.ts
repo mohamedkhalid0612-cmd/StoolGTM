@@ -1,0 +1,10 @@
+/**
+ * Shared contracts between UI, API routes and Edge Functions.
+ * Owner: coordinator. Workstreams import from here and request changes via the coordinator.
+ */
+export * from "./status";
+export * from "./email";
+export * from "./research";
+export * from "./score";
+export * from "./draft";
+export * from "./import";

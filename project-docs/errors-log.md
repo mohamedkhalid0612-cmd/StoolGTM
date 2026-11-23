@@ -1,0 +1,166 @@
+# Development Errors Log
+
+> A permanent record of errors met during development and how they were fixed, so the next person to hit the same error finds the answer here first.
+> **Rules:** every workstream appends entries **only inside its own section** (this keeps PRs conflict-free). The coordinator maintains the quick-lookup index. Never delete an entry; if a fix was wrong, add a new entry that links to the old one.
+
+## How to search this file
+
+Search for the exact error text (copy a distinctive part of the message), the file or module name, or the tag (for example `#rls`, `#edge-function`, `#firecrawl`, `#claude`, `#csv`, `#auth`, `#ci`).
+
+## Quick-lookup index (coordinator)
+
+| Error ID | Error message (distinctive part) | Area | Tags |
+|----------|----------------------------------|------|------|
+| ERR-CO-001 | `can't open file ... [Errno 2] No such file or directory` | Tooling | #process #tooling |
+| ERR-CO-002 | Cover and contents overlap in PDF | Docs build | #docs #pdf |
+| ERR-CO-003 | `□` / `\x01` instead of text after regex replace | Docs build | #python #regex |
+| ERR-CO-004 | PDF page count suddenly drops; text shrinks | Docs build | #css #pdf |
+| ERR-CO-005 | `ERESOLVE ... peer @supabase/supabase-js@"^2.114.0" from @supabase/ssr` | Dependencies | #npm #supabase |
+| ERR-CO-006 | `'Lead' is not recognized as an internal or external command` / `Cannot find module 'D:\supabase\...'` | Tooling (Windows path with `&`) | #windows #npm #path |
+
+## Entry template
+
+```
+### ERR-<WS>-<NNN>: <short title>
+| Field | Value |
+|-------|-------|
+| Date | YYYY-MM-DD |
+| Milestone | M<n> |
+| Reported by | <workstream / session> |
+| Tags | #area #tool |
+| Symptom | What went wrong, as observed |
+| Exact error message | `paste the exact message or the key lines of the stack trace` |
+| Where | File, function, command, environment (local / CI / staging) |
+| How to reproduce | Steps or test ID |
+| Root cause | Why it happened |
+| Fix | What changed (PR link, commit) |
+| Verified by | Test ID or command with real output |
+| Prevention | Test, lint rule, check or doc change that stops it recurring |
+| Related | Other ERR IDs, issues, change requests |
+```
+
+---
+
+## Coordinator (ERR-CO-xxx)
+
+### ERR-CO-001: Check script lost from the temporary scratchpad
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-20 |
+| Milestone | Planning (Days 1–3) |
+| Reported by | Coordinator |
+| Tags | #process #tooling |
+| Symptom | Re-running the Day 1 structural check failed: the script file no longer existed |
+| Exact error message | `can't open file '...\scratchpad\check_acceptance.py': [Errno 2] No such file or directory` |
+| Where | Temporary scratchpad folder outside the project |
+| How to reproduce | Run the old Day 1 check after the scratchpad was cleaned |
+| Root cause | Verification scripts were kept in a temporary folder that is periodically cleaned |
+| Fix | Day 1 check rebuilt and re-run (9/9); plan to keep all check scripts inside the repository once git exists |
+| Verified by | Rebuilt script output 9/9 on 2026-11-20 |
+| Prevention | All test and check scripts live in the repo (`tests/`, `scripts/`), never only in temporary folders |
+| Related | Audit of 2026-11-20 |
+
+### ERR-CO-002: PDF table of contents rendered inside the cover page
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-19 |
+| Milestone | Planning (PRD build) |
+| Reported by | Coordinator |
+| Tags | #docs #pdf |
+| Symptom | Cover page and contents list overlapped in the generated PDF |
+| Exact error message | None (visual defect) |
+| Where | PRD HTML/PDF build script |
+| How to reproduce | Insert the contents after the first `</div>` of a nested cover block |
+| Root cause | The insertion point matched an inner `</div>`, so the contents landed inside the cover container |
+| Fix | Insert at an explicit marker comment (`<!--END-COVER-->`) after the cover block |
+| Verified by | Rendered pages 1–4 checked visually |
+| Prevention | Use explicit markers instead of matching generic HTML tags |
+| Related | — |
+
+### ERR-CO-003: Regex backreference written as a control character
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-20 |
+| Milestone | Planning (PRD build) |
+| Reported by | Coordinator |
+| Tags | #python #regex #docs |
+| Symptom | Requirement ID cells in the PDF showed an empty box (□) instead of the ID |
+| Exact error message | None (output showed `\x01` characters) |
+| Where | Build script edited through a shell heredoc |
+| How to reproduce | Write `r'\1'` inside a non-raw string that is itself written into a file |
+| Root cause | The backslash in `\1` was consumed during the heredoc/string round-trip, leaving byte `0x01` |
+| Fix | Rewrote the line with a raw triple-quoted string so `\1` survived |
+| Verified by | Re-rendered page showed the IDs |
+| Prevention | Edit code with the file editor, not nested string generation; check generated lines with `repr()` |
+| Related | — |
+
+### ERR-CO-004: One CSS rule shrank the whole PDF
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-20 |
+| Milestone | Planning (PRD build) |
+| Reported by | Coordinator |
+| Tags | #css #pdf |
+| Symptom | Page count dropped from 98 to 66 and all text became smaller |
+| Exact error message | None |
+| Where | `td:first-child { white-space: nowrap; }` in the PDF stylesheet |
+| How to reproduce | Apply no-wrap to every first column, including long-text columns |
+| Root cause | A wide table could not wrap, so Chrome scaled the whole printout to fit the page width |
+| Fix | Applied no-wrap only to short ID cells via a class |
+| Verified by | Rebuild back to 98 pages; rendered table checked |
+| Prevention | Target narrow rules at specific cells; re-check page count after any CSS change |
+| Related | ERR-CO-003 |
+
+### ERR-CO-005: npm peer-dependency conflict between @supabase/ssr and @supabase/supabase-js
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M0 |
+| Reported by | Coordinator |
+| Tags | #npm #supabase #dependencies |
+| Symptom | Installing dev dependencies failed after the runtime install |
+| Exact error message | `npm error ERESOLVE ... Could not resolve dependency: peer @supabase/supabase-js@"^2.114.0" from @supabase/ssr@0.12.7 ... Found: @supabase/supabase-js@2.109.0` |
+| Where | `npm install --save-exact @supabase/supabase-js @supabase/ssr ...` then `npm install --save-dev ...` (local, Windows) |
+| How to reproduce | Install both packages without a version; npm resolved supabase-js to 2.109.0 although `latest` was 2.119.2 |
+| Root cause | npm picked an older supabase-js than the `latest` tag (likely a cached resolution); `@supabase/ssr` 0.12.7 requires ≥ 2.114.0 |
+| Fix | Pinned `@supabase/supabase-js@2.119.2` explicitly; did **not** use `--force` or `--legacy-peer-deps` |
+| Verified by | `npm ls @supabase/ssr @supabase/supabase-js` shows ssr using 2.119.2 (deduped); 0 vulnerabilities |
+| Prevention | Pin exact versions for packages with peer ranges; check `npm view <pkg> dist-tags` when a peer error appears; never bypass with `--force` |
+| Related | — |
+
+### ERR-CO-006: Every npm script and npx command fails because the folder path contains "&"
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M0 |
+| Reported by | Coordinator |
+| Tags | #windows #npm #path #tooling |
+| Symptom | `npx supabase init`, `npm run typecheck` and `npm run lint` all crashed immediately |
+| Exact error message | `'Lead' is not recognized as an internal or external command, operable program or batch file.` followed by `Error: Cannot find module 'D:\supabase\dist\supabase.js'` (`MODULE_NOT_FOUND`) |
+| Where | Local Windows checkout at `D:\AI GTM Research & Lead Generation Agent` |
+| How to reproduce | Run any `npx <tool>` or `npm run <script>` that uses a `node_modules/.bin/*.cmd` shim from this folder |
+| Root cause | Windows `cmd` treats `&` as a command separator; the `.cmd` shims do not quote the path, so the path is cut at "Research " and "Lead…" is run as a separate command |
+| Fix | All `package.json` scripts call tools through Node directly (e.g. `node node_modules/typescript/bin/tsc --noEmit`); Supabase CLI via `npm run supabase -- <args>` |
+| Verified by | `npm run typecheck` and `npm run lint` exit 0; `supabase init` finished |
+| Prevention | Keep scripts in the `node node_modules/...` form. Better long-term fix: clone the repo into a folder without special characters (e.g. `D:\StoolGTM`) |
+| Related | `supabase init` also generated `project_id` from the folder name; set to `stoolgtm` |
+
+## Frontend (ERR-FE-xxx)
+
+_No entries yet._
+
+## Backend API + DB (ERR-BE-xxx)
+
+_No entries yet._
+
+## Research & AI pipeline (ERR-AI-xxx)
+
+_No entries yet._
+
+## Security & compliance (ERR-SEC-xxx)
+
+_No entries yet._
+
+## QA & test infrastructure (ERR-QA-xxx)
+
+_No entries yet._

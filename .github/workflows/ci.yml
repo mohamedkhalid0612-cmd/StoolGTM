@@ -1,0 +1,45 @@
+# CI for StoolGTM (owner: coordinator). Required checks for every PR to main (project-docs/coordination.md §5).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: Lint, typecheck, tests, safety scan, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test
+      - run: npm run safety-scan
+      - run: npm run build
+
+  database:
+    name: Migrations apply cleanly
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      # Starts a local Postgres with all migrations applied; fails if any migration errors.
+      - run: npm run supabase -- db start
+      - run: npm run supabase -- db lint --level error
+      - run: npm run supabase -- stop --no-backup
+        if: always()
