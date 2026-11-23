@@ -16,9 +16,9 @@
 
 | Check | Result | Evidence |
 |-------|--------|----------|
-| Planned vs implemented identical? | Mostly. Differences: CR-001 (cloud instead of local Supabase); grants migration added (ERR-CO-009); CI not yet run on GitHub | `implementation-report.md` |
+| Planned vs implemented identical? | Mostly. Differences: CR-001 (cloud instead of local Supabase); grants migration added (ERR-CO-009); CI #1 ran green on GitHub (its `database` job is a weak check, M0-I7) | `implementation-report.md` |
 | All requirements in `milestone.md` covered | Yes: repo, scaffold, configs, CI, contracts, schema draft, spikes, `.env.example`, folder rules | `test.md` |
-| Acceptance criteria pass | Exit criteria met except "CI green on `main`" (blocked by token) | T-M0-02 |
+| Acceptance criteria pass | All exit criteria met, including "CI green on `main`" (CI #1, owner-confirmed screenshot) | T-M0-02 |
 | Required tests | 11 PASS, 1 BLOCKED | `test.md` |
 | Regression suite | N/A (first milestone) | — |
 | Integrations | Supabase dev project verified (schema, grants, queues, cron, Edge Function deploy); Firecrawl and Claude not yet needed (mocks) | T-M0-03 to T-M0-09 |
