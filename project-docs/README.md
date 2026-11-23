@@ -43,6 +43,7 @@ When two sources disagree, the higher one wins. Conflicts are **reported to the 
 | `design-direction.md` | UI design system, owner decisions on the UI prompt, landing-page plan |
 | `testing-strategy.md` | Test levels, forecast scenarios, statuses, Green Gate |
 | `coordination.md` | Workstreams, folder ownership, branch/PR/merge rules, session briefs |
+| `m1-kickoff.md` | Ready-to-launch pack for Milestone 1: pre-conditions, migration blocks, work packages per session |
 | `errors-log.md` | Development errors and fixes, for future debugging |
 | `changelog.md` | What changed, per milestone |
 | `milestone-NN-*/` | One folder per milestone: `milestone.md`, `test.md`, `implementation-report.md`, `validation-report.md`, `issues.md` |
