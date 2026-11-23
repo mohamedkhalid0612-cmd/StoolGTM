@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+/*
+ * StoolGTM design tokens: project-docs/design-direction.md section 2 (exact values).
+ * Token -> Tailwind utility:  primary -> bg-primary / text-primary,  secondary -> *-secondary,  accent -> *-accent,
+ * background -> bg-background,  card -> bg-card,  text-primary -> text-ink,  text-secondary -> text-muted,  border -> border-line.
+ *
+ * Contrast (WCAG 1.4.3, measured): #718078 is 4.15:1 on white and 3.95:1 on #F7FAF7, so it FAILS 4.5:1 for small text.
+ * Rule: text-muted (#718078) is used only for large text (>= 24px, or >= 18.66px bold) and non-text decoration.
+ * Small supporting text uses text-muted-aa (#5B6B63, 5.36:1 on #F7FAF7, 5.63:1 on white): a PROPOSED darker variant
+ * awaiting coordinator/owner approval (reported in the M1 FE report). The approved tokens are NOT changed.
+ * Lime (#B7E34A) is never used as text on white (1.4:1); it appears only as a small decorative detail on dark green.
+ */
+@theme {
+  --color-primary: #064e3b;
+  --color-secondary: #0f766e;
+  --color-accent: #b7e34a;
+  --color-background: #f7faf7;
+  --color-card: #ffffff;
+  --color-ink: #17352d;
+  --color-muted: #718078;
+  --color-line: #e4ece6;
+
+  /* PROPOSED (not yet approved): AA-safe supporting text. */
+  --color-muted-aa: #5b6b63;
+
+  /* Functional colours for errors and warnings. Brand green cannot signal danger; values are AA on white. */
+  --color-danger: #b42318;
+  --color-danger-soft: #fef3f2;
+  --color-warning: #8a4b08;
+  --color-warning-soft: #fdf6e7;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-control: 12px;
+  --radius-card: 16px;
+  --radius-panel: 18px;
+
+  --shadow-card: 0 1px 2px rgb(23 53 45 / 0.04), 0 4px 16px rgb(23 53 45 / 0.05);
+  --shadow-lift: 0 2px 4px rgb(23 53 45 / 0.06), 0 10px 28px rgb(23 53 45 / 0.09);
+}
+
+@layer base {
+  html {
+    background: var(--color-background);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100vh;
+    font-family: var(--font-sans);
+    line-height: 1.6;
+    background: var(--color-background);
+    color: var(--color-ink);
+    overflow-wrap: anywhere; /* long URLs and emails wrap instead of overflowing (PRD 6.8) */
+  }
+  h1,
+  h2,
+  h3 {
+    color: var(--color-primary);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+  }
+  /* Visible focus for everything (WCAG 2.4.7, 2.4.11). Teal ring has 5.4:1 against the page and card colours. */
+  :focus-visible {
+    outline: 2px solid var(--color-secondary);
+    outline-offset: 2px;
+  }
+  a {
+    color: var(--color-secondary);
+    text-underline-offset: 3px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

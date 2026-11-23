@@ -1,16 +1,23 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Inter } from "next/font/google";
+import "./globals.css";
+import { Providers } from "@/components/providers";
 
-// Milestone 0 placeholder. The design system, fonts and app shell arrive in
-// Milestone 1 after the UI gate (decisions D-06, D-07, D-11). Owner from M1: WS-FE.
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+
 export const metadata: Metadata = {
-  title: "StoolGTM",
-  description: "Research-first B2B prospecting assistant (MVP in development).",
+  title: { default: "StoolGTM", template: "%s · StoolGTM" },
+  description: "Research-first B2B prospecting: cited research, ICP scoring and human-approved messages.",
 };
+
+export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="en" className={inter.variable}>
+      <body className="antialiased">
+        <Providers>{children}</Providers>
+      </body>
     </html>
   );
 }
