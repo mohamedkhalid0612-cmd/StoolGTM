@@ -1,6 +1,6 @@
 # M1: Identity, Organizations & App Shell
 
-> Status: **NOT STARTED** · Gate: 🔴 BLOCKED until the UI gate passes (D-06, D-07)
+> Status: **BUILT AND AUDITED** · Gate: 🟡 PASS WITH NON-BLOCKING ISSUES (awaiting owner approval)
 
 ## Goal
 

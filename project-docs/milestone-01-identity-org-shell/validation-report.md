@@ -29,3 +29,30 @@
 | Documentation | Updated; see implementation-report.md | - |
 | Technical debt | Logged in issues.md (M1-I1..I8) | issues.md |
 | Risks for future milestones | CI migration job, Node 22, real email provider before invitations are usable | issues.md |
+
+## Green Gate audit (2026-11-23, coordinator)
+
+Each exit criterion in `milestone.md` was re-checked directly, not copied from the workstream reports.
+
+| Exit criterion | Result | How checked |
+|----------------|--------|-------------|
+| AC01, AC02, AC27, AC30 PASS with evidence | PASS | Live suites, 3 runs, 0 failures |
+| RLS tests pass for every M1 table | PASS | Live DB: RLS on 18 of 18 tables; policies on `organizations` (2), `memberships` (4), `icp_versions` (2), `audit_events` (2), `usage_counters` (1); `anon` has no table grants; security advisor "No issues found" |
+| axe-core: no serious violations on M1 screens | PASS (mock mode) | 19 screen and width runs, 0 violations, no horizontal scroll |
+| No UI element copies the reference's brand, logos or claims | PASS | Search of `app`, `components`, `public`, `lib/ui` for the reference name, "250M", profiles, WhatsApp, LinkedIn: no matches |
+| Regression suite passes | PASS | 285 unit tests pass, build passes |
+| Documentation and traceability updated | PASS after audit | Found stale (`NOT RUN`, "NOT STARTED"); corrected in this audit |
+| `validation-report.md` completed with evidence | PASS | This file |
+| Secrets | PASS | `.env` not tracked, no secret-shaped strings in history, `npm audit` 0 vulnerabilities |
+
+### Audit findings
+
+1. Documentation was stale (traceability rows and `milestone.md` status). Fixed.
+2. Not verified, so they stay open: real browser sign-up and sign-in (Supabase Email provider was being configured), invitation email delivery (D-10), manual keyboard-only pass (NFR-A11Y-2), manual screen-reader pass, axe on real (non-mock) data.
+3. NFR-SEC-6 is partial: sessions and passwords are Supabase Auth, but HTTPS-only is a deployment property (M7).
+4. NFR-UX-1 (setup in 20 minutes) cannot be measured before a pilot user tries it.
+5. No CRITICAL or HIGH defect is open.
+
+### Gate decision
+
+🟡 PASS WITH NON-BLOCKING ISSUES. Moving to 🟢 needs the unverified items above. None of them blocks starting Milestone 2, which does not depend on them. The owner approves the gate.
