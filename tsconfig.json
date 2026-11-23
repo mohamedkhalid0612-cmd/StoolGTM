@@ -39,6 +39,7 @@
   "exclude": [
     "node_modules",
     "supabase/functions",
-    "scripts/spikes/edge"
+    "scripts/spikes/edge",
+    ".claude"
   ]
 }

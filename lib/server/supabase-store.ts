@@ -2,8 +2,9 @@
  * Supabase implementation of Store + Deps. Server only.
  * - `userClient` uses the caller's session (RLS applies): reads and writes made on behalf of the user.
  * - `serviceClient` (secret key, from process.env only) bypasses RLS and is used ONLY for: creating the
- *   organization and first membership, invitations, activating an accepted invitation, reading auth emails,
- *   cross-organization existence checks, and the insert-only audit log.
+ *   organization and first membership, invitations, activating an accepted invitation, the caller's OWN
+ *   membership lookup (invited rows are hidden by RLS), reading auth emails, cross-organization existence
+ *   checks, and the insert-only audit log.
  */
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -53,7 +54,10 @@ const UNIQUE_VIOLATION = "23505";
 export function createStore(): Store {
   return {
     async findOwnMembership(userId): Promise<MembershipInfo | null> {
-      const db = await userClient();
+      // Service client on purpose: an INVITED member has no active membership, so RLS (private.current_org_id())
+      // would hide their own row and the invitation could never be accepted. `userId` always comes from the
+      // verified session (deps.currentUser), never from a request body, so this reads only the caller's own row.
+      const db = serviceClient();
       const { data, error } = await db
         .from("memberships")
         .select("org_id, roles, status, organizations(name)")

@@ -35,7 +35,7 @@ export interface AuditEvent {
 export type InsertIcpResult = { ok: true; row: IcpRow } | { ok: false; reason: "version_taken" };
 
 export interface Store {
-  /** The user's membership that is not removed (user session). Null: no organization. */
+  /** The user's OWN membership that is not removed, including `invited` (service role scoped to the verified user id: RLS hides invited rows). Null: no organization. */
   findOwnMembership(userId: string): Promise<MembershipInfo | null>;
   /** Invited -> active on first sign-in (service role: the user cannot yet pass RLS). */
   activateMembership(orgId: string, userId: string): Promise<void>;
