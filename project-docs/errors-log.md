@@ -266,7 +266,22 @@ _No entries yet._
 
 ## Security & compliance (ERR-SEC-xxx)
 
-_No entries yet._
+### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 |
+| Reported by | WS-SEC |
+| Tags | #shell #windows #bash |
+| Symptom | One Bash call that wrote four SQL files with several `cat <<'EOF'` heredocs stopped with a parse error; no file was created |
+| Exact error message | `/usr/bin/bash: -c: line 135: unexpected EOF while looking for matching `''` |
+| Where | Local, Bash tool on Windows (Git Bash), long command with several heredocs and SQL containing quotes and `$$` |
+| How to reproduce | Put several large quoted heredocs with SQL (`$$`, single quotes) in one Bash command |
+| Root cause | The long multi-heredoc command was not parsed as intended by the tool's shell wrapper (quote nesting); exact trigger not isolated |
+| Fix | Wrote each file with the Write tool instead of heredocs |
+| Verified by | `ls supabase/migrations` shows the four `*_sec_m1_*.sql` files |
+| Prevention | Create files with the Write tool, not shell heredocs |
+| Related | ERR-CO-006 (Windows path with `&`) |
 
 ## QA & test infrastructure (ERR-QA-xxx)
 
