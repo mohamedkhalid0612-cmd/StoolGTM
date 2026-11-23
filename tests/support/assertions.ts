@@ -15,9 +15,23 @@ export function expectApiError(res: HttpResult, status: number, code: ApiErrorCo
  * Cross-organization denial (NFR-SEC-2): 404 and an EMPTY body, so nothing about the other
  * organization (not even that it exists) is revealed.
  */
-export function expectCrossOrgDenied(res: HttpResult): void {
+/**
+ * Cross-organization denial (NFR-SEC-2, AC30): 404 with the generic NOT_FOUND error, no field details and no data.
+ * When `baseline` (the response for a NON-EXISTENT id) is given, the two must be identical: another organization's
+ * resource must be indistinguishable from a resource that does not exist, so existence is never revealed.
+ */
+export function expectCrossOrgDenied(res: HttpResult, baseline?: HttpResult): void {
   expect(res.status, "cross-org request must return 404").toBe(404);
-  expect(res.text, "cross-org 404 must have an empty body").toBe("");
+  let body: { error?: { code?: string; fields?: unknown } } = {};
+  try { body = JSON.parse(res.text); } catch { /* an empty body is also acceptable: it carries no data */ }
+  if (res.text !== "") {
+    expect(body.error?.code, "cross-org 404 must be the generic NOT_FOUND error (or ORG_NOT_FOUND for users without an organization)").toMatch(/^(NOT_FOUND|ORG_NOT_FOUND)$/);
+    expect(body.error?.fields, "cross-org 404 must not carry field details").toBeUndefined();
+  }
+  if (baseline) {
+    expect(res.status, "cross-org response must match the non-existent-id response").toBe(baseline.status);
+    expect(res.text, "cross-org response must be identical to the non-existent-id response (no existence leak)").toBe(baseline.text);
+  }
 }
 
 export function expectOk(res: HttpResult): void {

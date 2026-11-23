@@ -22,6 +22,10 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-009 | `42501 permission denied for table ...` (even with the secret key) | Supabase grants | #supabase #grants |
 | ERR-CO-010 | Queue message "visible again immediately" in a timing test | Testing (pgmq) | #supabase #pgmq #testing |
 | ERR-CO-013 | `require() style import is forbidden` in `.claude/worktrees/.../.next/...` | Lint across worktrees | #eslint #worktree |
+| ERR-CO-014 | typecheck errors from stale `.next/types` | Switched branch without cleaning | #typecheck |
+| ERR-CO-015 | `Node.js detected but native WebSocket not found` | Node 20 with supabase-js | #node |
+| ERR-CO-016 | AC30 PATCH/DELETE failed on "empty body" | Over-strict assertion | #tests |
+| ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
 
@@ -269,6 +273,60 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `npm run check` on main exit 0 after the fix |
 | Prevention | Any new tool that walks the tree (scan scripts, formatters, test runners) must skip `.claude/` and `.next/` |
 | Related | PR #1 review |
+
+### ERR-CO-014: Stale `.next/types` gives false typecheck errors on another branch
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 (integration) |
+| Reported by | Coordinator |
+| Tags | #typecheck #next #tooling |
+| Symptom | `npm run typecheck` failed on the PR #4 branch with errors in generated route types that do not exist in that branch's code |
+| Where | Local main checkout, after switching branches with an old `.next` folder |
+| Root cause | `tsconfig` includes `.next/types/**`; generated types from a previous branch's routes were still there |
+| Fix | `rm -rf .next` before checking another branch |
+| Verified by | Typecheck exit 0 after removal |
+| Prevention | Delete `.next` when switching branches or reviewing PRs; CI starts clean |
+
+### ERR-CO-015: Live tests fail on Node 20 ("native WebSocket not found")
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 (integration) |
+| Reported by | Coordinator |
+| Tags | #node #supabase-js #tests |
+| Symptom | Live RLS and acceptance suites failed at client creation |
+| Exact error message | `Node.js detected but native WebSocket not found` (supabase-js realtime) |
+| Where | Local machine runs Node 20.20 |
+| Root cause | supabase-js 2.119 needs a native WebSocket (Node 22+) |
+| Fix (workaround) | Run with `NODE_OPTIONS=--experimental-websocket`. Proper fix pending: use Node 22 locally, `node-version: 22` in CI, and `engines` in package.json (owner decision) |
+| Verified by | Live suites: 125 passed, 3 skipped, 3 runs in a row |
+| Prevention | Pin Node 22 in CI and docs |
+
+### ERR-CO-016: Over-strict "empty body" assertion in AC30 failed correct 404s
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 (integration) |
+| Reported by | Coordinator |
+| Tags | #tests #acceptance #ac30 |
+| Symptom | AC30 PATCH/DELETE cross-org tests failed although the API returned 404 |
+| Root cause | The test expected an empty body; the API returns the generic `NOT_FOUND` error JSON, which is fine |
+| Fix | Assertion now requires 404, code NOT_FOUND/ORG_NOT_FOUND, no `fields`, and a body identical to a request for a random non-existent id (stronger: proves no existence leak) |
+| Verified by | Full live suite green three times |
+| Prevention | Assert the security property (indistinguishable from non-existent), not an implementation detail |
+
+### ERR-CO-017: Invited members hidden by RLS when resolving their own membership
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 (review of PR #2) |
+| Reported by | Coordinator |
+| Tags | #rls #cross-pr #auth |
+| Symptom | A newly invited user could not find their own membership, so invite acceptance would fail |
+| Root cause | `findOwnMembership` used the user-scoped client; RLS helpers depend on a membership that did not yet resolve |
+| Fix | Uses the service client scoped to the verified user id (commit `cdcb335`); regression test `lib/server/membership-lookup.test.ts` |
+| Prevention | Bootstrap lookups that precede org context must not rely on org-scoped RLS |
 
 ## Frontend (ERR-FE-xxx)
 

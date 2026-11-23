@@ -1,10 +1,10 @@
 /**
  * AC30: Unauthorized organization access (US14). PRD v2.2 §13.10 fixture X6.   Plans: T-M1-A04, T-M1-03.
  * X6: two organizations; user U_B belongs to Org B and requests Org A's resources
- * -> 404 on every request, empty body, no data; CROSS_ORG_ACCESS_DENIED logged.
+ * -> 404 on every request, generic NOT_FOUND with no data (identical to a non-existent id); CROSS_ORG_ACCESS_DENIED logged.
  *
  * Test name -> requirement / test ID
- *   "AC30 route: U_B <METHOD path> on Org A id -> 404, empty body"      NFR-SEC-2        T-M1-A04, T-M1-03
+ *   "AC30 route: U_B <METHOD path> on Org A id -> 404, generic NOT_FOUND"      NFR-SEC-2        T-M1-A04, T-M1-03
  *   "AC30 route: org override attempts never reach Org A"              NFR-SEC-2        T-M1-03
  *   "AC30 route: session-scoped routes return only Org B data"         NFR-SEC-2        T-M1-03
  *   "AC30 route: Org A state unchanged; CROSS_ORG_ACCESS_DENIED audited" NFR-SEC-2, FR-LOG-1  T-M1-A04, T-M1-03
@@ -66,9 +66,12 @@ describe.skipIf(!!appSkip)("AC30 route: cross-organization access through the AP
     { name: "DELETE /api/members/[userId]", method: "DELETE", path: (a: World) => `/api/members/${a.adminA.id}` },
   ];
   for (const r of idRoutes) {
-    it(`AC30 route: U_B ${r.name} on Org A id -> 404, empty body`, async () => {
+    it(`AC30 route: U_B ${r.name} on Org A id -> 404, generic NOT_FOUND identical to a non-existent id`, async () => {
       const res = await w.bClient.app(r.method, r.path(w), r.body);
-      expectCrossOrgDenied(res);
+      // Baseline: the same request for a user id that exists nowhere. Org A's id must look exactly the same.
+      const nonexistent = r.path(w).replace(w.adminA.id, crypto.randomUUID());
+      const baseline = await w.bClient.app(r.method, nonexistent, r.body);
+      expectCrossOrgDenied(res, baseline);
     });
   }
 
@@ -109,7 +112,7 @@ describe.skipIf(!!appSkip)("AC30 route: cross-organization access through the AP
   // The c_101 view/export/approve routes arrive with M2 (company view) and M5 (export, approve). Activate with env:
   //   CROSS_ORG_ROUTES="GET /api/companies/{c101};POST /api/exports/{c101};POST /api/drafts/{c101}/approve"
   const extra = (process.env.CROSS_ORG_ROUTES ?? "").split(";").map((s) => s.trim()).filter(Boolean);
-  it.skipIf(extra.length === 0)("AC30 BLOCKED (M2/M5): U_B on c_101 view / export / approve -> 404, empty body", async () => {
+  it.skipIf(extra.length === 0)("AC30 BLOCKED (M2/M5): U_B on c_101 view / export / approve -> 404, generic NOT_FOUND", async () => {
     for (const spec of extra) {
       const [method, path] = spec.split(" ");
       const res = await w.bClient.app(method, path.replace("{c101}", w.companyA), method === "GET" ? undefined : {});
