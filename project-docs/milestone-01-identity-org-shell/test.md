@@ -24,7 +24,7 @@
 | T-M1-A04 | AC30 | **Unauthorized org access** (US14) | X6: U_B requests `c_101` (view, export, approve) | Run the AC30 acceptance suite | 404 on every request; no data in body | — | NOT RUN | — | Log: `CROSS_ORG_ACCESS_DENIED` |
 | T-M1-01 | FR-ORG-1 | Sign-up creates an organization and Admin | Empty DB | Sign up | Org created; user is Admin; audit event | — | NOT RUN | — | |
 | T-M1-02 | FR-ORG-2 | Role change is audited and removal is immediate | Org with 2 users | Remove a member; that member calls an API | 401/404; audit entry | — | NOT RUN | — | |
-| T-M1-03 | NFR-SEC-2 | Cross-org access returns 404 on every M1 route | Two orgs | User B calls each route with org A IDs | 404, empty body, `CROSS_ORG_ACCESS_DENIED` logged | — | NOT RUN | — | |
+| T-M1-03 | NFR-SEC-2 | Cross-org access returns 404 on every M1 route | Two orgs | User B calls each route with org A IDs | 404 with the generic NOT_FOUND error, no organization data, identical to the response for a non-existent id; `CROSS_ORG_ACCESS_DENIED` logged | — | NOT RUN | — | |
 | T-M1-04 | NFR-SEC-6 | Expired session | Logged in | Expire token; save ICP | Redirect to login; nothing saved | — | NOT RUN | — | |
 | T-M1-05 | FR-ICP-1 | ICP form validation | Admin | Submit with missing fields | Field-level messages; nothing saved | — | NOT RUN | — | |
 | T-M1-06 | NFR-A11Y-2 | Keyboard-only ICP flow | — | Complete ICP form with keyboard only | Possible without a mouse | — | NOT RUN | — | |

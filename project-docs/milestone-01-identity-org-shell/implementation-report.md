@@ -20,3 +20,7 @@
 - **Deviations:** (1) added `postcss.config.mjs` (root config, missing; ERR-FE-001). (2) Added functional colours `danger` and `warning` (errors cannot be green) and the proposed `muted-aa` (#5B6B63) for small text because `#718078` measures 4.15:1 on white and 3.95:1 on #F7FAF7; approved tokens unchanged, proposal awaiting approval. (3) No `proxy.ts` session refresh (root file, coordinator-owned); the browser client refreshes tokens itself.
 - **Evidence:** `evidence/fe/` (screenshots at 1280, 768, 375; `axe-report.json`).
 - **Open:** real Supabase sign-in and the real routes are untested until WS-BE merges; mock mode covers them.
+
+## WS-BE section (backend API + database)
+
+Implemented the eight M1 routes in `lib/contracts/org.ts` with the guard `lib/server/auth.ts`, services `lib/server/services.ts`, domain rules `lib/domain/**` and a Supabase store (`lib/server/supabase-store.ts`). No migration or new table. Details, routes, tables and limits: `evidence/be/notes.md`. Errors: ERR-BE-001, ERR-BE-002. PR: branch `ws/be/m1-api` (link added by the coordinator at merge).

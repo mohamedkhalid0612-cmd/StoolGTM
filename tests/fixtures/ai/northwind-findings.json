@@ -1,0 +1,51 @@
+{
+  "company_id": "c_101",
+  "findings": [
+    {
+      "id": "f_10",
+      "claim": "Provides warehousing and distribution",
+      "label": "VERIFIED_SOURCE",
+      "source_url": "https://northwind.example/services",
+      "retrieved_at": "2026-11-19T10:00:02Z",
+      "snippet": "end-to-end warehousing and distribution for retailers"
+    },
+    {
+      "id": "f_11",
+      "claim": "Has about 120 staff",
+      "label": "VERIFIED_SOURCE",
+      "source_url": "https://northwind.example/about",
+      "retrieved_at": "2026-11-19T10:00:02Z",
+      "snippet": "our team of 120 staff across three sites"
+    },
+    {
+      "id": "f_12",
+      "claim": "Opened a Leeds warehouse in October 2026",
+      "label": "VERIFIED_SOURCE",
+      "source_url": "https://northwind.example/news/leeds",
+      "retrieved_at": "2026-11-19T10:00:02Z",
+      "published_on": "2026-10-20",
+      "snippet": "our new Leeds warehouse opens in October",
+      "signal_type": "expansion"
+    },
+    {
+      "id": "f_14",
+      "claim": "Six open roles on the careers page",
+      "label": "VERIFIED_SOURCE",
+      "source_url": "https://northwind.example/careers",
+      "retrieved_at": "2026-11-19T10:00:02Z",
+      "snippet": "6 open positions",
+      "signal_type": "hiring"
+    },
+    {
+      "id": "u_1",
+      "claim": "120 employees",
+      "field": "employees",
+      "label": "USER_SUPPLIED"
+    },
+    {
+      "id": "h_3",
+      "claim": "May face delivery delays during expansion",
+      "label": "AI_HYPOTHESIS"
+    }
+  ]
+}

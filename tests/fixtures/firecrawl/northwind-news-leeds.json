@@ -1,0 +1,21 @@
+{
+  "_note": "Assumed Firecrawl /scrape response shape (QA fixture). WS-AI's wrapper tests pin the real shape. Reserved domain only.",
+  "request": {
+    "url": "https://northwind.example/news/leeds",
+    "formats": [
+      "markdown"
+    ],
+    "proxy": "basic"
+  },
+  "response": {
+    "success": true,
+    "data": {
+      "markdown": "# News: 2026-10-20\n\nExpansion news: our new Leeds warehouse opens in October 2026.\n",
+      "metadata": {
+        "title": "News: 2026-10-20",
+        "sourceURL": "https://northwind.example/news/leeds",
+        "statusCode": 200
+      }
+    }
+  }
+}

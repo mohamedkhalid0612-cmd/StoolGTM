@@ -22,6 +22,10 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-009 | `42501 permission denied for table ...` (even with the secret key) | Supabase grants | #supabase #grants |
 | ERR-CO-010 | Queue message "visible again immediately" in a timing test | Testing (pgmq) | #supabase #pgmq #testing |
 | ERR-CO-013 | `require() style import is forbidden` in `.claude/worktrees/.../.next/...` | Lint across worktrees | #eslint #worktree |
+| ERR-CO-014 | typecheck errors from stale `.next/types` | Switched branch without cleaning | #typecheck |
+| ERR-CO-015 | `Node.js detected but native WebSocket not found` | Node 20 with supabase-js | #node |
+| ERR-CO-016 | AC30 PATCH/DELETE failed on "empty body" | Over-strict assertion | #tests |
+| ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
 
@@ -270,6 +274,60 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Any new tool that walks the tree (scan scripts, formatters, test runners) must skip `.claude/` and `.next/` |
 | Related | PR #1 review |
 
+### ERR-CO-014: Stale `.next/types` gives false typecheck errors on another branch
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 (integration) |
+| Reported by | Coordinator |
+| Tags | #typecheck #next #tooling |
+| Symptom | `npm run typecheck` failed on the PR #4 branch with errors in generated route types that do not exist in that branch's code |
+| Where | Local main checkout, after switching branches with an old `.next` folder |
+| Root cause | `tsconfig` includes `.next/types/**`; generated types from a previous branch's routes were still there |
+| Fix | `rm -rf .next` before checking another branch |
+| Verified by | Typecheck exit 0 after removal |
+| Prevention | Delete `.next` when switching branches or reviewing PRs; CI starts clean |
+
+### ERR-CO-015: Live tests fail on Node 20 ("native WebSocket not found")
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 (integration) |
+| Reported by | Coordinator |
+| Tags | #node #supabase-js #tests |
+| Symptom | Live RLS and acceptance suites failed at client creation |
+| Exact error message | `Node.js detected but native WebSocket not found` (supabase-js realtime) |
+| Where | Local machine runs Node 20.20 |
+| Root cause | supabase-js 2.119 needs a native WebSocket (Node 22+) |
+| Fix (workaround) | Run with `NODE_OPTIONS=--experimental-websocket`. Proper fix pending: use Node 22 locally, `node-version: 22` in CI, and `engines` in package.json (owner decision) |
+| Verified by | Live suites: 125 passed, 3 skipped, 3 runs in a row |
+| Prevention | Pin Node 22 in CI and docs |
+
+### ERR-CO-016: Over-strict "empty body" assertion in AC30 failed correct 404s
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 (integration) |
+| Reported by | Coordinator |
+| Tags | #tests #acceptance #ac30 |
+| Symptom | AC30 PATCH/DELETE cross-org tests failed although the API returned 404 |
+| Root cause | The test expected an empty body; the API returns the generic `NOT_FOUND` error JSON, which is fine |
+| Fix | Assertion now requires 404, code NOT_FOUND/ORG_NOT_FOUND, no `fields`, and a body identical to a request for a random non-existent id (stronger: proves no existence leak) |
+| Verified by | Full live suite green three times |
+| Prevention | Assert the security property (indistinguishable from non-existent), not an implementation detail |
+
+### ERR-CO-017: Invited members hidden by RLS when resolving their own membership
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 (review of PR #2) |
+| Reported by | Coordinator |
+| Tags | #rls #cross-pr #auth |
+| Symptom | A newly invited user could not find their own membership, so invite acceptance would fail |
+| Root cause | `findOwnMembership` used the user-scoped client; RLS helpers depend on a membership that did not yet resolve |
+| Fix | Uses the service client scoped to the verified user id (commit `cdcb335`); regression test `lib/server/membership-lookup.test.ts` |
+| Prevention | Bootstrap lookups that precede org context must not rely on org-scoped RLS |
+
 ## Frontend (ERR-FE-xxx)
 
 ### ERR-FE-001: Tailwind theme does not compile: no postcss.config.mjs in the repo
@@ -326,16 +384,101 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 
 ## Backend API + DB (ERR-BE-xxx)
 
-_No entries yet._
+### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote
+
+| Field | Value |
+|-------|-------|
+| Reported by | WS-BE |
+| Tags | #tooling #windows #bash |
+| Symptom | A multi-file `cat > file <<'EOF'` command aborted before writing anything |
+| Exact error message | `/usr/bin/bash: -c: line N: unexpected EOF while looking for matching ''' ` |
+| Where | Bash tool on Windows, heredoc content containing apostrophes (for example in comments) |
+| Root cause | The tool wrapper mis-parses long heredocs that contain apostrophes |
+| Fix | Create files with the editor Write tool, not shell heredocs |
+| Verified by | Files written and `npm run check` green |
+| Prevention | Avoid heredocs with apostrophes; use Write |
+| Related | ERR-CO-006 |
+
+### ERR-BE-002: `npm ci` exceeds the 2 minute tool timeout
+
+| Field | Value |
+|-------|-------|
+| Reported by | WS-BE |
+| Tags | #npm #tooling |
+| Symptom | `npm ci` in a fresh worktree was moved to the background; `node_modules` was partial (no `.bin`, no `next/dist/docs`) until it finished |
+| Exact error message | none (`Command did not complete within its 120000ms timeout`) |
+| Where | Fresh git worktree on Windows |
+| Root cause | Cold npm cache, about 380 packages |
+| Fix | Run `npm ci` in the background and wait for completion before reading `node_modules/next/dist/docs` |
+| Verified by | `npm run check` and `npm run build` pass |
+| Prevention | Always start `npm ci` with a long timeout or in the background |
+| Related | — |
 
 ## Research & AI pipeline (ERR-AI-xxx)
 
-_No entries yet._
+### ERR-AI-001: `npm ci` exceeds the 2-minute tool timeout in a fresh worktree
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 |
+| Reported by | WS-AI |
+| Tags | #npm #windows #worktree |
+| Symptom | `npm ci` was moved to the background after 120 s; `node_modules` was incomplete when the first read-only checks ran |
+| Root cause | Cold install of about 380 packages on Windows inside a new worktree |
+| Fix | Run `npm ci` in the background and wait for completion before importing packages |
+| Verified by | `npm run check` exit 0 |
+| Prevention | Start `npm ci` first in the background; do other reading meanwhile |
+
+### ERR-AI-002: `ResearchWarning` is exported only as a Zod value, not as a TypeScript type
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 |
+| Reported by | WS-AI |
+| Tags | #typescript #contracts |
+| Symptom | `error TS2749: 'ResearchWarning' refers to a value, but is being used as a type here` |
+| Where | `lib/contracts/research.ts` (coordinator-owned: not edited) |
+| Root cause | The contract defines `export const ResearchWarning = z.object(...)` without `export type ResearchWarning` |
+| Fix | `lib/research/injection.ts` exports a local `ResearchWarning = z.infer<typeof ...>` type. Coordinator may add the type to the contract; then this alias can be dropped |
+| Verified by | `npm run typecheck` exit 0 |
+| Prevention | Contracts export `type X = z.infer<typeof X>` for every schema |
+
+### ERR-AI-003: Safety scan S1 flagged a fake key in a unit test
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 |
+| Reported by | WS-AI |
+| Tags | #safety-scan #tests |
+| Symptom | A fake key-shaped test string matched the Anthropic key pattern of rule S1 |
+| Root cause | The scan correctly treats any such string as a possible key |
+| Fix | Test uses a short marker (too short to match) to prove error messages do not leak provider text |
+| Verified by | `npm run safety-scan` passed |
+| Prevention | Never write key-shaped literals in tests; use short markers |
 
 ## Security & compliance (ERR-SEC-xxx)
 
-_No entries yet._
+### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-23 |
+| Milestone | M1 |
+| Reported by | WS-SEC |
+| Tags | #shell #windows #bash |
+| Symptom | One Bash call that wrote four SQL files with several `cat <<'EOF'` heredocs stopped with a parse error; no file was created |
+| Exact error message | `/usr/bin/bash: -c: line 135: unexpected EOF while looking for matching `''` |
+| Where | Local, Bash tool on Windows (Git Bash), long command with several heredocs and SQL containing quotes and `$$` |
+| How to reproduce | Put several large quoted heredocs with SQL (`$$`, single quotes) in one Bash command |
+| Root cause | The long multi-heredoc command was not parsed as intended by the tool's shell wrapper (quote nesting); exact trigger not isolated |
+| Fix | Wrote each file with the Write tool instead of heredocs |
+| Verified by | `ls supabase/migrations` shows the four `*_sec_m1_*.sql` files |
+| Prevention | Create files with the Write tool, not shell heredocs |
+| Related | ERR-CO-006 (Windows path with `&`) |
 
 ## QA & test infrastructure (ERR-QA-xxx)
 
-_No entries yet._
+| ID | Date | What happened | Cause | Fix / status |
+|----|------|---------------|-------|--------------|
+| ERR-QA-001 | 2026-11-23 | `npm ci` and a schema-reading command exceeded the 120 s tool timeout in the worktree | Slow first install on Windows; default tool timeout | Re-ran in the background; completed. No product impact. |
+| ERR-QA-002 | 2026-11-23 | A shell command mixing a heredoc and `node -e '...'` failed to parse and ran nothing | Quoting error in my command | Used the file tools instead. No files affected. |
+| ERR-QA-003 | 2026-11-23 | Live suites could not be executed by WS-QA | By rule: no Supabase credentials in the worktree; only the coordinator runs live tests | Suites skip cleanly and are listed for the coordinator in `tests/acceptance/README.md`. Live behaviour is UNVERIFIED. |

@@ -1,0 +1,52 @@
+{
+  "_note": "PRD s4.3: what Claude proposes per page. Code later verifies each snippet appears in the page text.",
+  "/services": {
+    "findings": [
+      {
+        "claim": "Provides warehousing and distribution",
+        "snippet": "end-to-end warehousing and distribution for retailers",
+        "field": "services"
+      }
+    ],
+    "hypotheses": [],
+    "injection_suspected": false
+  },
+  "/about": {
+    "findings": [
+      {
+        "claim": "Has about 120 staff",
+        "snippet": "our team of 120 staff across three sites",
+        "field": "employees"
+      }
+    ],
+    "hypotheses": [],
+    "injection_suspected": false
+  },
+  "/news/leeds": {
+    "findings": [
+      {
+        "claim": "Opened a Leeds warehouse in October 2026",
+        "snippet": "our new Leeds warehouse opens in October",
+        "published_on": "2026-10-20",
+        "signal_type": "expansion"
+      }
+    ],
+    "hypotheses": [
+      {
+        "claim": "May face delivery delays during expansion"
+      }
+    ],
+    "injection_suspected": false
+  },
+  "/careers": {
+    "findings": [
+      {
+        "claim": "Six open roles on the careers page",
+        "snippet": "6 open positions",
+        "signal_type": "hiring"
+      }
+    ],
+    "hypotheses": [],
+    "injection_suspected": false
+  }
+}

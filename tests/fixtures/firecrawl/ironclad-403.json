@@ -1,0 +1,20 @@
+{
+  "_note": "AC11: provider reports the site's 403; no retry.",
+  "request": {
+    "url": "https://ironclad.example/",
+    "formats": [
+      "markdown"
+    ],
+    "proxy": "basic"
+  },
+  "response": {
+    "success": true,
+    "data": {
+      "markdown": "",
+      "metadata": {
+        "sourceURL": "https://ironclad.example/",
+        "statusCode": 403
+      }
+    }
+  }
+}

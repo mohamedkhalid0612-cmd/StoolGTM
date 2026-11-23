@@ -1,0 +1,20 @@
+{
+  "_note": "AC25 (S17): the forced draft states a hypothesis as fact; the validator must fail it (twice -> NEEDS_RESOLUTION).",
+  "proposal": {
+    "subject": "Late deliveries at Vantage",
+    "segments": [
+      {
+        "type": "statement",
+        "text": "Vantage is struggling with late deliveries.",
+        "fact_ids": [
+          "h_1"
+        ]
+      },
+      {
+        "type": "question",
+        "text": "Would a 15-minute call next week be useful?",
+        "fact_ids": []
+      }
+    ]
+  }
+}
