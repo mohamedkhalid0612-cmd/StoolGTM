@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { MeResponse } from "@/lib/contracts/org";
 import { api, ApiClientError, setUnauthenticatedHandler } from "@/lib/ui/api";
 import { ErrorState, LoadingState } from "@/components/ui/States";
@@ -33,10 +33,13 @@ export function useSession(): Session {
  */
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  // A session only "ended" if we had one. A first visit with no session goes to plain sign-in, without the notice.
+  const hadSession = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
       const me = await api.me();
+      hadSession.current = true;
       setState({ status: "ready", me });
     } catch (e) {
       if (e instanceof ApiClientError && e.code === "ORG_NOT_FOUND") setState({ status: "no-org" });
@@ -48,8 +51,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setUnauthenticatedHandler(() => {
       // Deliberate hard navigation: clears every cached screen from the expired session.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = "/sign-in?expired=1";
+      window.location.href = hadSession.current ? "/sign-in?expired=1" : "/sign-in";
     });
     // Loading the session on mount is the purpose of this effect; setState happens after an await.
     // eslint-disable-next-line react-hooks/set-state-in-effect
