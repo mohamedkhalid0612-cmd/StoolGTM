@@ -141,3 +141,39 @@ describe("CSV row contract (FR-IMP-1, AC05)", () => {
     if (!r.success) expect(r.error.issues[0].message).toBe("domain missing");
   });
 });
+
+import { ApiError, CreateOrgInput, IcpInput, InviteInput, MeResponse, UpdateRolesInput } from "./index";
+
+describe("ICP contract (FR-ICP-1..3)", () => {
+  const icp = { industries: ["Logistics", "Retail"], countries: ["gb", "us", "de"], employees_min: 20, employees_max: 500, signals: ["expansion", "hiring"], exclusions: [], freshness_months: 12 };
+  it("accepts the PRD example ICP and normalizes countries", () => {
+    const r = IcpInput.safeParse(icp);
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.countries).toEqual(["GB", "US", "DE"]);
+  });
+  it("applies the 12-month freshness default", () => {
+    const rest: Record<string, unknown> = { ...icp };
+    delete rest.freshness_months;
+    const r = IcpInput.safeParse(rest);
+    expect(r.success && r.data.freshness_months).toBe(12);
+  });
+  it("rejects min > max employees, empty industries and empty countries", () => {
+    expect(IcpInput.safeParse({ ...icp, employees_min: 600 }).success).toBe(false);
+    expect(IcpInput.safeParse({ ...icp, industries: [] }).success).toBe(false);
+    expect(IcpInput.safeParse({ ...icp, countries: [] }).success).toBe(false);
+  });
+});
+
+describe("organization and API contracts (M1)", () => {
+  it("requires an organization name and at least one role", () => {
+    expect(CreateOrgInput.safeParse({ name: "  " }).success).toBe(false);
+    expect(UpdateRolesInput.safeParse({ roles: [] }).success).toBe(false);
+    expect(UpdateRolesInput.safeParse({ roles: ["admin", "admin"] }).success).toBe(false);
+    expect(InviteInput.safeParse({ email: "Meera@Agency.EXAMPLE", roles: ["reviewer"] }).success).toBe(true);
+  });
+  it("accepts a /api/me response and the shared error shape", () => {
+    expect(MeResponse.safeParse({ user: { id: "u1", email: "a@b.example" }, org: { id: "o1", name: "Agency" }, roles: ["admin", "reviewer"] }).success).toBe(true);
+    expect(ApiError.safeParse({ error: { code: "NOT_FOUND", message: "Not found" } }).success).toBe(true);
+    expect(ApiError.safeParse({ error: { code: "TEAPOT", message: "x" } }).success).toBe(false);
+  });
+});
