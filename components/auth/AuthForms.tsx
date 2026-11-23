@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { signIn, signUp } from "@/lib/ui/auth";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/Field";
+import { PasswordField } from "@/components/ui/PasswordField";
 import { Alert } from "@/components/ui/States";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -81,7 +82,7 @@ export function SignInForm() {
       ) : null}
       {formError ? <Alert tone="danger" title="We could not sign you in">{formError}</Alert> : null}
       <TextField name="email" type="email" label="Email" autoComplete="email" error={errors.email} />
-      <TextField name="password" type="password" label="Password" autoComplete="current-password" error={errors.password} />
+      <PasswordField name="password" label="Password" autoComplete="current-password" error={errors.password} />
       <Button type="submit" className="w-full" loading={busy}>
         Sign in
       </Button>
@@ -99,9 +100,8 @@ export function SignUpForm() {
       {formError ? <Alert tone="danger" title="We could not create your account">{formError}</Alert> : null}
       {notice ? <Alert tone="success" title="Almost there">{notice}</Alert> : null}
       <TextField name="email" type="email" label="Work email" autoComplete="email" error={errors.email} />
-      <TextField
+      <PasswordField
         name="password"
-        type="password"
         label="Password"
         autoComplete="new-password"
         hint="At least 8 characters."
