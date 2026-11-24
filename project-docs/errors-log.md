@@ -37,6 +37,8 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-027 | `sign-in failed: HTTP 429` in live tests | Too many parallel files | #supabase-auth |
 | ERR-CO-028 | `Database error in enqueueRun: PGRST202` | RPC argument list mismatch | #postgrest |
 | ERR-CO-029 | Mock app returns RESTRICTED robots for fixture domains in a production build | Mock refused in production | #mock |
+| ERR-CO-030 | Live tests: no `http_status` in run log; UNREACHABLE missing; redirect counted as page | Log fidelity vs FR-LOG-2 | #logging |
+| ERR-CO-031 | AC33 mid-run test timed out; page counter 0 during a run | No progress source | #progress |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -498,6 +500,32 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | `AI_PROVIDER=mock` is refused when `NODE_ENV=production` (by design), so the app fell back to real readers (DNS failure for `.example`); the CR-003 test treats HTTP 503 as "skip" and reported a pass |
 | Fix | Explicit switch `STOOL_ALLOW_DEV_PROVIDERS=1` for live-test servers (never set in production), plus `RUN_DISPATCHER=inprocess`; tests in `lib/server/dev-providers.test.ts` |
 | Prevention | Live test server command is `STOOL_ALLOW_DEV_PROVIDERS=1 AI_PROVIDER=mock RUN_DISPATCHER=inprocess next start`; a test that skips on 503 must say so loudly (CR-003 suite already warns) |
+
+### ERR-CO-030: Run log lacked HTTP codes, PRD event names, UNREACHABLE and a correct pages count (found by the live run)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 (live run) |
+| Reported by | Coordinator |
+| Tags | #logging #cross-session #live-test |
+| Symptom | 9 live acceptance tests failed (AC11, AC12, AC13, AC14): no `http_status` on fetch entries, no `SITE_INACCESSIBLE` / `ROBOTS_DISALLOWED` / `DOMAIN_REDIRECT_BLOCKED` / `DOMAIN_UNRESOLVED`, a host that did not resolve ended RESTRICTED or NO_EVIDENCE instead of UNREACHABLE, a redirect page counted as a page read |
+| Root cause | The executor and pipeline logged outcomes without the HTTP status and used internal codes; the mock answered 404 for unknown domains instead of behaving like an unresolvable host. Offline tests only checked what the code logged, not what FR-LOG-2 and the PRD require |
+| Fix | WS-AI PR #17 (`ws/ai/m3-log-fidelity`), sent by the coordinator with a precise spec after the first live run |
+| Verified by | Full live run: 432 passed, 0 failed |
+| Prevention | Acceptance suites written from the PRD by a different session (as done) plus a live run before the gate; the executor's log is checked against FR-LOG-2 by name |
+
+### ERR-CO-031: Page counter stayed 0 while a run was in progress
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 (live run) |
+| Reported by | Coordinator |
+| Tags | #progress #cancel |
+| Symptom | AC33 mid-run cancel test timed out after 240 s; the frontend progress panel would have shown 0 pages until the run ended |
+| Root cause | The executor writes `pages_fetched` only when the run finishes; no progress write exists in `RunStorePort` |
+| Fix | `lib/domain/run.ts`: for an active run the detail's `pages_fetched` is the number of successful `fetch` log entries (`pagesReadSoFar`); finished runs show the stored number. `MOCK_RUN_SLEEP_MS` slows the mock clock so a live test can cancel mid-run |
+| Verified by | AC33 live: 7 of 7, including the mid-run case; unit tests in `lib/domain/run-progress.test.ts` |
+| Prevention | Any "progress" a screen shows must have a named data source in the contract |
 
 ## Frontend (ERR-FE-xxx)
 

@@ -31,3 +31,22 @@
 | T-M3-06 | FR-DUP-5 | Concurrent start | — | Two users start research at once | One run | — | NOT RUN | — | |
 | T-M3-07 | FORECAST | Provider downtime | Firecrawl mock 503 | Run | Retries then queue waits; nothing lost | — | NOT RUN | — | |
 | T-M3-08 | FORECAST | Changed payload | Firecrawl mock adds/removes fields | Run | Zod rejects safely; logged; no crash | — | NOT RUN | — | |
+
+## Results (coordinator, 2026-11-24)
+
+Live suites against the Supabase dev project (five M3 migrations applied), app as a production build started as a live-test server (`STOOL_ALLOW_DEV_PROVIDERS=1 AI_PROVIDER=mock RUN_DISPATCHER=inprocess MOCK_RUN_SLEEP_MS=400`), `vitest run tests/security tests/acceptance --no-file-parallelism`, Node 22: **38 files passed, 1 skipped; 432 tests passed, 5 skipped; 0 failed.** Offline: 732 passed, 278 skipped. No test data left behind.
+
+| Case | Result |
+|------|--------|
+| AC11 403 and 429 are not retried; RESTRICTED; run log shows robots decision and status | PASS (live, fixtures) |
+| AC12 robots.txt disallows: 0 pages, RESTRICTED, ROBOTS_DISALLOWED logged | PASS (live, fixtures) |
+| AC13 redirect to another domain: stop, `parking.example` never fetched, RESTRICTED, DOMAIN_REDIRECT_BLOCKED | PASS (live, fixtures) |
+| AC14 host does not resolve: UNREACHABLE, 0 pages, no draft | PASS (live, fixtures) |
+| AC33 cancel stops before the next fetch, PARTIAL kept, CANCELLED, no draft (including mid-run) | PASS (live, slowed mock) |
+| AC08 second start returns the active run; AC09, AC10, AC19, AC02 research halves | PASS (live) |
+| 0 stealth or auto-proxy calls | PASS (scan S2/S12 plus live proxy test) |
+| Cap reached: 409 and CAP_REACHED; NFR-PERF-2 on fixtures | PASS (live) |
+| RLS, grants, consistency guard, queue functions not callable by `anon` or `authenticated` | PASS (live DB audit) |
+| **Real Firecrawl** on `firecrawl.dev`: 10 pages, basic proxy, own domain only, at least 0.9 s between requests, robots logged first, no page text in the log, RESEARCHED | PASS (live, `tests/acceptance/M3-real-firecrawl.test.ts`) |
+| Production queue path: enqueue, pg_cron wake, Edge Function `research-company` | NOT RUN (function not deployed; Vault secrets not created) |
+| NFR-PERF-4 throughput; NFR-REL-3 outage behaviour with the real queue | NOT MEASURED |

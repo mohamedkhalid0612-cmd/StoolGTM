@@ -1,6 +1,6 @@
 # M3: Research Pipeline
 
-> Status: **STARTED 2026-11-24** · M2 gate approved (🟡) by the owner; see `../m3-kickoff.md`
+> Status: **BUILT AND VERIFIED** · Gate: 🟡 PASS WITH NON-BLOCKING ISSUES (awaiting owner approval); see `validation-report.md`
 
 ## Goal
 
