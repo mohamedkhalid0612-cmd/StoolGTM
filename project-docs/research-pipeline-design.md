@@ -78,4 +78,14 @@ Dev-queue rules carried over from `dev-ai-workflow.md`: refused when `NODE_ENV=p
 2. The queue worker (Edge Function) loads the job, builds deps, runs `runResearchPipeline`, writes `findings`, `warnings`, status and the run-log entries, and decides retry from `retryable` and the attempt count.
 3. The status shown to the user comes from `output.status`; nothing else sets it.
 
+## 7. M3 executor (WS-AI, built)
+
+- `lib/research/run-executor.ts` `executeRun(runId, store, deps)`: claim, gate re-check (`currentBlock`) before any fetch, `runResearchPipeline` with the new option `skipExtraction` (read pages, no Claude: a run that read pages ends RESEARCHED with 0 findings and the log line "extraction is not enabled yet", never NO_EVIDENCE), a cancel check before every Firecrawl call, run log through `appendLog` (codes, counts and `host/path` only), outcome to run and company status with plain messages (`RUN_MESSAGES`).
+- Retry: one retry for timeout and 5xx inside the fetcher, none for 401/403/429. Unexpected errors call `requeueOrFail` (at most 3 attempts, then FAILED, NFR-REL-2). An unreachable site is UNREACHABLE at once by default; with `deps.retryUnreachable` (the Edge Function sets it) it is requeued while attempts remain and the last attempt ends UNREACHABLE.
+- Blocked at the gate: run CANCELLED, company keeps its blocking status, 0 requests (not even robots.txt).
+- Edge Function `supabase/functions/research-company/` (Deno, not deployed): reads ONE pgmq message per invocation, deletes it only when the run ended or cannot be claimed; a requeued run keeps its message (redelivery after the 180 s visibility timeout is the back-off). Auth by header `x-worker-secret` (deploy with `--no-verify-jwt`).
+- Migration `20261126020000_ai_m3_research_queue.sql`: queue `research_jobs`; `public.enqueue_research_run(uuid)`, `research_queue_read/delete/archive`, `research_wake_worker()`, all service-role only; cron job `research-worker-wake` every minute (needs Vault secrets `research_worker_url`, `research_worker_secret`).
+- The Edge Function store keeps the run message and `partial` in the final run-log line `run_result` because the M0 `research_runs` table has no such columns.
+- Known gaps: a run killed hard while RESEARCHING (platform limit) stays RESEARCHING until a stale-run sweep exists (not built); the function was not run on Deno here (no Deno in the workspace), and the shared libraries use extensionless imports, which needs `unstable: ["sloppy-imports"]` in the function's `deno.json`: verify at the first deploy.
+
 Open items for M3 (not for this PR): verify the Firecrawl response `metadata` shape against one live call (documented in `lib/research/README.md`); decide where run-log entries are stored (table or JSON column); decide the `RESEARCHING` outcome for Option A.

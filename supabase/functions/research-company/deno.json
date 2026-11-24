@@ -1,0 +1,10 @@
+{
+  "imports": {
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.119.2",
+    "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@1.12.0",
+    "robots-parser": "npm:robots-parser@3.1.1",
+    "tldts": "npm:tldts@7.5.5",
+    "zod": "npm:zod@4.6.7"
+  },
+  "unstable": ["sloppy-imports"]
+}

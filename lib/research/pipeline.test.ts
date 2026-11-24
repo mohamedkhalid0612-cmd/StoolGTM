@@ -195,7 +195,7 @@ describe("cancellation (FR-CAP-4)", () => {
   it("cancelled mid-run: stops before the next fetch and keeps the findings already found", async () => {
     let cancelled = false;
     const r = rig([NORTHWIND], FIXTURE_PROPOSALS as Record<string, MockFixture>, { isCancelled: () => cancelled });
-    const inner = r.deps.extractor;
+    const inner = r.deps.extractor!;
     r.deps.extractor = {
       extract: async (i) => {
         const out = await inner.extract(i);

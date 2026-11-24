@@ -716,6 +716,31 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | Ran it in the background, read docs meanwhile; no impact |
 | Prevention | As ERR-AI-001 |
 
+### ERR-AI-006: concurrent `npm ci` runs in one worktree broke `node_modules` (ENOTEMPTY)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 |
+| Reported by | WS-AI |
+| Tags | #npm #windows #worktree |
+| Symptom | `npm ci` failed with `ENOTEMPTY: directory not empty, rmdir ...node_modules\axe-core`; vitest then could not find its own files |
+| Root cause | A first `npm ci` started in a detached subshell was still running when the second was started; both wrote the same `node_modules`. Also a Bash tool call that ends with `echo` reports exit 0 even when `npm ci` failed |
+| Fix | Waited for the other install to end, `rm -rf node_modules`, ran ONE `npm ci` in the background and read its log |
+| Verified by | `npm run check` |
+| Prevention | Start `npm ci` exactly once per worktree with `run_in_background`; read the log for `EXIT` instead of trusting the notification status |
+
+### ERR-AI-007: the shared pipeline imported the Anthropic SDK even when extraction is off
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 |
+| Reported by | WS-AI |
+| Tags | #pipeline #edge-function #cold-start |
+| Symptom | Design review: `pipeline.ts` imported `ai/extract`, which imports `ai/client` (Anthropic SDK), so the M3 Edge Function (no AI step) would load the SDK at start-up |
+| Fix | `pipeline.ts` loads `../ai/extract` with a dynamic import only when extraction is not skipped; `extractor` is optional in `PipelineDeps` when `skipExtraction` is set |
+| Verified by | `run-executor.test.ts`, `pipeline.test.ts` |
+| Prevention | Keep optional heavy dependencies behind a lazy import in code shared with Edge Functions |
+
 ## Security & compliance (ERR-SEC-xxx)
 
 ### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing
