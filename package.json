@@ -4,7 +4,7 @@
   "private": true,
   "description": "StoolGTM: research-first B2B prospecting assistant (MVP). See docs/prd/gtm-mvp-prd-v2.md and project-docs/.",
   "engines": {
-    "node": ">=20.9"
+    "node": ">=22"
   },
   "scripts": {
     "//": "Tools are called through node directly because the local folder path contains '&', which breaks Windows .cmd shims (ERR-CO-006).",

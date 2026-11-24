@@ -116,9 +116,9 @@ The BLOCKED cases are `it.skip` with the reason in their name; they must never b
 
 Run them one file at a time, otherwise Supabase Auth rate-limits the many test sign-ins (HTTP 429, ERR-CO-027):
 
-    APP_BASE_URL=http://localhost:3055 NODE_OPTIONS=--experimental-websocket node --env-file=.env node_modules/vitest/vitest.mjs run tests/security tests/acceptance --no-file-parallelism
+    APP_BASE_URL=http://localhost:3055 node --env-file=.env node_modules/vitest/vitest.mjs run tests/security tests/acceptance --no-file-parallelism
 
-Start the app as a production build with `AI_PROVIDER=mock` (the CR-003 suite needs it). Default test timeout is 30 s (vitest.config.mts).
+Start the app as a production build as a live-test server: `STOOL_ALLOW_DEV_PROVIDERS=1 AI_PROVIDER=mock RUN_DISPATCHER=inprocess node node_modules/next/dist/bin/next start -p 3055` (the CR-003 and research suites need it; ERR-CO-029). Node 22 or newer is required. Default test timeout is 30 s (vitest.config.mts).
 
 ---
 

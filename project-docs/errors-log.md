@@ -311,7 +311,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Exact error message | `Node.js detected but native WebSocket not found` (supabase-js realtime) |
 | Where | Local machine runs Node 20.20 |
 | Root cause | supabase-js 2.119 needs a native WebSocket (Node 22+) |
-| Fix (workaround) | Run with `NODE_OPTIONS=--experimental-websocket`. Proper fix pending: use Node 22 locally, `node-version: 22` in CI, and `engines` in package.json (owner decision) |
+| Fix | Node 22 installed by the owner (2026-11-24); CI uses `node-version: 22`; `engines` is `>=22`. The `--experimental-websocket` workaround is no longer needed |
 | Verified by | Live suites: 125 passed, 3 skipped, 3 runs in a row |
 | Prevention | Pin Node 22 in CI and docs |
 
