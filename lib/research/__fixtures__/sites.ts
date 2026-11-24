@@ -84,6 +84,44 @@ export const CONFLICT: FixtureSite = {
   },
 };
 
+/** M2 pipeline fixtures. Not part of ALL_SITES (pass them explicitly) so existing suites are unchanged. */
+
+/** Home page links to many keyword pages: proves the 10-page cap. */
+export const SPRAWL: FixtureSite = {
+  domain: "sprawl.example",
+  pages: {
+    "/": {
+      markdown:
+        "# Sprawl\n" +
+        Array.from({ length: 14 }, (_, i) => `[News item ${i}](/news/item-${i})`).join("\n") +
+        "\n",
+    },
+    "/about": { markdown: "# About\nSprawl Ltd has 50 employees." },
+    ...Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`/news/item-${i}`, { markdown: `# News ${i}\nSprawl update number ${i}.` }])),
+  },
+};
+
+/** Every page fails with provider 5xx: the site cannot be read. */
+export const DOWN: FixtureSite = {
+  domain: "down.example",
+  pages: { "/": { markdown: "# Down", failFirst: 99 }, "/about": { markdown: "# About", failFirst: 99 }, "/services": { markdown: "# S", failFirst: 99 } },
+};
+
+/** Home works, a later page is blocked (403). */
+export const HALF_BLOCKED: FixtureSite = {
+  domain: "halfblocked.example",
+  pages: {
+    "/": { markdown: "# Half\nWe build boats. Founded in 1999." },
+    "/about": { markdown: "Forbidden", status: 403 },
+  },
+};
+
+/** Readable pages that say nothing checkable. */
+export const NOTHING_USEFUL: FixtureSite = {
+  domain: "nothing.example",
+  pages: { "/": { markdown: "# Hello\nWelcome to our site." }, "/about": { markdown: "# About\nWe are a company." } },
+};
+
 /** A client's own website, used to test automatic ICP creation (CR-003). */
 export const BRIGHTPATH: FixtureSite = {
   domain: "brightpath.example",

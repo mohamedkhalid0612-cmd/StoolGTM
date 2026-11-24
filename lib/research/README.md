@@ -50,6 +50,15 @@ Always normalize BEFORE validating (`normalizeAndValidateDomain` does both in th
 
 A fetched page with HTTP 404 is returned normally with empty markdown; skip it.
 
+## The whole pipeline in one call (M2 library, `research/pipeline`)
+
+```ts
+import { runResearchPipeline } from "@/lib/research/pipeline";
+const { output, log, retryable } = await runResearchPipeline(jobInput, { fetchPage, fetchRobots: fetch, clock: systemClock, isCancelled, extractor, logger }, { blocked });
+```
+
+Runs every step in the table above in order and returns the `ResearchJobOutput` plus run-log entries (no page text, no secrets). Do not rely on `policy.disallowAll` alone: `Disallow: /` is a rule set, the pipeline also stops when every candidate page is disallowed. Design and status table: `project-docs/research-pipeline-design.md`.
+
 ## Decisions documented in code
 
 - robots.txt unavailable/unreachable (header of `robots.ts`): 404/410 allow; 401/403/429, 5xx, timeout, bad redirect, oversize disallow all (stricter than RFC 9309 for 401/403/429).
