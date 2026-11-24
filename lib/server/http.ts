@@ -31,6 +31,19 @@ export async function parseBody<T>(req: Request, schema: ZodType<T>): Promise<T>
   throw new ApiError("VALIDATION_FAILED", "Some fields are missing or invalid.", fields);
 }
 
+/** Validates the query string with a contract schema (same error shape as parseBody). */
+export function parseQuery<T>(req: Request, schema: ZodType<T>): T {
+  const raw = Object.fromEntries(new URL(req.url).searchParams.entries());
+  const parsed = schema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  const fields: Record<string, string> = {};
+  for (const issue of parsed.error.issues) {
+    const key = issue.path.length ? issue.path.join(".") : "_";
+    if (!(key in fields)) fields[key] = issue.message;
+  }
+  throw new ApiError("VALIDATION_FAILED", "Some filters are invalid.", fields);
+}
+
 /** Wraps a handler so every failure leaves as an ApiError body. Unknown errors never leak details. */
 export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response>) {
   return async (...args: A): Promise<Response> => {
