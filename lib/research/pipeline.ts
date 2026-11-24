@@ -52,6 +52,18 @@ export interface RunLogEntry {
   /** Machine code: ResearchFetchError code, ExtractionError code, robots outcome, status. */
   code?: string;
   count?: number;
+  /** Full page URL without query string or fragment (FR-LOG-2). */
+  url?: string;
+  /** HTTP status of the request this line is about (page or robots.txt). */
+  httpStatus?: number;
+  /** Time the request took, ms (from the injected clock). */
+  ms?: number;
+  /** 1 when the request needed its single retry. */
+  retries?: number;
+  /** PRD event name (R4 SITE_INACCESSIBLE, R5 ROBOTS_DISALLOWED, DOMAIN_REDIRECT_BLOCKED, DOMAIN_UNRESOLVED). */
+  event?: string;
+  /** Host a cross-domain redirect pointed to (named, never requested). */
+  redirectHost?: string;
 }
 
 export interface PipelineDeps {
@@ -95,6 +107,24 @@ const logPage = (url: string): string => {
   }
 };
 
+/** `https://host/path`: no query string, no fragment, no credentials. */
+const logUrl = (url: string): string | undefined => {
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.hostname}${u.pathname}`;
+  } catch {
+    return undefined;
+  }
+};
+
+const hostOnly = (url: string): string | undefined => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return undefined;
+  }
+};
+
 const warnKey = (w: ResearchWarning): string => `${w.code}|${w.url ?? ""}`;
 
 export async function runResearchPipeline(rawInput: ResearchJobInput, deps: PipelineDeps, options: PipelineOptions = {}): Promise<PipelineResult> {
@@ -118,7 +148,9 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
     warned.add(warnKey(w));
     warnings.push(w);
   };
-  let pagesRequested = 0;
+  let pagesRead = 0;
+  /** Pages that came back from the site (readable, empty or 404). A blocked, redirected or failed request is NOT a page fetched. */
+  let pagesFetched = 0;
 
   const finish = (status: CompanyStatus, retryable = false, ids?: { run_id: string; company_id: string }): PipelineResult => {
     emit({ step: "finish", outcome: status === "RESEARCHED" || status === "NO_EVIDENCE" ? "ok" : "stopped", code: status, count: findings.length });
@@ -129,7 +161,7 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
         status,
         findings: status === "FAILED" && !ids ? [] : findings,
         warnings,
-        pages_fetched: Math.min(pagesRequested, MAX_PAGES_PER_COMPANY),
+        pages_fetched: Math.min(pagesFetched, MAX_PAGES_PER_COMPANY),
       },
       log,
       retryable,
@@ -167,20 +199,24 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
   try {
     // 3. robots.txt first. It never throws.
     const robots = await fetchRobotsPolicy(host, { fetch: deps.fetchRobots });
+    const robotsUrl = `https://${host}/robots.txt`;
+    if (robots.networkError) {
+      // DNS or connection failure: the site cannot be reached at all (AC14). Temporary: the queue may try again.
+      emit({ step: "robots", outcome: "error", code: "UNREACHABLE", event: "DOMAIN_UNRESOLVED", url: robotsUrl });
+      addWarning({ code: "SITE_INACCESSIBLE" });
+      return finish("UNREACHABLE", true, ids);
+    }
     if (robots.disallowAll) {
-      emit({ step: "robots", outcome: "stopped", code: robots.outcome });
+      emit({ step: "robots", outcome: "stopped", code: robots.outcome, event: "ROBOTS_DISALLOWED", url: robotsUrl, httpStatus: robots.httpStatus });
       addWarning({ code: "ROBOTS_DISALLOWED" });
       return finish("RESTRICTED", false, ids);
     }
-    emit({ step: "robots", outcome: "ok", code: robots.outcome });
+    emit({ step: "robots", outcome: "ok", code: robots.outcome, url: robotsUrl, httpStatus: robots.httpStatus });
 
     // 4-5. Page choice and polite fetch. The home page comes first because its links refine the list.
     const budget = new PageBudget(input.limits.max_pages);
     const limiter = new DomainRateLimiter(deps.clock, Math.ceil(1000 / input.limits.max_rps));
-    const counting: PageFetcher = async (url) => {
-      pagesRequested += 1;
-      return deps.fetchPage(url);
-    };
+    const counting: PageFetcher = (url) => deps.fetchPage(url);
     const polite = createPoliteFetcher({
       allowedDomain: host,
       robots,
@@ -195,12 +231,11 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
     emit({ step: "page_choice", outcome: "ok", count: queue.length });
     // `Disallow: /` is a rule set, not a disallow-all policy: if robots forbids every candidate page, stop before any request.
     if (queue.length > 0 && queue.every((u) => !robots.isAllowed(u))) {
-      emit({ step: "robots", outcome: "stopped", code: "ALL_PAGES_DISALLOWED" });
+      emit({ step: "robots", outcome: "stopped", code: "ALL_PAGES_DISALLOWED", event: "ROBOTS_DISALLOWED" });
       addWarning({ code: "ROBOTS_DISALLOWED" });
       return finish("RESTRICTED", false, ids);
     }
     let homeRefined = false;
-    let pagesRead = 0;
     let fetchFailures = 0;
     let consecutiveFailures = 0;
     const maxFailures = options.maxConsecutiveFetchFailures ?? 2;
@@ -214,39 +249,53 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
       const label = logPage(url);
 
       let page;
+      const started = deps.clock.now();
+      const took = (): number => Math.max(0, deps.clock.now() - started);
+      const base = { page: label, url: logUrl(url) };
       try {
         page = await polite(url);
+        pagesFetched += 1;
         consecutiveFailures = 0;
       } catch (e) {
         if (!(e instanceof ResearchFetchError)) throw e;
         switch (e.code) {
           case "CANCELLED":
-            emit({ step: "fetch", outcome: "stopped", page: label, code: "CANCELLED" });
+            emit({ step: "fetch", outcome: "stopped", ...base, code: "CANCELLED" });
             stop = { status: "CANCELLED", retryable: false };
             break;
           case "RESTRICTED":
-            emit({ step: "fetch", outcome: "stopped", page: label, code: "RESTRICTED" });
+            emit({ step: "fetch", outcome: "stopped", ...base, code: "RESTRICTED", event: "SITE_INACCESSIBLE", httpStatus: e.details.status, ms: took(), retries: e.details.retries ?? 0 });
             addWarning({ code: "SITE_INACCESSIBLE", url });
             stop = { status: "RESTRICTED", retryable: false };
             break;
           case "DOMAIN_REDIRECT":
-            emit({ step: "fetch", outcome: "stopped", page: label, code: "DOMAIN_REDIRECT" });
+            emit({
+              step: "fetch",
+              outcome: "stopped",
+              ...base,
+              code: "DOMAIN_REDIRECT",
+              event: "DOMAIN_REDIRECT_BLOCKED",
+              httpStatus: e.details.status,
+              ms: took(),
+              retries: e.details.retries ?? 0,
+              redirectHost: e.details.finalUrl ? hostOnly(e.details.finalUrl) : undefined,
+            });
             addWarning({ code: "DOMAIN_REDIRECT", url });
             stop = { status: "RESTRICTED", retryable: false };
             break;
           case "FETCH_FAILED":
             fetchFailures += 1;
             consecutiveFailures += 1;
-            emit({ step: "fetch", outcome: "error", page: label, code: "FETCH_FAILED" });
+            emit({ step: "fetch", outcome: "error", ...base, code: "FETCH_FAILED", event: "SITE_INACCESSIBLE", httpStatus: e.details.status, ms: took(), retries: e.details.retries ?? 0 });
             if (consecutiveFailures >= maxFailures) stop = { status: pagesRead > 0 ? "RESEARCHED" : "UNREACHABLE", retryable: pagesRead === 0 };
             break;
           case "BUDGET_EXHAUSTED":
-            emit({ step: "fetch", outcome: "stopped", page: label, code: "BUDGET_EXHAUSTED" });
+            emit({ step: "fetch", outcome: "stopped", ...base, code: "BUDGET_EXHAUSTED" });
             i = queue.length;
             break;
           case "ROBOTS_DISALLOWED":
           case "OUT_OF_SCOPE":
-            emit({ step: "fetch", outcome: "skipped", page: label, code: e.code });
+            emit({ step: "fetch", outcome: "skipped", ...base, code: e.code, event: e.code === "ROBOTS_DISALLOWED" ? "ROBOTS_DISALLOWED" : undefined });
             break;
         }
         continue;
@@ -254,11 +303,11 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
 
       // A 404 comes back with an empty body: skip it.
       if (page.status === 404 || page.markdown.trim() === "") {
-        emit({ step: "fetch", outcome: "skipped", page: label, code: "EMPTY_OR_404" });
+        emit({ step: "fetch", outcome: "skipped", ...base, code: "EMPTY_OR_404", httpStatus: page.status, ms: took(), retries: page.retries ?? 0 });
         continue;
       }
       pagesRead += 1;
-      emit({ step: "fetch", outcome: "ok", page: label });
+      emit({ step: "fetch", outcome: "ok", ...base, httpStatus: page.status, ms: took(), retries: page.retries ?? 0 });
 
       // After the home page, add same-site links from it (kept within the budget by selectCandidatePages and PageBudget).
       if (!homeRefined && i === 0) {

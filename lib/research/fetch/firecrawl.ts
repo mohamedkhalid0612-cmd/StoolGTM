@@ -28,6 +28,8 @@ export interface PageResult {
   finalUrl: string;
   status: number;
   markdown: string;
+  /** 1 when the call succeeded only after the single retry (timeout or 5xx), else 0. For the run log. */
+  retries?: number;
 }
 
 export type PageFetcher = (url: string) => Promise<PageResult>;
@@ -39,7 +41,7 @@ export class ResearchFetchError extends Error {
   constructor(
     readonly code: ResearchFetchErrorCode,
     message: string,
-    readonly details: { url?: string; status?: number; finalUrl?: string } = {},
+    readonly details: { url?: string; status?: number; finalUrl?: string; retries?: number } = {},
   ) {
     super(message);
     this.name = "ResearchFetchError";
@@ -168,15 +170,20 @@ export function createFirecrawlFetcher(opts: FirecrawlOptions): PageFetcher {
   return async function fetchPage(url: string): Promise<PageResult> {
     if (!getRegistrableDomain(url)) throw new ResearchFetchError("OUT_OF_SCOPE", "Not a fetchable website URL", { url });
     let outcome = await attempt(url);
+    let retries = 0;
     if (outcome.kind === "retry") {
+      retries = 1;
       await sleep(opts.retryDelayMs ?? 1000); // exactly one retry, only for timeout / 5xx
       const first = outcome.reason;
       outcome = await attempt(url);
       if (outcome.kind === "retry") {
-        throw new ResearchFetchError("FETCH_FAILED", `Fetch failed after one retry (${first}; ${outcome.reason})`, { url });
+        throw new ResearchFetchError("FETCH_FAILED", `Fetch failed after one retry (${first}; ${outcome.reason})`, { url, retries });
       }
     }
-    if (outcome.kind === "stop") throw outcome.error;
-    return outcome.result;
+    if (outcome.kind === "stop") {
+      outcome.error.details.retries = retries;
+      throw outcome.error;
+    }
+    return { ...outcome.result, retries };
   };
 }

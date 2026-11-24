@@ -103,7 +103,7 @@ describe("executeRun: happy path (extraction skipped)", () => {
     await executeRun("run-1", f.store, deps().d);
     const text = JSON.stringify(f.logs);
     expect(text).not.toMatch(/founded in 2009|Regional freight|\?|Bearer|apikey/i);
-    for (const l of f.logs) if (l.url) expect(l.url).toMatch(/^[a-z0-9.-]+\/[^?#]*$/i);
+    for (const l of f.logs) if (l.url) expect(l.url).toMatch(/^https:\/\/[a-z0-9.-]+\/[^?#]*$/i);
     expect(f.logs.find((l) => l.event === "robots")?.robots_decision).toBe("allowed");
   });
 
@@ -310,8 +310,58 @@ describe("partial site problems", () => {
   });
 
   it("a site with no readable pages ends NO_EVIDENCE with a plain message", async () => {
-    const f = fakeStore({ domain: "unknown-site.example" });
-    await executeRun("run-1", f.store, deps().d);
+    const empty: FixtureSite = { domain: "empty.example", pages: {} };
+    const f = fakeStore({ domain: "empty.example" });
+    await executeRun("run-1", f.store, deps([...ALL_SITES, empty]).d);
     expect(f.finished[0]).toMatchObject({ status: "NO_EVIDENCE", message: RUN_MESSAGES.nothingReadable });
+  });
+});
+
+describe("run log fidelity (FR-LOG-2, PRD event names)", () => {
+  it("AC11: one 403 request logged with status, robots decision before it, SITE_INACCESSIBLE", async () => {
+    const f = fakeStore({ domain: "blocked.example" });
+    await executeRun("run-1", f.store, deps().d);
+    const pages = f.logs.filter((l) => l.url && l.http_status !== undefined && !/robots\.txt/.test(l.url));
+    expect(pages.filter((l) => l.http_status === 403)).toHaveLength(1);
+    expect(pages[0].url).toBe("https://blocked.example/");
+    expect(pages[0].details).toMatchObject({ retries: 0, event_code: "SITE_INACCESSIBLE" });
+    expect(typeof pages[0].details?.ms).toBe("number");
+    const robotsAt = f.logs.findIndex((l) => l.robots_decision);
+    expect(robotsAt).toBeGreaterThanOrEqual(0);
+    expect(robotsAt).toBeLessThan(f.logs.indexOf(pages[0]));
+    expect(f.logs.find((l) => l.event === "robots")?.http_status).toBe(404);
+  });
+
+  it("AC11: a 429 is logged once", async () => {
+    const f = fakeStore({ domain: "limited.example" });
+    await executeRun("run-1", f.store, deps().d);
+    expect(f.logs.filter((l) => l.http_status === 429 && !/robots/.test(l.url ?? ""))).toHaveLength(1);
+  });
+
+  it("AC12: ROBOTS_DISALLOWED is in the log", async () => {
+    const f = fakeStore({ domain: "norobots.example" });
+    await executeRun("run-1", f.store, deps().d);
+    expect(JSON.stringify(f.logs)).toContain("ROBOTS_DISALLOWED");
+  });
+
+  it("AC13: pages_fetched is 0, DOMAIN_REDIRECT_BLOCKED logged, parking.example only named in details", async () => {
+    const f = fakeStore({ domain: "moved.example" });
+    await executeRun("run-1", f.store, deps().d);
+    expect(f.finished[0]).toMatchObject({ status: "RESTRICTED", pagesFetched: 0 });
+    expect(JSON.stringify(f.logs)).toContain("DOMAIN_REDIRECT_BLOCKED");
+    for (const l of f.logs) if (l.url) expect(new URL(l.url).hostname).not.toBe("parking.example");
+    expect(f.logs.some((l) => l.details?.redirect_host === "parking.example")).toBe(true);
+  });
+
+  it("AC14: a host that does not resolve ends UNREACHABLE with DOMAIN_UNRESOLVED and 0 pages; retried up to 3 attempts", async () => {
+    const f = fakeStore({ domain: "ghostworks.invalid" });
+    const calls = deps().calls;
+    const r = await executeRun("run-1", f.store, deps(ALL_SITES, { retryUnreachable: true }).d);
+    expect(r).toEqual({ kind: "requeued" });
+    expect(JSON.stringify(f.logs)).toContain("DOMAIN_UNRESOLVED");
+    expect(calls).toHaveLength(0);
+    const last = fakeStore({ domain: "ghostworks.invalid", attempt: MAX_RUN_ATTEMPTS });
+    await executeRun("run-1", last.store, deps(ALL_SITES, { retryUnreachable: true }).d);
+    expect(last.finished[0]).toMatchObject({ status: "UNREACHABLE", companyStatus: "UNREACHABLE", pagesFetched: 0 });
   });
 });
