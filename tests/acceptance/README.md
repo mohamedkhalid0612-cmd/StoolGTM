@@ -119,3 +119,57 @@ Run them one file at a time, otherwise Supabase Auth rate-limits the many test s
     APP_BASE_URL=http://localhost:3055 NODE_OPTIONS=--experimental-websocket node --env-file=.env node_modules/vitest/vitest.mjs run tests/security tests/acceptance --no-file-parallelism
 
 Start the app as a production build with `AI_PROVIDER=mock` (the CR-003 suite needs it). Default test timeout is 30 s (vitest.config.mts).
+
+---
+
+# Milestone 3 suites (WS-QA, research pipeline)
+
+Same rules as M1 and M2: live, skip cleanly without credentials or `APP_BASE_URL`, run only by the coordinator after the BE, AI and SEC PRs are merged and the M3 migrations are applied. The app MUST run with `AI_PROVIDER=mock` (fixture sites in `lib/research/__fixtures__/sites.ts`, instant clock, no real Firecrawl traffic). Start it as a production build (`npm run build`, then `npm run start`), the same way as for M2.
+
+## Commands (PowerShell, repo root, npm scripts only)
+
+Run live suites one file at a time (`--no-file-parallelism`, ERR-CO-027: many test sign-ins at once make Supabase Auth answer 429):
+
+```powershell
+$env:APP_BASE_URL = "http://localhost:3055"
+$env:NODE_OPTIONS = "--experimental-websocket"
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC11.test.ts tests/acceptance/AC12.test.ts tests/acceptance/AC13.test.ts tests/acceptance/AC14.test.ts tests/acceptance/AC33.test.ts --no-file-parallelism
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC02.test.ts tests/acceptance/AC08.test.ts tests/acceptance/AC09.test.ts tests/acceptance/AC10.test.ts tests/acceptance/AC19.test.ts --no-file-parallelism
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/M3-guards.test.ts tests/acceptance/NFR-PERF-2.test.ts --no-file-parallelism
+```
+
+Everything at once (M1 to M3): `node --env-file=.env node_modules/vitest/vitest.mjs run tests/security tests/acceptance --no-file-parallelism`. Offline part (always runs, part of `npm run check`): `npm run test -- tests/support/m3-selftest.test.ts tests/acceptance/M3-guards.test.ts tests/acceptance/NFR-PERF-2.test.ts`.
+
+## Suites
+
+| Suite | Requirement / test IDs | Live tests | Offline tests | Skipped even when live |
+|-------|------------------------|-----------|---------------|------------------------|
+| `AC11.test.ts` | AC11, T-M3-A01, T-M3-04, FR-RES-4 | 7 | 0 | 0 |
+| `AC12.test.ts` | AC12, T-M3-A02, FR-RES-2 | 4 | 0 | 0 |
+| `AC13.test.ts` | AC13, T-M3-A03, FR-RES-5 | 5 | 0 | 0 |
+| `AC14.test.ts` | AC14, T-M3-A04, NFR-REL-2 | 5 | 0 | 0 |
+| `AC33.test.ts` | AC33, T-M3-A05, FR-CAP-4 | 7 | 0 | 1 possible: the mid-run case skips (never passes) if no attempt cancelled after a page was read |
+| `AC02.test.ts` (M3 part) | AC02, FR-ICP-4 | 3 more (6 live in total) | 0 | 0 (the `RESEARCH_START_PATH` case is gone) |
+| `AC08.test.ts` | AC08, T-M2-A06, T-M3-06, FR-DUP-5 | 4 | 0 | 0 |
+| `AC09.test.ts` (M3 part) | AC09 research half | 4 more (9 live) | 0 | 1 (draft and export: M5) |
+| `AC10.test.ts` (M3 part) | AC10 queued runs | 3 more (7 live) | 0 | 1 (draft voiding: M5) |
+| `AC19.test.ts` (M3 part) | AC19 research while held | 4 more (10 live) | 0 | 0 |
+| `M3-guards.test.ts` | T-M3-03, FR-RES-3, FR-CAP-1, FR-ORG-2 | 6 | 4 | 0 |
+| `NFR-PERF-2.test.ts` | NFR-PERF-2, T-M3-02, FR-RES-2 | 2 | 3 | 0 |
+| `tests/support/m3-selftest.test.ts` | QA-SELF-07..09 | 0 | 11 | 0 |
+
+## M3 assumptions (written against `lib/contracts/run.ts` only; a failure may be a wrong assumption, not a bug)
+
+* **Fixture domains** are one table, `M3_DOMAINS` in `tests/support/m3.ts`: `northwind.example` (readable), `blocked.example` (403, stands for S08), `norobots.example` (robots disallow, stands for S09), `moved.example` (redirect to `parking.example`, X4), `ghostworks.invalid` (not a fixture site: the mock answers an empty 404 for every page of an unknown host, so the run must end UNREACHABLE), `captcha.example`, `members.example`, `limited.example` (429). If the BE mock uses another set, change that table only.
+* The start route answers 202 for a new run and 200 for the active run (contract); the body is a `RunSummary`. Refusals are 409 `CONFLICT` (no ICP with the text "Set up an ICP first", suppressed, client, duplicate, hold, cap reached); another role limit is 403; unknown or foreign ids are 404.
+* Cancelling a run that already ended answers 409 `CONFLICT` (the contract does not say; if BE answers 200, change `AC33` in one place).
+* Audit actions are the `M3_AUDIT_ACTIONS` names. `RESEARCH_REFUSED_BLOCKED` is asserted for gate refusals (suppressed, held); `CAP_REACHED` for the cap.
+* PRD log event names (`SITE_INACCESSIBLE`, `ROBOTS_DISALLOWED`, `DOMAIN_REDIRECT`, `DOMAIN_UNRESOLVED`) are asserted loosely: the word must appear in an event name or in `details`. Hard assertions are structural: robots decision logged before the first page, HTTP status 403 or 429 on exactly one request, `disallowed` robots decision, no fetch entry for `parking.example`, no page text (`PAGE_TEXT_SAMPLES`).
+* A new company status after research equals the run status (RESTRICTED, UNREACHABLE, CANCELLED, RESEARCHED); a freshly imported company is `IMPORTED`; the cap sets `CAP_REACHED`.
+* A fixture site run ends `RESEARCHED` with 0 findings (extraction is M4).
+* Queued-run cancellation (AC10, AC19) seeds a `QUEUED` row with the secret key because the mock executor is too fast to observe a queued run; nothing dispatches a seeded row.
+* AC33 is race-aware: with the instant mock clock a run is short. The mid-run case needs the cancel to land after a page was read; if it never does in 6 tries it SKIPS. For a deterministic run the coordinator can slow the mock reader.
+* Several companies on the same fixture site use sub-domains (`c1.northwind.example`) so the duplicate gate does not trigger; the mock matches fixtures by registrable domain.
+* The cap test changes `organizations.caps` of the test organization with the secret key (allowed by the harness guard: tracked `test_` organization only).
+* The proxy test (T-M3-03) is OFFLINE and proves the pipeline library through the mock call record; it cannot see the deployed executor's calls. The WS-SEC safety scan covers the executor source, and the real Firecrawl test is the coordinator's.
+
