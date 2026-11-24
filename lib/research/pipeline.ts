@@ -26,7 +26,7 @@
  */
 import { ResearchJobInput, type Finding, type ResearchJobOutput } from "../contracts/research";
 import type { CompanyStatus } from "../contracts/status";
-import { ExtractionError, extractPage } from "../ai/extract";
+// ../ai/extract is loaded lazily (below) so an M3 run with extraction skipped never loads the Anthropic SDK (Edge Function start-up).
 import type { Extractor } from "../ai/client";
 import { isSameSite, normalizeDomain } from "./domain";
 import { ResearchFetchError, type PageFetcher } from "./fetch/firecrawl";
@@ -61,7 +61,8 @@ export interface PipelineDeps {
   fetchRobots: FetchLike;
   clock: Clock;
   isCancelled?: () => boolean | Promise<boolean>;
-  extractor: Extractor;
+  /** Required unless `options.skipExtraction` is set (M3: Claude extraction arrives in M4). */
+  extractor?: Extractor;
   logger?: (entry: RunLogEntry) => void;
   newId?: () => string;
 }
@@ -71,6 +72,11 @@ export interface PipelineOptions {
   blocked?: BlockedStatus;
   /** After this many page fetches in a row fail with FETCH_FAILED the site is treated as down. Default 2. */
   maxConsecutiveFetchFailures?: number;
+  /**
+   * M3: read pages but do not extract. A run that read at least one page ends RESEARCHED with 0 findings and the log
+   * line `extract / skipped / EXTRACTION_NOT_ENABLED`; it is never NO_EVIDENCE. Claude is not called (no extractor needed).
+   */
+  skipExtraction?: boolean;
 }
 
 export interface PipelineResult {
@@ -199,6 +205,7 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
     let consecutiveFailures = 0;
     const maxFailures = options.maxConsecutiveFetchFailures ?? 2;
     let stop: { status: CompanyStatus; retryable: boolean } | null = null;
+    const ai = options.skipExtraction ? null : await import("../ai/extract");
 
     for (let i = 0; i < queue.length && !stop; i++) {
       const url = queue[i];
@@ -266,10 +273,15 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
       emit({ step: "scan", outcome: flag ? "stopped" : "ok", page: label, code: flag ? "INJECTION_TEXT_DETECTED" : undefined });
       if (flag) addWarning({ code: "INJECTION_TEXT_DETECTED", url });
 
-      // 7-8. Extraction and code verification (inside extractPage).
+      // 7-8. Extraction and code verification (inside extractPage). Skipped in M3.
+      if (options.skipExtraction) {
+        emit({ step: "extract", outcome: "skipped", page: label, code: "EXTRACTION_NOT_ENABLED" });
+        continue;
+      }
+      if (!deps.extractor || !ai) throw new Error("NO_EXTRACTOR");
       const now = new Date(deps.clock.now());
       try {
-        const r = await extractPage({
+        const r = await ai.extractPage({
           extractor: deps.extractor,
           page: { url, markdown: page.markdown, retrievedAt: now.toISOString() },
           company: { name: input.company.name },
@@ -281,7 +293,7 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
         findings.push(...r.findings);
         emit({ step: "extract", outcome: "ok", page: label, count: r.findings.length });
       } catch (e) {
-        if (e instanceof ExtractionError) {
+        if (e instanceof ai.ExtractionError) {
           emit({ step: "extract", outcome: "error", page: label, code: e.code });
           stop = e.code === "SCHEMA_FAILED" ? { status: "NEEDS_RESOLUTION", retryable: false } : { status: "FAILED", retryable: true };
         } else {
@@ -308,6 +320,7 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
       }
       return finish("NO_EVIDENCE", false, ids);
     }
+    if (options.skipExtraction) return finish("RESEARCHED", false, ids);
     const sourced = findings.some((f) => f.source_url !== undefined);
     return finish(sourced ? "RESEARCHED" : "NO_EVIDENCE", false, ids);
   } catch (e) {

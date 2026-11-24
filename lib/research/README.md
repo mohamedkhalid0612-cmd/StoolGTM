@@ -59,6 +59,16 @@ const { output, log, retryable } = await runResearchPipeline(jobInput, { fetchPa
 
 Runs every step in the table above in order and returns the `ResearchJobOutput` plus run-log entries (no page text, no secrets). Do not rely on `policy.disallowAll` alone: `Disallow: /` is a rule set, the pipeline also stops when every candidate page is disallowed. Design and status table: `project-docs/research-pipeline-design.md`.
 
+## Run executor (M3)
+
+```ts
+import { executeRun } from "@/lib/research/run-executor"; // portable: relative imports only inside lib/research
+const result = await executeRun(runId, store /* RunStorePort */, { fetchPage, fetchRobots: fetch, clock: systemClock, retryUnreachable?: boolean });
+// result.kind: "not_claimed" | "finished" | "requeued" (keep the queue message) | "failed_final"
+```
+
+See `project-docs/research-pipeline-design.md` section 7. Pipeline option `skipExtraction` (M3): pages are read, 0 findings, status RESEARCHED.
+
 ## Decisions documented in code
 
 - robots.txt unavailable/unreachable (header of `robots.ts`): 404/410 allow; 401/403/429, 5xx, timeout, bad redirect, oversize disallow all (stricter than RFC 9309 for 401/403/429).
