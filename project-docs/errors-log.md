@@ -30,6 +30,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-020 | `You can access the existing server at http://localhost:3055` | Second next dev in one project | #next |
 | ERR-CO-021 | `DbConnectError ... Connection terminated unexpectedly` | Pooler connection fails | #supabase |
 | ERR-CO-022 | `Database error in countAuditEvents: unknown` (500) | Wrong column name `created_at` (is `at`) | #audit |
+| ERR-CO-023 | `last_error` missing after a rejected AI answer | Stale task object | #dev-queue |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -401,6 +402,20 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | Live CR-003 suite: 7 passed |
 | Prevention | Any new store method needs a live test before merge; check column names in the schema file |
 | Related | Slow Supabase calls (about 1 s each) made live tests hit the 5 s default timeout; `vitest.config.mts` now sets 30 s |
+
+### ERR-CO-023: Status reply after a rejected answer showed no error (found by the first queue test)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M1 rework (CR-004) |
+| Reported by | Coordinator |
+| Tags | #dev-queue #tests |
+| Symptom | After a broken answer file was rejected, `GET /api/icp/generate/<id>` still showed no `last_error` |
+| Root cause | The status helper used the task object read before the rejection updated it |
+| Fix | Re-read the task inside the helper (`services.ts`, `getIcpTask`) |
+| Verified by | `lib/server/dev-ai-queue.test.ts` (12 tests) |
+| Prevention | Re-read state after any write that changes it |
+| Related | ERR-CO-018 (the shell heredoc problem happened again; files were written with the Write tool) |
 
 ## Frontend (ERR-FE-xxx)
 

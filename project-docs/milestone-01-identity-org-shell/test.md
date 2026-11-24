@@ -47,3 +47,5 @@
 | T-M1-C10 | FR-P2-1 | AI not configured | 503 AI_NOT_CONFIGURED, no ICP invented | PASS (offline) |
 | T-M1-C11 | FR-P2-1 | Live run with real Firecrawl and Claude on a real site | ICP created from the real site | BLOCKED (Anthropic key missing). Migration applied; live suite with the mock AI: PASS (7 tests, tests/acceptance/CR003-auto-icp.test.ts) |
 | T-M1-C12 | UX | Onboarding in the browser (mock mode) | Two fields; ICP page shows quotes and AI-guess labels | PASS (manual, mock mode) |
+| T-M1-C13 | CR-004 | Development queue: task created, answer verified and saved, idempotent polling, rejected answer retry, failed answer audited, cross-org 404, production refusal | see `lib/server/dev-ai-queue.test.ts` | PASS (offline, 12 tests) |
+| T-M1-C14 | CR-004 | Live loop on a real site (firecrawl.dev): real Firecrawl read, task, answer by Claude Code, verified, saved | ICP v1 with 2 verified quotes and 3 AI guesses | PASS (live, 2026-11-24; `tests/acceptance/CR004-live-queue.test.ts`) |

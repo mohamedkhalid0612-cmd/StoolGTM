@@ -34,3 +34,6 @@ Thumbs.db
 # Local Claude Code settings and agent worktrees
 .claude/settings.local.json
 .claude/worktrees/
+
+# Development AI task queue (CR-004): local tasks and results, never committed
+.dev-ai/

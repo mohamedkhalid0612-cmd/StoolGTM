@@ -10,7 +10,8 @@
  *   DELETE /api/members/[userId]        -               -> 204          (admin; access ends immediately)
  *   GET    /api/icp                     -               -> IcpState     (all roles)
  *   POST   /api/icp                     IcpInput        -> IcpVersion   (admin; always creates a new version)
- *   POST   /api/icp/generate            GenerateIcpInput-> GenerateIcpResponse (admin; CR-003: reads the client's website, saves a new version)
+ *   POST   /api/icp/generate            GenerateIcpInput-> GenerateIcpResponse (201) | GenerateIcpPending (202, development queue) (admin; CR-003, CR-004)
+ *   GET    /api/icp/generate/[taskId]   -               -> IcpTaskStatus (admin; development queue only; another organization's task is 404)
  * Errors always use ApiError. Another organization's resources return 404 (NOT_FOUND), never 403 (NFR-SEC-2).
  */
 import { z } from "zod";

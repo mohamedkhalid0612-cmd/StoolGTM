@@ -7,7 +7,8 @@ import { api, ApiClientError } from "@/lib/ui/api";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/Field";
 import { Alert } from "@/components/ui/States";
-import { ReadingProgress } from "@/components/icp/IcpAuto";
+import { ReadingProgress, WaitingForAi } from "@/components/icp/IcpAuto";
+import { generateIcpAndWait, type WaitingInfo } from "@/lib/ui/icp-generate";
 import { useSession } from "@/components/shell/SessionProvider";
 import { Wordmark } from "@/components/shell/Wordmark";
 
@@ -29,6 +30,7 @@ export function OnboardingForm() {
   const [errors, setErrors] = useState<{ name?: string; website?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState<WaitingInfo | null>(null);
 
   // Someone who already has an organization has nothing to set up here (unless this form is mid-way through its own setup).
   useEffect(() => {
@@ -42,8 +44,9 @@ export function OnboardingForm() {
 
   async function readWebsite(site?: string) {
     setStage("reading");
+    setWaiting(null);
     try {
-      await api.generateIcp(site ? { website_url: site } : {});
+      await generateIcpAndWait(site ? { website_url: site } : {}, setWaiting);
       await finish("/icp");
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "We could not read your website. Please try again.");
@@ -93,7 +96,7 @@ export function OnboardingForm() {
           {stage === "reading" ? (
             <>
               <h1 className="mb-4 text-2xl">Setting up your ICP</h1>
-              <ReadingProgress />
+              {waiting ? <WaitingForAi info={waiting} /> : <ReadingProgress />}
             </>
           ) : stage === "failed" ? (
             <>

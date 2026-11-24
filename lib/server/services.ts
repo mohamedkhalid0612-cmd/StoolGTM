@@ -2,13 +2,15 @@
  * Business operations behind the M1 routes. Route handlers stay thin: guard -> validate -> one service call.
  * Every function takes the SessionContext from the guard; the organization id is never read from input.
  */
-import type { CreateOrgInput, GenerateIcpInput, GenerateIcpResponse, IcpEvidence, IcpInput, IcpSource, IcpVersion, InviteInput, Member, MeResponse, Role } from "@/lib/contracts";
+import type { CreateOrgInput, GenerateIcpInput, GenerateIcpPending, GenerateIcpResponse, IcpTaskStatus, IcpEvidence, IcpInput, IcpSource, IcpVersion, InviteInput, Member, MeResponse, Role } from "@/lib/contracts";
 import { nextIcpVersion, toIcpState, toVersion } from "@/lib/domain/icp";
 import { normalizeRoles, wouldLeaveNoAdmin } from "@/lib/domain/roles";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
-import { generateIcpFromWebsite } from "./icp-generation";
+import { IcpGenerationError, verifyIcpProposal } from "@/lib/ai/icp";
+import { countEvidence, logEvent, queueRoot, readResult, readTask, rejectResult, updateTask } from "./dev-ai-queue";
+import { generateIcpFromWebsite, IcpPendingError } from "./icp-generation";
 import { resolveIcpDeps } from "./icp-deps";
 import { normalizeAndValidateDomain } from "@/lib/research/domain";
 
@@ -151,7 +153,20 @@ export async function saveIcp(ctx: SessionContext, criteria: IcpInput): Promise<
  * POST /api/icp/generate (admin). Reads the client's own website and saves the result as a NEW ICP version with
  * source "website" (CR-003). The ICP is active immediately: no form and no confirmation step is required.
  */
-export async function generateIcp(ctx: SessionContext, input: GenerateIcpInput): Promise<GenerateIcpResponse> {
+export type GenerateIcpOutcome = GenerateIcpResponse | GenerateIcpPending;
+
+/** Saves a verified, generated ICP as a new version for the caller's organization (same code for every AI mode). */
+async function saveGeneratedIcp(
+  ctx: SessionContext,
+  r: { domain: string; criteria: IcpInput; evidence: IcpEvidence[]; pagesRead: number; warnings: string[] },
+): Promise<GenerateIcpResponse> {
+  const { store } = await getDeps();
+  await store.setOrgWebsite(ctx.org.id, `https://${r.domain}`);
+  const icp = await insertNewVersion(ctx, r.criteria, { source: "website", evidence: r.evidence }, "ICP_AUTO_GENERATED", { domain: r.domain, pages_read: r.pagesRead });
+  return { icp, pages_read: r.pagesRead, warnings: r.warnings };
+}
+
+export async function generateIcp(ctx: SessionContext, input: GenerateIcpInput): Promise<GenerateIcpOutcome> {
   const { store } = await getDeps();
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const used = (await store.countAuditEvents(ctx.org.id, "ICP_AUTO_GENERATED", since)) + (await store.countAuditEvents(ctx.org.id, "ICP_GENERATION_FAILED", since));
@@ -160,19 +175,96 @@ export async function generateIcp(ctx: SessionContext, input: GenerateIcpInput):
   const website = input.website_url ?? (await store.getOrgWebsite(ctx.org.id));
   if (!website) throw new ApiError("VALIDATION_FAILED", "Enter your website address.", { website_url: "Enter your website address" });
 
-  const deps = resolveIcpDeps(); // throws AI_NOT_CONFIGURED when the AI is not set up (no audit: nothing was read)
+  const deps = resolveIcpDeps({ orgId: ctx.org.id, userId: ctx.user.id, website }); // throws AI_NOT_CONFIGURED when the AI is not set up (no audit: nothing was read)
   let result;
   try {
     result = await generateIcpFromWebsite(website, deps);
   } catch (e) {
+    if (e instanceof IcpPendingError) {
+      // Development queue (CR-004): the task exists, the answer comes later. Nothing is saved or counted yet.
+      updateTask(queueRoot(), e.taskId, { pages_read: e.pagesRead, warnings: e.warnings });
+      return { status: "waiting_for_ai", task_id: e.taskId, message: "Waiting for the AI. In development, ask Claude Code to process the pending AI tasks." };
+    }
     await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "ICP_GENERATION_FAILED", targetType: "organization", targetId: ctx.org.id, details: { code: e instanceof ApiError ? e.code : "INTERNAL" } });
     throw e;
   }
+  return saveGeneratedIcp(ctx, result);
+}
 
-  await store.setOrgWebsite(ctx.org.id, `https://${result.domain}`);
-  const icp = await insertNewVersion(ctx, result.criteria, { source: "website", evidence: result.evidence }, "ICP_AUTO_GENERATED", {
-    domain: result.domain,
-    pages_read: result.pagesRead,
-  });
-  return { icp, pages_read: result.pagesRead, warnings: result.warnings };
+const finalizing = new Set<string>();
+
+/**
+ * GET /api/icp/generate/[taskId] (admin, development queue only, CR-004). Checks whether Claude Code has written the answer;
+ * if so, verifies it with the SAME code as production and saves it. Another organization's task is 404 (NFR-SEC-2).
+ */
+export async function getIcpTask(ctx: SessionContext, taskId: string): Promise<IcpTaskStatus> {
+  const { store } = await getDeps();
+  let root: string;
+  try {
+    root = queueRoot();
+  } catch {
+    throw notFound(); // the queue does not exist in production
+  }
+  const task = readTask(root, taskId);
+  if (!task) throw notFound();
+  if (task.org_id !== ctx.org.id) {
+    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "ai_task", targetId: taskId });
+    throw notFound();
+  }
+
+  const pending = (): IcpTaskStatus => {
+    const fresh = readTask(root, task.id) ?? task; // re-read: a rejected answer has just updated the task
+    return {
+      status: "waiting_for_ai",
+      task_id: task.id,
+      message: "Waiting for the AI. In development, ask Claude Code to process the pending AI tasks.",
+      ...(fresh.last_error ? { last_error: fresh.last_error } : {}),
+    };
+  };
+
+  if (task.status === "failed" && task.failure) return { status: "failed", error: task.failure };
+  if (task.status === "done" && task.finalized) {
+    const state = toIcpState(await store.listIcpVersions(ctx.org.id));
+    const v = state.versions.find((x) => x.id === task.finalized!.icp_id);
+    if (v) return { status: "done", icp: v, pages_read: task.pages_read, warnings: task.warnings };
+    throw notFound();
+  }
+
+  let raw: unknown;
+  try {
+    raw = readResult(root, task.id);
+  } catch {
+    rejectResult(root, task.id, "The result file is not valid JSON");
+    return pending();
+  }
+  if (raw === null) return pending();
+  if (finalizing.has(task.id)) return pending();
+  finalizing.add(task.id);
+  try {
+    const started = Date.now();
+    let verified;
+    try {
+      verified = verifyIcpProposal(raw, task.input.pages);
+    } catch (e) {
+      if (e instanceof IcpGenerationError && e.code === "NOT_ENOUGH_INFO") {
+        const failure = { code: "ICP_NOT_ENOUGH_INFO", message: "Your website does not say enough about who your customers are." };
+        updateTask(root, task.id, { status: "failed", failure });
+        logEvent(root, { event: "task_failed", task: task.id, code: failure.code, prompt_version: task.prompt_version });
+        await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "ICP_GENERATION_FAILED", targetType: "organization", targetId: ctx.org.id, details: { code: failure.code, task: task.id } });
+        return { status: "failed", error: failure };
+      }
+      rejectResult(root, task.id, e instanceof Error ? e.message : "The result was not valid");
+      return pending();
+    }
+    const saved = await saveGeneratedIcp(ctx, { domain: task.domain, criteria: verified.criteria, evidence: verified.evidence, pagesRead: task.pages_read, warnings: task.warnings });
+    const counts = countEvidence(verified.evidence);
+    updateTask(root, task.id, {
+      status: "done",
+      finalized: { icp_id: saved.icp.id, version: saved.icp.version, at: new Date().toISOString(), evidence_stated: counts.stated, evidence_inferred: counts.inferred },
+    });
+    logEvent(root, { event: "task_finalized", task: task.id, version: saved.icp.version, stated: counts.stated, inferred: counts.inferred, prompt_version: task.prompt_version, verify_ms: Date.now() - started });
+    return { status: "done", ...saved };
+  } finally {
+    finalizing.delete(task.id);
+  }
 }

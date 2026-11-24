@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { CircleCheck, Globe, Lightbulb, RefreshCw } from "lucide-react";
 import type { IcpEvidence, IcpVersion } from "@/lib/contracts/icp";
-import { api, ApiClientError } from "@/lib/ui/api";
+import { ApiClientError } from "@/lib/ui/api";
+import { generateIcpAndWait, type WaitingInfo } from "@/lib/ui/icp-generate";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -39,6 +40,25 @@ export function ReadingProgress() {
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+/**
+ * Development only (CR-004): the AI step is a task for Claude Code in the IDE. The page keeps polling and shows what to do.
+ * In production the request answers in one go and this is never shown.
+ */
+export function WaitingForAi({ info }: { info: WaitingInfo }) {
+  return (
+    <div role="status" aria-live="polite" className="space-y-3">
+      <p className="text-base font-medium text-ink">Your website has been read. Waiting for the AI step.</p>
+      <p className="text-sm text-muted-aa">
+        Development mode: the AI step is handled by Claude Code in your IDE. Tell Claude Code: <code>process the pending AI tasks</code>. This page updates by itself when the answer is saved.
+      </p>
+      <p className="text-sm text-muted-aa">
+        Task <code>{info.taskId}</code>
+      </p>
+      {info.lastError ? <Alert tone="warning" title="The last answer was rejected">{info.lastError}</Alert> : null}
     </div>
   );
 }
@@ -137,17 +157,20 @@ export function GenerateIcpPanel({
   const [website, setWebsite] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
+  const [waiting, setWaiting] = useState<WaitingInfo | null>(null);
 
   async function run() {
     setError(null);
     setBusy(true);
     try {
-      const res = await api.generateIcp(website.trim() ? { website_url: website.trim() } : {});
+      const res = await generateIcpAndWait(website.trim() ? { website_url: website.trim() } : {}, setWaiting);
       onGenerated(res.icp, res.warnings);
+      setWaiting(null);
       setBusy(false);
     } catch (e) {
       const err = e instanceof ApiClientError ? e : null;
       setError({ message: MESSAGE_FOR[err?.code ?? ""] ?? (e instanceof Error ? e.message : "We could not read your website. Please try again."), field: err?.fields.website_url });
+      setWaiting(null);
       setBusy(false);
     }
   }
@@ -161,7 +184,7 @@ export function GenerateIcpPanel({
         We read the public pages of your website and work out who you sell to. No form to fill in. {hasIcp ? "This adds a new version and keeps the old ones." : ""}
       </p>
       {busy ? (
-        <ReadingProgress />
+        waiting ? <WaitingForAi info={waiting} /> : <ReadingProgress />
       ) : (
         <form
           noValidate

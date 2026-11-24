@@ -70,3 +70,19 @@ export const GenerateIcpResponse = z.object({
   warnings: z.array(z.string()).default([]),
 });
 export type GenerateIcpResponse = z.infer<typeof GenerateIcpResponse>;
+
+/** 202 from POST /api/icp/generate when the AI answer is not immediate (development queue, CR-004). Production answers 201 directly. */
+export const GenerateIcpPending = z.object({
+  status: z.literal("waiting_for_ai"),
+  task_id: z.string().uuid(),
+  message: z.string(),
+});
+export type GenerateIcpPending = z.infer<typeof GenerateIcpPending>;
+
+/** GET /api/icp/generate/[taskId]: waiting, done (with the saved ICP), or failed. */
+export const IcpTaskStatus = z.union([
+  GenerateIcpPending.extend({ last_error: z.string().optional() }),
+  GenerateIcpResponse.extend({ status: z.literal("done") }),
+  z.object({ status: z.literal("failed"), error: z.object({ code: z.string(), message: z.string() }) }),
+]);
+export type IcpTaskStatus = z.infer<typeof IcpTaskStatus>;

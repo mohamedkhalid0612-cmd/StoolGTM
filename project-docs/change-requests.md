@@ -31,6 +31,7 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | CR-001 | Develop directly against Supabase cloud; no Docker on the owner's machine | APPROVED (owner, 2026-11-23) |
 | CR-002 | Add a public marketing landing page (milestone M1b) from the owner's UI prompt | APPROVED (owner, 2026-11-23) |
 | CR-003 | Create the ICP automatically from the client's own website; no ICP form | APPROVED by owner instruction (2026-11-24); founder decision F9 provisional |
+| CR-004 | Development AI provider: a local task queue processed by Claude Code in the IDE, instead of paid API calls | APPROVED by owner instruction (2026-11-24) |
 
 ### CR-001: Develop directly against Supabase cloud (no local Docker)
 | Field | Value |
@@ -87,3 +88,18 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | Risk | (a) An ICP is an inference about target customers and can be wrong: mitigated by labels, evidence, regenerate, and edit. (b) The user supplies a URL that we fetch: SSRF guard (public hosts only, DNS check), robots.txt, one site only. (c) Prompt injection from site text: page text is untrusted data, pages with injection markers are dropped, Claude has no tools (rule S4). (d) Cost: cap of 5 generations per organization per day. (e) Founder decision F9 is unsigned: provisional, like F2, F3, F5, F7, F8 |
 | Recommendation | Approve |
 | Approval status | **APPROVED** by owner instruction, 2026-11-24. F9 remains an open founder decision; the work proceeds as provisional (AN-06 pattern) |
+
+### CR-004: Development AI provider "claude-code" (local task queue)
+| Field | Value |
+|-------|-------|
+| Raised by / date | Owner instruction, 2026-11-24: develop and evaluate the whole application locally without paid AI API calls, using Claude Code in the IDE as an interactive AI processor, while the backend stays ready for real AI APIs |
+| Original requirement | PRD 7.6 and 7.7: Claude is called through the API with structured output (AI_PROVIDER `mock` or `anthropic`) |
+| Proposed change | Add a third provider, `claude-code`, for DEVELOPMENT ONLY. The backend writes a pending AI task as a JSON file under `.dev-ai/tasks/`; the owner asks Claude Code to process pending tasks; Claude Code writes a structured result file; the backend validates it with the SAME verification code as production, saves it, and the frontend (polling) shows it. Production keeps `anthropic` and calls the API synchronously. Business logic, data structures and verification are shared; only the execution method differs |
+| Reason | Avoid API cost while building and tuning prompts and workflows; evaluate real outputs on real websites |
+| Impact | The ICP generation route can answer 202 "waiting for the AI" and the UI polls a task status route. Logs and results are saved for comparison between prompt versions |
+| Affected milestones | M1 (ICP), then M3 (research extraction) and M5 (drafts) reuse the same queue |
+| Technical impact | New `lib/ai/task-queue.ts` (file queue), `lib/ai/provider.ts` (mode resolution), route `GET /api/icp/generate/[taskId]`, CLI `scripts/ai-tasks.mjs`. No migration, no new table. `.dev-ai/` is git-ignored. Refused when NODE_ENV is production |
+| UX impact | In development the UI shows "waiting for Claude Code" while a task is pending; in production the request completes in one go |
+| Risk | (a) Website text enters the Claude Code session: it is untrusted DATA, never instructions (the same rule as the API prompts); pages with injection markers are already dropped before a task is written. (b) A result file is untrusted input: it is validated and every quote is checked against the page text by code. (c) This is NOT an unattended automation and not a way to turn a subscription into an API: a person starts each processing run. Unattended tests use the mock provider |
+| Recommendation | Approve |
+| Approval status | **APPROVED** by owner instruction, 2026-11-24. No paid API call is enabled |

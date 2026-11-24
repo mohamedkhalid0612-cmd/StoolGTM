@@ -17,6 +17,8 @@ import { normalizeText } from "../research/verify";
 import { AI_MODEL, AiError, type MessagesClientLike } from "./client";
 import { DATA_BLOCK_TAG, escapeDataBlock } from "./prompts";
 
+/** Bump when the system prompt or schema changes, so saved results from different versions can be compared (CR-004). */
+export const ICP_PROMPT_VERSION = "icp-v1";
 export const ICP_MAX_TOKENS = 3000;
 /** Per page cut, so cost and time stay bounded (8 pages at most). */
 export const ICP_PAGE_CHARS = 8_000;
@@ -121,6 +123,17 @@ export function createAnthropicIcpGenerator(opts: { apiKey?: string; client?: Me
       }
     },
   };
+}
+
+/**
+ * Thrown by a generator that does not answer immediately (the development task queue, CR-004).
+ * Production generators (API) answer in the same call and never throw this.
+ */
+export class AiTaskPending extends Error {
+  constructor(readonly taskId: string) {
+    super("The AI answer is pending");
+    this.name = "AiTaskPending";
+  }
 }
 
 export class IcpGenerationError extends Error {

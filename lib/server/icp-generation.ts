@@ -3,7 +3,7 @@
  * Order (same rules as research, PRD 7.5): normalize the address -> public-host guard -> robots.txt -> own domain only,
  * at most 8 pages, 1 request per second, basic proxy -> scan for injection -> Claude proposes -> code verifies quotes.
  */
-import { IcpGenerationError, verifyIcpProposal, type IcpGenerator, type IcpPage, type VerifiedIcp } from "@/lib/ai/icp";
+import { AiTaskPending, IcpGenerationError, verifyIcpProposal, type IcpGenerator, type IcpPage, type VerifiedIcp } from "@/lib/ai/icp";
 import { isSameSite, normalizeAndValidateDomain } from "@/lib/research/domain";
 import { injectionWarning } from "@/lib/research/injection";
 import { createPoliteFetcher } from "@/lib/research/fetch/polite";
@@ -31,6 +31,19 @@ export interface IcpGenerationDeps {
   assertPublicHost: (host: string) => Promise<void>;
   clock?: Clock;
   now?: () => Date;
+}
+
+/** The development queue accepted the task; the answer comes later (CR-004). Carries what the pipeline already learned. */
+export class IcpPendingError extends Error {
+  constructor(
+    readonly taskId: string,
+    readonly domain: string,
+    readonly pagesRead: number,
+    readonly warnings: string[],
+  ) {
+    super("Waiting for the AI");
+    this.name = "IcpPendingError";
+  }
 }
 
 export interface IcpGenerationResult extends VerifiedIcp {
@@ -121,6 +134,7 @@ export async function generateIcpFromWebsite(websiteInput: string, deps: IcpGene
     try {
       verified = verifyIcpProposal(await deps.generator.propose(input), pages);
     } catch (e) {
+      if (e instanceof AiTaskPending) throw new IcpPendingError(e.taskId, domain, pages.length, warnings);
       if (e instanceof IcpGenerationError && e.code === "NOT_ENOUGH_INFO") {
         throw new ApiError("ICP_NOT_ENOUGH_INFO", "Your website does not say enough about who your customers are. Add a short note about your customers to the site, or adjust the ICP by hand.");
       }
