@@ -2,7 +2,7 @@
  * Data access port used by the guard and services. The Supabase implementation is in supabase-store.ts;
  * unit tests use an in-memory fake. Every method that takes `orgId` must filter by it (NFR-SEC-1).
  */
-import type { IcpInput, Role } from "@/lib/contracts";
+import type { IcpEvidence, IcpInput, IcpSource, Role } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
 
 export interface AuthUser {
@@ -40,7 +40,13 @@ export interface Store {
   /** Invited -> active on first sign-in (service role: the user cannot yet pass RLS). */
   activateMembership(orgId: string, userId: string): Promise<void>;
   /** Service role: creates the organization and the first admin membership. "exists": user already has an organization. */
-  createOrganization(userId: string, name: string): Promise<{ orgId: string } | "exists">;
+  createOrganization(userId: string, name: string, websiteUrl?: string): Promise<{ orgId: string } | "exists">;
+  /** The organization's saved website (CR-003), or null. Reads through the user session (RLS applies). */
+  getOrgWebsite(orgId: string): Promise<string | null>;
+  /** Service role: saves the website the ICP was created from. */
+  setOrgWebsite(orgId: string, websiteUrl: string): Promise<void>;
+  /** Service role: number of audit events with this action for the organization since the given time (generation cap). */
+  countAuditEvents(orgId: string, action: string, sinceIso: string): Promise<number>;
   /** Members of one organization that are not removed (user session, RLS applies). */
   listMembers(orgId: string): Promise<MemberRow[]>;
   /** Email addresses by user id (service role: auth.users is not readable by users). */
@@ -52,7 +58,7 @@ export interface Store {
   updateRoles(orgId: string, userId: string, roles: Role[]): Promise<void>;
   removeMember(orgId: string, userId: string): Promise<void>;
   listIcpVersions(orgId: string): Promise<IcpRow[]>;
-  insertIcpVersion(orgId: string, version: number, criteria: IcpInput, createdBy: string): Promise<InsertIcpResult>;
+  insertIcpVersion(orgId: string, version: number, criteria: IcpInput, createdBy: string, extra?: { source: IcpSource; evidence: IcpEvidence[] }): Promise<InsertIcpResult>;
   /** Insert-only audit log (service role so denials are recorded even when RLS would block the user). Never throws. */
   audit(event: AuditEvent): Promise<void>;
 }

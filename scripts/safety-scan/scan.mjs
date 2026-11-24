@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 const root = process.cwd();
-const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "out", "build", "coverage", ".claude", "dist"]);
+const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "out", "build", "coverage", ".claude", "dist", ".dev-ai"]);
 const TEXT_EXT = /\.(ts|tsx|js|mjs|cjs|json|sql|toml|md|yml|yaml|env|example|txt)$/i;
 const violations = [];
 const add = (rule, file, detail) => violations.push({ rule, file: relative(root, file).split(sep).join("/"), detail });

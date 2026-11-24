@@ -21,6 +21,7 @@
     "cloud": "node scripts/supabase-cloud.mjs",
     "push": "node scripts/git-auth.mjs push",
     "git": "node scripts/git-auth.mjs git",
+    "ai:tasks": "node scripts/ai-tasks.mjs",
     "pr": "node scripts/gh-pr.mjs"
   },
   "dependencies": {

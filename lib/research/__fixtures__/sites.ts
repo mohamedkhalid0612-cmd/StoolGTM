@@ -84,4 +84,25 @@ export const CONFLICT: FixtureSite = {
   },
 };
 
-export const ALL_SITES: FixtureSite[] = [NORTHWIND, OLD_NEWS, PARKED, FORBIDDEN, RATE_LIMITED, CAPTCHA, LOGIN_WALL, NO_CRAWL, FLAKY, INJECTION, CONFLICT];
+/** A client's own website, used to test automatic ICP creation (CR-003). */
+export const BRIGHTPATH: FixtureSite = {
+  domain: "brightpath.example",
+  robots: "User-agent: *\nDisallow: /admin\n",
+  pages: {
+    "/": {
+      markdown:
+        "# BrightPath Digital\nWe help growing logistics and retail companies win more customers online.\n\n[About us](/about)\n[Services](/services)\n[Our clients](/clients)\n",
+    },
+    "/about": { markdown: "# About BrightPath\nBrightPath is a 25-person digital marketing agency based in Manchester, serving companies across the UK and Ireland." },
+    "/services": { markdown: "# Services\nSearch marketing, paid social and conversion work for small and mid-sized businesses with 20 to 250 employees." },
+    "/clients": { markdown: "# Our clients\nWe do not work with gambling or tobacco companies. Our clients include regional freight firms and online retailers." },
+  },
+};
+
+/** A site that says nothing about customers (tests NOT_ENOUGH_INFO). */
+export const VAGUE: FixtureSite = {
+  domain: "vague.example",
+  pages: { "/": { markdown: "# Welcome\nComing soon." } },
+};
+
+export const ALL_SITES: FixtureSite[] = [NORTHWIND, BRIGHTPATH, VAGUE, OLD_NEWS, PARKED, FORBIDDEN, RATE_LIMITED, CAPTCHA, LOGIN_WALL, NO_CRAWL, FLAKY, INJECTION, CONFLICT];

@@ -38,7 +38,7 @@
 | FR-DUP-3 | P0 | Same UK company number = duplicate | M2 | WS-BE | — | Milestone tests | NOT RUN |
 | FR-DUP-4 | P0 | Similar names with different domains flagged `POSSIBLE_DUPLICATE`, never merged automatically | M2 | WS-BE | — | Milestone tests | NOT RUN |
 | FR-DUP-5 | P0 | Starting research twice returns the active run | M2 | WS-BE | — | AC08 | NOT RUN |
-| FR-ICP-1 | P0 | Admin fills an ICP form: industries, countries, employee range, signals, exclusions, freshness limit (default 12 months) | M1 | WS-BE + WS-FE | — | Milestone tests | PASS (live + UI mock) |
+| FR-ICP-1 | P0 | **CR-003: now optional.** Admin may adjust the ICP by hand; the default is automatic creation from the client's website. Original: Admin fills an ICP form: industries, countries, employee range, signals, exclusions, freshness limit (default 12 months) | M1 | WS-BE + WS-FE | — | Milestone tests | PASS (live + UI mock) |
 | FR-ICP-2 | P0 | Each criterion is stored as a testable rule mapped to one scoring criterion | M1 | WS-BE + WS-FE | — | Milestone tests | PASS (structured criteria; scoring map in M4) |
 | FR-ICP-3 | P0 | Saving creates a new ICP version; scores record the version used | M1 | WS-BE + WS-FE | — | AC01 | PASS (AC01) |
 | FR-ICP-4 | P0 | Research cannot start without a saved ICP | M1 | WS-BE + WS-FE | — | AC02 | PASS (AC02) |
@@ -173,3 +173,10 @@
 | AC35 | US13 | Send after approval | M6 | NOT RUN |
 | AC36 | US13 | Send after approval | P1 (F1) | NOT RUN |
 | AC37 | US13 | Send after approval | P1 (F1) | NOT RUN |
+
+## Added by change request CR-003 (2026-11-24)
+
+| ID | Priority | Requirement | Milestone | Workstream | Tests | Status |
+|----|----------|-------------|-----------|------------|-------|--------|
+| FR-P2-1 (moved into MVP) | P0 (by CR-003) | ICP is created automatically from the client's own website; every field labelled stated (verified quote) or inferred (AI guess); no form required | M1 | Coordinator + WS-BE + WS-FE + WS-AI | lib/ai/icp.test.ts, lib/server/icp-generation.test.ts (41 tests) | PASS offline with mocks; live generation BLOCKED (needs ANTHROPIC_API_KEY, FIRECRAWL_API_KEY) and the migration is not yet applied to the dev project |
+| NFR-SEC-7 (new) | P0 | Website reading is safe: public hosts only (SSRF guard), robots.txt first, own domain only, at most 8 pages, 1 request per second, basic proxy, injection pages dropped, AI has no tools, 5 reads per organization per day | M1 | Coordinator | same tests | PASS offline |

@@ -30,3 +30,22 @@
 | T-M1-06 | NFR-A11Y-2 | Keyboard-only ICP flow | — | Complete ICP form with keyboard only | Possible without a mouse | — | NOT RUN (manual keyboard pass pending; see issues.md) | — | |
 | T-M1-07 | NFR-A11Y-4 | Contrast | — | Run axe-core | No contrast violations | — | PASS (mock mode, evidence/fe/axe-report.json) | — | |
 | T-M1-08 | FORECAST | Narrow viewport | — | Open shell at 375 px | Usable; no horizontal scroll | — | PASS (mock mode, evidence/fe/axe-report.json) | — | |
+
+## Added by CR-003 (automatic ICP from the website)
+
+| ID | Requirement | Scenario | Expected | Status |
+|----|-------------|----------|----------|--------|
+| T-M1-C01 | FR-P2-1 | Admin generates an ICP for the fixture site brightpath.example | ICP v1, source website, 4 fields with verified quotes, signals marked AI guess | PASS (offline) |
+| T-M1-C02 | FR-P2-1 | Quote not on the page | Downgraded to inferred | PASS (offline) |
+| T-M1-C03 | FR-P2-1 | Site says nothing about customers | ICP_NOT_ENOUGH_INFO, nothing saved | PASS (offline) |
+| T-M1-C04 | FR-RES-1 | Site robots.txt disallows all | SITE_NOT_READABLE, 0 page reads | PASS (offline) |
+| T-M1-C05 | NFR-SEC-7 | Private, loopback or metadata addresses | Rejected | PASS (offline, 15 address cases) |
+| T-M1-C06 | NFR-SEC-7 | Page with injection text | Never sent to the AI | PASS (offline) |
+| T-M1-C07 | NFR-SEC-3 | Researcher or no session calls generate | 403 / 401 | PASS (offline) |
+| T-M1-C08 | NFR-SEC-1 | Admin of another organization generates | Saves only into own organization | PASS (offline) |
+| T-M1-C09 | FR-CAP | 6th read in 24 hours | 429 | PASS (offline) |
+| T-M1-C10 | FR-P2-1 | AI not configured | 503 AI_NOT_CONFIGURED, no ICP invented | PASS (offline) |
+| T-M1-C11 | FR-P2-1 | Live run with real Firecrawl and Claude on a real site | ICP created from the real site | BLOCKED (Anthropic key missing). Migration applied; live suite with the mock AI: PASS (7 tests, tests/acceptance/CR003-auto-icp.test.ts) |
+| T-M1-C12 | UX | Onboarding in the browser (mock mode) | Two fields; ICP page shows quotes and AI-guess labels | PASS (manual, mock mode) |
+| T-M1-C13 | CR-004 | Development queue: task created, answer verified and saved, idempotent polling, rejected answer retry, failed answer audited, cross-org 404, production refusal | see `lib/server/dev-ai-queue.test.ts` | PASS (offline, 12 tests) |
+| T-M1-C14 | CR-004 | Live loop on a real site (firecrawl.dev): real Firecrawl read, task, answer by Claude Code, verified, saved | ICP v1 with 2 verified quotes and 3 AI guesses | PASS (live, 2026-11-24; `tests/acceptance/CR004-live-queue.test.ts`) |

@@ -7,48 +7,83 @@ import { api, ApiClientError } from "@/lib/ui/api";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/Field";
 import { Alert } from "@/components/ui/States";
+import { ReadingProgress, WaitingForAi } from "@/components/icp/IcpAuto";
+import { generateIcpAndWait, type WaitingInfo } from "@/lib/ui/icp-generate";
 import { useSession } from "@/components/shell/SessionProvider";
 import { Wordmark } from "@/components/shell/Wordmark";
 
-/** First-time organization creation (FR-ORG-1): POST /api/org; the caller becomes admin. */
+type Stage = "form" | "reading" | "failed";
+
+/**
+ * First-time setup (FR-ORG-1 and CR-003): two answers only, the organization name and the website.
+ * The organization is created, then the website is read and the ICP is created automatically: no ICP form.
+ */
 export function OnboardingForm() {
   const router = useRouter();
   const { state, refresh } = useSession();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const siteRef = useRef<HTMLInputElement>(null);
+  const started = useRef(false);
+  const [stage, setStage] = useState<Stage>("form");
   const [name, setName] = useState("");
-  const [error, setError] = useState<string | undefined>();
+  const [website, setWebsite] = useState("");
+  const [errors, setErrors] = useState<{ name?: string; website?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState<WaitingInfo | null>(null);
 
-  // Someone who already has an organization has nothing to set up here.
+  // Someone who already has an organization has nothing to set up here (unless this form is mid-way through its own setup).
   useEffect(() => {
-    if (state.status === "ready") router.replace("/dashboard");
+    if (state.status === "ready" && !started.current) router.replace("/dashboard");
   }, [state.status, router]);
+
+  async function finish(to: string) {
+    await refresh();
+    router.replace(to);
+  }
+
+  async function readWebsite(site?: string) {
+    setStage("reading");
+    setWaiting(null);
+    try {
+      await generateIcpAndWait(site ? { website_url: site } : {}, setWaiting);
+      await finish("/icp");
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "We could not read your website. Please try again.");
+      if (err instanceof ApiClientError && err.fields.website_url) setErrors({ website: err.fields.website_url });
+      setStage("failed");
+    }
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
-    const parsed = CreateOrgInput.safeParse({ name });
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? "Enter your organization name");
-      inputRef.current?.focus();
+    const parsed = CreateOrgInput.safeParse({ name, website_url: website });
+    if (!parsed.success || !website.trim()) {
+      const found: { name?: string; website?: string } = {};
+      if (!name.trim()) found.name = "Enter your organization name";
+      if (!website.trim()) found.website = "Enter your website address, like yourcompany.com";
+      setErrors(found);
+      (found.name ? nameRef : siteRef).current?.focus();
       return;
     }
-    setError(undefined);
+    setErrors({});
     setBusy(true);
+    started.current = true;
     try {
       await api.createOrg(parsed.data);
-      await refresh();
-      router.replace("/dashboard");
     } catch (err) {
-      if (err instanceof ApiClientError && err.fields.name) {
-        setError(err.fields.name);
-        inputRef.current?.focus();
+      started.current = false;
+      if (err instanceof ApiClientError && (err.fields.name || err.fields.website_url)) {
+        setErrors({ name: err.fields.name, website: err.fields.website_url });
       } else {
         setFormError(err instanceof Error ? err.message : "We could not create your organization. Please try again.");
       }
       setBusy(false);
+      return;
     }
+    setBusy(false);
+    await readWebsite();
   }
 
   return (
@@ -58,27 +93,71 @@ export function OnboardingForm() {
           <Wordmark href="/onboarding" className="text-2xl" />
         </header>
         <main id="main" className="rounded-panel border border-line bg-card p-6 shadow-card sm:p-8">
-          <h1 className="mb-1 text-2xl">Set up your organization</h1>
-          <p className="mb-6 text-sm text-muted-aa">
-            Your organization holds your companies, research and drafts. Only its members can see them. You will be its admin and can invite teammates next.
-          </p>
-          <form onSubmit={onSubmit} noValidate className="space-y-5">
-            {formError ? <Alert tone="danger" title="We could not create your organization">{formError}</Alert> : null}
-            <TextField
-              ref={inputRef}
-              label="Organization name"
-              name="name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoComplete="organization"
-              hint="Your agency or company name. You can use any name your team will recognise."
-              error={error}
-              maxLength={200}
-            />
-            <Button type="submit" className="w-full" loading={busy}>
-              Create organization
-            </Button>
-          </form>
+          {stage === "reading" ? (
+            <>
+              <h1 className="mb-4 text-2xl">Setting up your ICP</h1>
+              {waiting ? <WaitingForAi info={waiting} /> : <ReadingProgress />}
+            </>
+          ) : stage === "failed" ? (
+            <>
+              <h1 className="mb-1 text-2xl">Your organization is ready</h1>
+              <p className="mb-4 text-sm text-muted-aa">We could not create your ICP yet. You can try again or continue and do it later from the ICP page.</p>
+              <div className="space-y-5">
+                {formError ? <Alert tone="warning" title="We could not read your website">{formError}</Alert> : null}
+                <TextField
+                  ref={siteRef}
+                  label="Website address"
+                  name="website"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                  autoComplete="url"
+                  error={errors.website}
+                />
+                <div className="flex flex-wrap gap-3">
+                  <Button onClick={() => void readWebsite(website.trim() || undefined)}>Try again</Button>
+                  <Button variant="secondary" onClick={() => void finish("/dashboard")}>
+                    Continue without it
+                  </Button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <h1 className="mb-1 text-2xl">Set up your organization</h1>
+              <p className="mb-6 text-sm text-muted-aa">
+                Tell us your name and website. We read your site and work out who your best customers are, so you do not fill in an ICP form. You will be the admin and can invite teammates next.
+              </p>
+              <form onSubmit={onSubmit} noValidate className="space-y-5">
+                {formError ? <Alert tone="danger" title="We could not create your organization">{formError}</Alert> : null}
+                <TextField
+                  ref={nameRef}
+                  label="Organization name"
+                  name="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  autoComplete="organization"
+                  hint="Your agency or company name."
+                  error={errors.name}
+                  maxLength={200}
+                />
+                <TextField
+                  ref={siteRef}
+                  label="Your website"
+                  name="website"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                  placeholder="yourcompany.com"
+                  autoComplete="url"
+                  hint="We read only the public pages of this site, and only if its robots.txt allows it."
+                  error={errors.website}
+                  maxLength={300}
+                />
+                <Button type="submit" className="w-full" loading={busy}>
+                  Create organization and ICP
+                </Button>
+              </form>
+            </>
+          )}
         </main>
       </div>
     </div>
