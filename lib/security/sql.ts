@@ -23,6 +23,14 @@ export const M2_TABLES = [
   "import_jobs", "import_rows", "companies", "contacts", "freemail_domains", "suppression_entries", "client_entries", "holds",
 ] as const;
 
+/** Tables the M3 research pipeline touches. Users read them; every write is server side (lib/contracts/run.ts header). */
+export const M3_TABLES = ["research_runs", "run_log_entries", "findings", "usage_counters"] as const;
+
+/** Functions of the M3 research queue (WS-AI migration `*_ai_m3_*.sql`): service role only, never reachable by users. */
+export const M3_QUEUE_FUNCTIONS = [
+  "enqueue_research_run", "research_queue_read", "research_queue_delete", "research_queue_archive", "research_wake_worker",
+] as const;
+
 export const stripSqlComments = (sql: string): string => sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
 
 export function readMigrations(dir = MIGRATIONS_DIR): { name: string; sql: string }[] {

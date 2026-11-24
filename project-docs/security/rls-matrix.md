@@ -1,4 +1,4 @@
-# RLS and grants matrix (WS-SEC, Milestones 1 and 2)
+# RLS and grants matrix (WS-SEC, Milestones 1 to 3)
 
 > Owner: WS-SEC. Requirements: NFR-SEC-1, NFR-SEC-2, NFR-SEC-3, FR-REC-1, FR-LOG-1, FR-LOG-4, AC30. Migrations: `supabase/migrations/20261124030000` to `…0300_sec_m1_*.sql`.
 > Offline proof: `tests/security/sql-policies.test.ts`. Live proof (needs credentials, coordinator runs it): `tests/security/rls.test.ts`.
@@ -66,15 +66,41 @@ Legend: ✅ allowed (policy exists) · ⛔ denied (no policy or no privilege) ·
 
 Database rules proved by direct tests (live, as the server): `unique (org_id, domain_normalized)` (FR-DUP-1), `companies_org_company_number` partial unique index (FR-DUP-3), the `contacts.email` CHECK, lower-case CHECKs on list values, and the unique entry per organization.
 
+## M3 tables (implemented in Milestone 3, WS-SEC)
+
+> Migrations: `20261126030000_sec_m3_rls_policies.sql`, `…030100_sec_m3_grants.sql`, `…030200_sec_m3_consistency_guard.sql`. Source of "who writes what": the header of `lib/contracts/run.ts` (ERR-CO-025). Offline proof: `tests/security/sql-policies-m3.test.ts`, `tests/security/safety-scan-m3.test.ts`. Live proof (coordinator runs them): `tests/security/rls-m3.test.ts` (tables), `tests/security/queue-m3.test.ts` (queue), `tests/security/routes-m3.test.ts` (routes, needs the running app).
+> Principle: **users read, the server writes.** Starting, cancelling and retrying a run are server routes that check the role in code (admin, researcher) and write with the service role, organization id from the verified session or the claimed run. There is **no insert, update or delete policy** on any of these tables and `authenticated` holds `SELECT` only, so a user session cannot write them even by calling the Data API directly.
+
+| Table | Operation | Admin | Researcher | Reviewer | Anon | Notes |
+|-------|-----------|:-----:|:----------:|:--------:|:----:|-------|
+| `research_runs` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | Another organization's run is 404 at `/api/runs/[id]`. |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Server only (start, claim, status, `cancel_requested`, counters of pages and attempts). The role check for start, cancel and retry (admin, researcher) is in the route. |
+| `run_log_entries` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | All roles read the log of their organization's runs. It holds URLs, status and robots decisions, never page text (FR-LOG-5), so the PRD's "others see their own items" (FR-LOG-4) is not applied here: see SEC-F12. |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Server only. A trigger caps a line (event 100, url 2000, details 4000 characters) as a last backstop for FR-LOG-5. |
+| `findings` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Server only (M4 extraction). Database CHECKs: `verified_has_provenance` (FR-PRV-2), snippet at most 300 characters (FR-RES-6). |
+| `usage_counters` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | Policy from sec M1; grants restated in sec M3. |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Server only (`increment_usage_counter` is executable by `service_role` only). |
+
+**Defence in depth for server writes.** The service role bypasses RLS, and a foreign key only proves a row exists, not that it belongs to the same organization. Trigger `private.m3_check_org_consistency()` (SECURITY DEFINER, empty `search_path`, not executable by API roles) makes the database refuse, for every role: a run whose `org_id` differs from its company's; a log line whose `org_id` differs from its run's; a finding whose `org_id` differs from its company's, or whose run belongs to another organization or company.
+
+**Database rules proved by direct tests (live, as the server):** one active run per company (`research_runs_one_active`, FR-DUP-5), `attempts` 0 to 3 (NFR-REL-2), `pages_fetched` 0 to 10 (FR-RES-1), the nine run statuses, `verified_has_provenance`, the six finding labels, `robots_decision` three values, usage counters non-negative with a known metric and one row per organization, period and metric.
+
+### Research queue (WS-AI migration `*_ai_m3_*.sql`, reviewed by WS-SEC)
+
+| Object | Who may use it | Reviewed |
+|--------|----------------|----------|
+| `public.enqueue_research_run(uuid)`, `public.research_queue_read(int, int)`, `public.research_queue_delete(bigint)`, `public.research_queue_archive(bigint)` | `service_role` only (revoked from `public`, `anon`, `authenticated`; SECURITY DEFINER with empty `search_path`) | Offline test `sql-policies-m3.test.ts` reads the AI migration; live test `queue-m3.test.ts` calls each as `anon` and `authenticated` and expects a refusal |
+| `public.research_wake_worker()` (the cron target) | nobody through the API; runs inside the database as the cron job owner. Reads the worker URL and secret from the Vault, calls `net.http_post` once, at most 3 times per tick | Offline test (no `anon`/`authenticated` grant, no literal URL or secret); live test |
+| schemas `pgmq`, `cron`, `net`, `vault` | not exposed by the Data API; grants on `pgmq` revoked from `anon` and `authenticated` | Live test: `schema(...).from(...)` as `anon` and `authenticated` is refused for the queue table, `cron.job`, the pg_net queue and the Vault |
+| Edge Function `research-company` | called by the database with the header `x-worker-secret` (function secret `RESEARCH_WORKER_SECRET`); uses the service role from its environment | Offline review test runs when `supabase/functions/**` exists: no literal keys, no `NEXT_PUBLIC_*`, the secret is checked (401 or 403), nothing secret is logged or returned, no wildcard CORS |
+
 ## Remaining tables (deny-by-default placeholders until their milestone)
 
 RLS enabled, **no policy, and no privilege for `authenticated`** (revoked in `…030200_sec_m1_grants_review.sql`). Only `service_role` can touch them. Each later milestone adds a `sec` migration with its grants and policies and extends this matrix.
 
 | Table | Planned user access (when its milestone arrives) | Arrives | Now (all roles incl. anon) |
 |-------|--------------------------------------------------|---------|-----|
-| `research_runs` | Admin, Researcher queue/cancel; all read own org; status changes by server | M3 | 🕓 ⛔ |
-| `run_log_entries` | Admin read all; others read own runs (FR-LOG-4); inserts by server only | M3 | 🕓 ⛔ |
-| `findings` | All read own org; writes by server only | M3 | 🕓 ⛔ |
 | `scores` | All read own org; writes by server only | M3/M4 | 🕓 ⛔ |
 | `drafts` | All read own org; Admin, Reviewer edit/approve/reject/revoke; writes of generated text by server | M5 | 🕓 ⛔ |
 

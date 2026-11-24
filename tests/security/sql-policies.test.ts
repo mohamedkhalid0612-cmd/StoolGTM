@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  ALL_TABLES, M1_TABLES, M2_TABLES, createdTables, hasExplicitGrant, parsePolicies, readMigrations, stripSqlComments,
+  ALL_TABLES, M1_TABLES, M2_TABLES, M3_TABLES, createdTables, hasExplicitGrant, parsePolicies, readMigrations, stripSqlComments,
 } from "@/lib/security/sql";
 
 const migrations = readMigrations();
@@ -78,7 +78,7 @@ describe("policies: universal rules", () => {
     for (const p of policies.filter((x) => x.command === "delete")) expect(p.using, p.name).toBeTruthy();
   });
   it("have no policy at all on tables still deny-by-default (M3 and later)", () => {
-    const open = [...M1_TABLES, ...M2_TABLES] as readonly string[];
+    const open = [...M1_TABLES, ...M2_TABLES, ...M3_TABLES] as readonly string[];
     for (const t of ALL_TABLES.filter((x) => !open.includes(x))) expect(byTable(t), t).toEqual([]);
   });
 });

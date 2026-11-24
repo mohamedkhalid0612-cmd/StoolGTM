@@ -48,10 +48,20 @@ for (const f of files) {
 
 // Rule S2: Firecrawl only via /scrape with the basic proxy (FR-RES-3, prohibited action P4).
 const codeFiles = files.filter((f) => /\.(ts|tsx|js|mjs)$/.test(f) && !rel(f).startsWith("scripts/safety-scan/") && !/\.test\.tsx?$/.test(f));
+// M3 hardening: comments are ignored (a comment may say what is forbidden); quoted keys (JSON style) and SDK method
+// calls are covered; the check also runs on supabase/functions (Edge Functions), which are code files like any other.
+const stripCodeComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[\s;,{(])\/\/[^\n]*/gm, "$1");
 for (const f of codeFiles) {
-  const text = readFileSync(f, "utf8");
-  if (/proxy\s*[:=]\s*["'`](stealth|enhanced|auto)["'`]/i.test(text)) add("S2 Firecrawl basic proxy only", f, "stealth/enhanced/auto proxy option found");
-  if (/firecrawl/i.test(text) && /\/v\d+\/(crawl|map|search|extract)\b/.test(text)) add("S2 Firecrawl /scrape only", f, "Firecrawl crawl/map/search/extract endpoint referenced");
+  const text = stripCodeComments(readFileSync(f, "utf8"));
+  if (/["'`]?proxy["'`]?\s*[:=]\s*["'`](stealth|enhanced|auto)["'`]/i.test(text)) add("S2 Firecrawl basic proxy only", f, "stealth/enhanced/auto proxy option found");
+  if (/firecrawl/i.test(text)) {
+    const endpoint = /\/v\d+\/(crawl|map|search|extract|batch\/scrape)\b/.test(text)
+      || /firecrawl\.dev\/(?:v\d+\/)?(crawl|map|search|extract|batch)\b/i.test(text)
+      || /["'`]\/(?:v\d+\/)?(crawl|map|search|extract)["'`]/.test(text)
+      || /\$\{[^}]*\}\/(?:v\d+\/)?(crawl|map|search|extract)\b/.test(text);
+    const sdk = /\.(crawlUrl|asyncCrawlUrl|mapUrl|asyncBatchScrapeUrls|batchScrapeUrls|checkCrawlStatus)\s*\(/.test(text);
+    if (endpoint || sdk) add("S2 Firecrawl /scrape only", f, "Firecrawl crawl/map/search/extract endpoint or SDK call referenced");
+  }
 }
 
 // Rule S3: no send route unless guarded by the founder switch F1 (P1, prohibited action P1).
@@ -67,8 +77,51 @@ for (const f of files) {
 for (const f of codeFiles) {
   const r = rel(f);
   if (!(r.startsWith("lib/ai/") || r.startsWith("supabase/functions/"))) continue;
-  const text = readFileSync(f, "utf8");
-  if (/\btools\s*:/.test(text) || /tool_choice/.test(text)) add("S4 Claude gets no tools", f, "tools/tool_choice passed to the model");
+  const text = stripCodeComments(readFileSync(f, "utf8"));
+  if (/["'`]?\btools["'`]?\s*:/.test(text) || /tool_choice/.test(text)) add("S4 Claude gets no tools", f, "tools/tool_choice passed to the model");
+  // M3: Anthropic server-side tool types (web search, computer use, bash, text editor) are tools too.
+  if (/\b(web_search|web_fetch|computer|bash|text_editor|code_execution)_\d{8}\b/.test(text)) add("S4 Claude gets no tools", f, "Anthropic tool type referenced");
+}
+
+// Rule S12 (M3): run-log writers never put page text in a log entry (FR-LOG-5, hard rule "run logs never hold page text").
+// Honest scope: a heuristic. It reads every call of appendLog(...) and every insert/upsert into run_log_entries in
+// non-test code and fails when the argument names a page-content field (markdown, html, content, body, text,
+// snippet, pageText) as an object key or reads it from another object. A determined author can get around a text
+// scan; the database backstop (size cap trigger in sec M3 migration 3/3) and the QA fixture test cover the rest.
+const PAGE_TEXT_KEY = /\b(markdown|rawHtml|html|content|body|pageText|text|snippet)\s*(?::|,|\})/;
+const PAGE_TEXT_READ = /\.(markdown|rawHtml|html|content|body|pageText)\b/;
+function callArgs(text, openIdx) {
+  // returns the text between the "(" at openIdx and its matching ")", skipping quoted strings
+  let depth = 0;
+  let quote = null;
+  for (let i = openIdx; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") quote = c;
+    else if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return text.slice(openIdx + 1, i);
+  }
+  return text.slice(openIdx + 1);
+}
+const withoutStrings = (s) => s.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g, '""');
+for (const f of codeFiles) {
+  const text = stripCodeComments(readFileSync(f, "utf8"));
+  if (!/append(?:Run)?Log|run_log_entries/.test(text)) continue;
+  const spots = [
+    ...[...text.matchAll(/\bappend(?:Run)?Log\s*\(/g)].map((m) => m.index + m[0].length - 1),
+    ...[...text.matchAll(/run_log_entries["'`]?\s*\)?\s*\.(?:insert|upsert)\s*\(/g)].map((m) => m.index + m[0].length - 1),
+  ];
+  for (const open of spots) {
+    const args = withoutStrings(callArgs(text, open));
+    if (PAGE_TEXT_KEY.test(args) || PAGE_TEXT_READ.test(args)) {
+      add("S12 run log holds no page text", f, "a run-log write names a page-content field (markdown, html, content, body, text or snippet)");
+      break;
+    }
+  }
 }
 
 // Rule S5: banned direct dependencies (automation/evasion/email-finding/sending libraries).
@@ -161,4 +214,4 @@ if (violations.length) {
   for (const v of violations) console.error(`  [${v.rule}] ${v.file}: ${v.detail}`);
   process.exit(1);
 }
-console.log(`Safety scan passed: ${files.length} files checked against rules S1–S11.`);
+console.log(`Safety scan passed: ${files.length} files checked against rules S1–S12.`);
