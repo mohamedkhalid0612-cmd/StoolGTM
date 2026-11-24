@@ -114,7 +114,7 @@ export function createStore(): Store {
         .select("id", { count: "exact", head: true })
         .eq("org_id", orgId)
         .eq("action", action)
-        .gte("created_at", sinceIso);
+        .gte("at", sinceIso);
       if (error) fail("countAuditEvents", error);
       return count ?? 0;
     },

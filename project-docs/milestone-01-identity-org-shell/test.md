@@ -45,5 +45,5 @@
 | T-M1-C08 | NFR-SEC-1 | Admin of another organization generates | Saves only into own organization | PASS (offline) |
 | T-M1-C09 | FR-CAP | 6th read in 24 hours | 429 | PASS (offline) |
 | T-M1-C10 | FR-P2-1 | AI not configured | 503 AI_NOT_CONFIGURED, no ICP invented | PASS (offline) |
-| T-M1-C11 | FR-P2-1 | Live run with real Firecrawl and Claude on a real site | ICP created from the real site | BLOCKED (keys missing; migration not applied) |
+| T-M1-C11 | FR-P2-1 | Live run with real Firecrawl and Claude on a real site | ICP created from the real site | BLOCKED (Anthropic key missing). Migration applied; live suite with the mock AI: PASS (7 tests, tests/acceptance/CR003-auto-icp.test.ts) |
 | T-M1-C12 | UX | Onboarding in the browser (mock mode) | Two fields; ICP page shows quotes and AI-guess labels | PASS (manual, mock mode) |

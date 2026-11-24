@@ -28,6 +28,8 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-018 | `unexpected EOF while looking for matching` (heredocs) | Long shell command | #shell |
 | ERR-CO-019 | `TS1002 Unterminated string literal` after a Python edit | Escapes and line endings on Windows | #python |
 | ERR-CO-020 | `You can access the existing server at http://localhost:3055` | Second next dev in one project | #next |
+| ERR-CO-021 | `DbConnectError ... Connection terminated unexpectedly` | Pooler connection fails | #supabase |
+| ERR-CO-022 | `Database error in countAuditEvents: unknown` (500) | Wrong column name `created_at` (is `at`) | #audit |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -370,6 +372,35 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | Next.js allows one dev server per project folder (lock in `.next`) |
 | Fix | Stopped the first server, then started the mock-mode one |
 | Prevention | Stop the running dev server before starting another with different environment variables |
+
+### ERR-CO-021: Direct database connection (pooler) fails; migration applied through the Management API
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M1 rework (CR-003) |
+| Reported by | Coordinator |
+| Tags | #supabase #pooler #migration |
+| Symptom | `npm run cloud -- db:push:dry` and `db:query` failed although the project was healthy |
+| Exact error message | `DbConnectError: failed to connect to postgres: ... Connection terminated unexpectedly` |
+| Where | Local machine to the Supabase pooler (`aws-0-ap-northeast-1.pooler.supabase.com:5432`); the REST API and Auth answered normally; project status ACTIVE_HEALTHY |
+| Root cause | Not found. The pooler dropped every connection for about an hour; the Management API path was unaffected |
+| Fix | New helper `scripts/mgmt-sql.mjs` (dry run inside BEGIN/ROLLBACK, then apply plus a row in `supabase_migrations.schema_migrations`) using SUPABASE_ACCESS_TOKEN. Applied the owner-approved migration `20261124010000_be_m1_icp_from_website.sql` this way |
+| Verified by | Dry run left 0 new columns; after apply the 3 columns exist and the history row is recorded |
+| Prevention | Keep both paths. Note: `db push` may now report this migration as older than the latest applied one; use `--include-all` if it does |
+
+### ERR-CO-022: Live test found a wrong column name that offline tests could not (audit_events.at)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M1 rework (CR-003) |
+| Reported by | Coordinator |
+| Tags | #supabase #audit #tests |
+| Symptom | POST /api/icp/generate answered 500 INTERNAL on the real database; log: `Database error in countAuditEvents: unknown` |
+| Root cause | `countAuditEvents` filtered on `created_at`, but the column in `audit_events` is `at`. The in-memory fake store has no such column, so 41 offline tests passed |
+| Fix | `.gte("at", sinceIso)` in `lib/server/supabase-store.ts` |
+| Verified by | Live CR-003 suite: 7 passed |
+| Prevention | Any new store method needs a live test before merge; check column names in the schema file |
+| Related | Slow Supabase calls (about 1 s each) made live tests hit the 5 s default timeout; `vitest.config.mts` now sets 30 s |
 
 ## Frontend (ERR-FE-xxx)
 

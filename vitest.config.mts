@@ -8,5 +8,8 @@ export default defineConfig({
     include: ["**/*.test.ts", "**/*.test.tsx"],
     exclude: ["node_modules/**", ".next/**", ".claude/**", "supabase/functions/**"],
     environment: "node",
+    // Live suites make several network calls to Supabase (about 1 s each on a slow day); 5 s is too tight (ERR-CO-022).
+    testTimeout: 30_000,
+    hookTimeout: 60_000,
   },
 });
