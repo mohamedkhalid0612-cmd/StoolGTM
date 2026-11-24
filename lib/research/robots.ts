@@ -35,6 +35,10 @@ export interface RobotsPolicy {
   /** Crawl-delay requested by the site in ms (0 when none); the rate limiter never goes below 1 s anyway. */
   crawlDelayMs: number;
   detail?: string;
+  /** HTTP status of the robots.txt answer, when there was one (run log). */
+  httpStatus?: number;
+  /** True when robots.txt could not be requested at all (DNS or connection failure, not a timeout and not an HTTP answer). */
+  networkError?: boolean;
 }
 
 const denyAll = (outcome: RobotsOutcome, detail: string): RobotsPolicy => ({
@@ -59,9 +63,18 @@ export interface FetchRobotsOptions {
 
 /** Fetch and parse `https://<host>/robots.txt`. Never throws: every failure maps to a policy. */
 export async function fetchRobotsPolicy(host: string, opts: FetchRobotsOptions): Promise<RobotsPolicy> {
+  const seen: { status?: number } = {};
+  const policy = await fetchRobotsInner(host, opts, (st) => {
+    seen.status = st;
+  });
+  return seen.status === undefined ? policy : { ...policy, httpStatus: seen.status };
+}
+
+async function fetchRobotsInner(host: string, opts: FetchRobotsOptions, onStatus: (s: number) => void): Promise<RobotsPolicy> {
   const robotsUrl = `https://${host}/robots.txt`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 8000);
+  let status: number | undefined;
   try {
     const res = await opts.fetch(robotsUrl, {
       signal: controller.signal,
@@ -70,6 +83,8 @@ export async function fetchRobotsPolicy(host: string, opts: FetchRobotsOptions):
     });
     if (res.url && !isSameSite(res.url, robotsUrl)) return denyAll("INVALID", "robots.txt redirected to another domain");
     const s = res.status;
+    status = s;
+    onStatus(s);
     if (s === 404 || s === 410) return allowAll("NO_ROBOTS_FILE");
     if (s === 401 || s === 403 || s === 429) return denyAll("BLOCKED", `robots.txt returned ${s}`);
     if (s >= 500) return denyAll("UNREACHABLE", `robots.txt returned ${s}`);
@@ -86,7 +101,9 @@ export async function fetchRobotsPolicy(host: string, opts: FetchRobotsOptions):
       crawlDelayMs: typeof delay === "number" && delay > 0 ? Math.min(delay, 30) * 1000 : 0,
     };
   } catch (e) {
-    return denyAll("UNREACHABLE", controller.signal.aborted ? "robots.txt timed out" : `robots.txt fetch failed: ${(e as Error)?.name ?? "error"}`);
+    if (status !== undefined) return denyAll("INVALID", "robots.txt could not be read");
+    if (controller.signal.aborted) return denyAll("UNREACHABLE", "robots.txt timed out");
+    return { ...denyAll("UNREACHABLE", `robots.txt fetch failed: ${(e as Error)?.name ?? "error"}`), networkError: true };
   } finally {
     clearTimeout(timer);
   }

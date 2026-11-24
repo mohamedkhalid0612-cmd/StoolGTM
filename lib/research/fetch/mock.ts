@@ -35,6 +35,8 @@ export function createMockFirecrawl(sites: FixtureSite[] = ALL_SITES): MockFirec
     calls.push({ url: body.url, proxy: body.proxy, endpoint });
     if (endpoint !== FIRECRAWL_SCRAPE_URL) return json(404, { success: false, error: "unknown endpoint" });
     const site = findSite(sites, body.url);
+    // An unknown host behaves like an unresolvable one: the transport fails (DNS), the reader reports FETCH_FAILED.
+    if (!site) throw new TypeError("fetch failed: getaddrinfo ENOTFOUND");
     const path = new URL(body.url).pathname.replace(/\/+$/, "") || "/";
     const page = site?.pages[path];
     if (!page) return json(200, { success: true, data: { markdown: "", metadata: { sourceURL: body.url, url: body.url, statusCode: 404 } } });
@@ -65,7 +67,8 @@ export function createMockRobotsFetch(sites: FixtureSite[] = ALL_SITES): FetchLi
   const f = (async (url: string, init?: { signal?: AbortSignal }) => {
     calls.push(url);
     const site = findSite(sites, url);
-    const r = site?.robots;
+    if (!site) throw new TypeError("fetch failed: getaddrinfo ENOTFOUND");
+    const r = site.robots;
     if (r === "timeout")
       return new Promise<Response>((_res, rej) => init?.signal?.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { name: "AbortError" }))));
     if (r === "error") throw new Error("connection reset");

@@ -825,6 +825,19 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `run-executor.test.ts`, `pipeline.test.ts` |
 | Prevention | Keep optional heavy dependencies behind a lazy import in code shared with Edge Functions |
 
+### ERR-AI-008: first live run found thin run logs and wrong AC13/AC14 outcomes
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 |
+| Reported by | WS-AI |
+| Tags | #run-log #pipeline #mock |
+| Symptom | Fetch log lines had no HTTP status, host/path instead of a full URL, no PRD event names; a redirect counted as a page read; a robots.txt network failure ended RESTRICTED; the mock answered 404 for unknown hosts so AC14 ended NO_EVIDENCE |
+| Root cause | The M2 pipeline log was written for hygiene, not for FR-LOG-2; the mock was friendlier than a real unresolvable host |
+| Fix | Log lines carry url, http status, ms, retries and PRD event codes; robots network failure is UNREACHABLE (retryable); pages_fetched counts answered pages only; mock rejects unknown hosts |
+| Verified by | run-executor.test.ts, pipeline.test.ts, npm run check |
+| Prevention | Write the log against the PRD log requirement, and make mocks fail like the real thing |
+
 ## Security & compliance (ERR-SEC-xxx)
 
 ### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing

@@ -97,9 +97,17 @@ export function toRunLogInput(e: RunLogEntry): RunLogInput {
   const details: Record<string, unknown> = { outcome: e.outcome };
   if (e.code) details.code = e.code;
   if (e.count !== undefined) details.count = e.count;
+  // PRD event names (R4 SITE_INACCESSIBLE, R5 ROBOTS_DISALLOWED, DOMAIN_REDIRECT_BLOCKED, DOMAIN_UNRESOLVED) so the log is searchable by them.
+  if (e.event) details.event_code = e.event;
+  if (e.retries !== undefined) details.retries = e.retries;
+  if (e.ms !== undefined) details.ms = e.ms;
+  if (e.redirectHost) details.redirect_host = e.redirectHost;
   details.message = e.code === "EXTRACTION_NOT_ENABLED" ? "extraction is not enabled yet" : (STEP_TEXT[e.step] ?? e.step);
   const entry: RunLogInput = { event: e.step, details };
-  if (e.page) entry.url = e.page;
+  // Full https://host/path without query or fragment (the pipeline builds it); older lines only carry host/path.
+  const url = e.url ?? (e.page ? `https://${e.page}` : undefined);
+  if (url) entry.url = url;
+  if (e.httpStatus !== undefined) entry.http_status = e.httpStatus;
   if (e.step === "robots") {
     // Codes are the robots outcome: RULES (read and obeyed), NO_ROBOTS_FILE, BLOCKED, UNREACHABLE, INVALID, or ALL_PAGES_DISALLOWED.
     if (e.code === "ALL_PAGES_DISALLOWED") entry.robots_decision = "disallowed";

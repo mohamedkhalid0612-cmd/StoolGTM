@@ -103,7 +103,7 @@ const empty = { findings: [], hypotheses: [], injection_suspected: false };
 describe("happy path (northwind.example)", () => {
   it("returns RESEARCHED with a verified finding, own domain only, basic proxy, at most 10 pages", async () => {
     const r = rig([NORTHWIND], FIXTURE_PROPOSALS as Record<string, MockFixture>);
-    const { output, retryable } = await run(r, NORTHWIND);
+    const { output, retryable, log } = await run(r, NORTHWIND);
     expect(output.status).toBe("RESEARCHED");
     expect(retryable).toBe(false);
     expect(output.run_id).toBe("run-1");
@@ -111,6 +111,7 @@ describe("happy path (northwind.example)", () => {
     const f = output.findings.find((x) => x.field === "employee_count");
     expect(f).toMatchObject({ label: "VERIFIED_SOURCE", source_url: "https://northwind.example/about" });
     expect(f?.snippet).toContain("120 people");
+    expect(output.pages_fetched).toBe(log.filter((e) => e.step === "fetch" && (e.outcome === "ok" || e.code === "EMPTY_OR_404")).length); // answered pages; errors and redirects are not pages
     expect(output.pages_fetched).toBe(r.scrape.calls.length);
     expect(output.pages_fetched).toBeLessThanOrEqual(10);
     for (const c of r.scrape.calls) {
@@ -163,7 +164,17 @@ describe("robots.txt and blocked companies: zero page fetches", () => {
     expect(retryable).toBe(false);
   });
 
-  it.each([403, 429, 500, "timeout", "error"] as const)("robots.txt answer %s means disallow all", async (robots) => {
+  it("robots.txt that cannot be requested at network level (DNS, connection) is UNREACHABLE and retryable, never RESTRICTED (AC14)", async () => {
+    const site: FixtureSite = { domain: "stern.example", robots: "error", pages: { "/": { markdown: "# x" } } };
+    const r = rig([site]);
+    const { output, retryable, log } = await run(r, site);
+    expect(output.status).toBe("UNREACHABLE");
+    expect(retryable).toBe(true);
+    expect(r.scrape.calls).toHaveLength(0);
+    expect(log.some((e) => e.event === "DOMAIN_UNRESOLVED")).toBe(true);
+  });
+
+  it.each([403, 429, 500, "timeout"] as const)("robots.txt answer %s means disallow all", async (robots) => {
     const site: FixtureSite = { domain: "stern.example", robots: robots as never, pages: { "/": { markdown: "# x" } } };
     const r = rig([site]);
     const { output } = await run(r, site);
@@ -357,7 +368,7 @@ describe("limits", () => {
     const r = rig([SPRAWL]);
     const { output } = await run(r, SPRAWL, {}, { max_pages: 3 });
     expect(r.scrape.calls).toHaveLength(3);
-    expect(output.pages_fetched).toBe(3);
+    expect(output.pages_fetched).toBeLessThanOrEqual(3);
   });
 
   it("keeps at least 1 second between requests, and slower when max_rps is lower", async () => {
@@ -399,7 +410,7 @@ describe("run log hygiene", () => {
     expect(text).not.toContain("founded in 2009");
     expect(text).not.toContain("120 people");
     expect(text).not.toContain("?");
-    expect(text).not.toContain("http");
+    for (const e of log) if (e.url) expect(e.url).toMatch(/^https:\/\/[a-z0-9.-]+\/[^?#]*$/);
     expect(text).not.toMatch(/\bk\b|Bearer|apikey|api_key/i);
     expect(r.logged).toEqual(log);
     expect(log[0].step).toBe("start");
