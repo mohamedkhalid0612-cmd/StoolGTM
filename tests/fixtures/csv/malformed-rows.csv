@@ -1,0 +1,10 @@
+company_name,domain,country,employees,source_of_record,collected_on,contact_role,contact_email,notes
+Good One Ltd,goodone.example,GB,10,Manual research,2026-10-01,,,
+Short Row Ltd,short.example,GB
+Baddate Ltd,baddate.example,GB,10,Manual research,2026-13-45,,,
+Badcountry Ltd,badcountry.example,GBR,10,Manual research,2026-10-01,,,
+Badnum Ltd,badnum.example,GB,many,Manual research,2026-10-01,,,
+Good Two Ltd,goodtwo.example,US,20,Manual research,2026-10-01,,,
+,noname.example,GB,10,Manual research,2026-10-01,,,
+Good Three Ltd,goodthree.example,DE,30,Manual research,2026-10-01,,,
+"Unbalanced Ltd,unbalanced.example,GB,10,Manual research,2026-10-01,,,

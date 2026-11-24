@@ -1,0 +1,5 @@
+company_name,domain,country,employees,source_of_record,collected_on,contact_role,contact_email,notes
+"Smith, Jones & Co Ltd",smithjones.example,GB,50,Own CRM export,2026-10-01,"Head of Ops, EMEA",,"Line one
+line two, with a comma"
+"Quote ""Q"" Traders Ltd",quotetraders.example,GB,30,Manual research,2026-10-02,,,"He said ""hello"", then left"
+Plain Co Ltd,plain.example,US,10,Manual research,2026-10-03,,,
