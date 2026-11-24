@@ -379,7 +379,8 @@ function createM2Methods(): M2Store {
  * Written against the documented name; if WS-AI's final name differs, change these two constants only.
  */
 export const ENQUEUE_RESEARCH_FUNCTION = "enqueue_research_run";
-const enqueueArgs = (orgId: string, runId: string) => ({ p_run_id: runId, p_org_id: orgId });
+// The queue function takes the run id only (WS-AI migration 20261126020000): it checks the run exists and is QUEUED. orgId stays in the signature for the port.
+const enqueueArgs = (_orgId: string, runId: string) => ({ p_run_id: runId });
 
 const RUN_COLUMNS = "id, company_id, status, message, pages_fetched, attempts, cancel_requested, partial, started_at, ended_at, created_at";
 const ACTIVE = ["QUEUED", "RESEARCHING"];

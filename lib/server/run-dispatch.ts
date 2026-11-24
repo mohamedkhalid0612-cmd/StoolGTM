@@ -102,10 +102,16 @@ export function setRunDispatcher(d: RunDispatcher | null): void {
   override = d;
 }
 
-/** Production enqueues; every other environment runs in process. */
+/**
+ * Production enqueues; every other environment runs in process. `RUN_DISPATCHER=inprocess` forces the in-process runner on
+ * purpose (live tests against a production build, single-server pilots); it only takes effect together with a development
+ * AI provider (`AI_PROVIDER` mock or claude-code), so a production deployment cannot switch off the queue by accident.
+ */
 export function resolveRunDispatcher(store: Store, env: Record<string, string | undefined> = process.env): RunDispatcher {
   if (override) return override;
-  return env.NODE_ENV === "production" ? createQueueDispatcher(store) : devDispatcherFor(store);
+  const provider = (env.AI_PROVIDER ?? "").trim().toLowerCase();
+  const forceInProcess = env.RUN_DISPATCHER === "inprocess" && (provider === "mock" || provider === "claude-code");
+  return env.NODE_ENV === "production" && !forceInProcess ? createQueueDispatcher(store) : devDispatcherFor(store);
 }
 
 // One in-process dispatcher per server process (Next may reload modules in development; the cache lives on globalThis).

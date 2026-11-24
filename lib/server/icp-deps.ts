@@ -74,7 +74,8 @@ function realReaders(env: Record<string, string | undefined>) {
 export function resolveIcpDeps(ctx: IcpRequestContext, env: Record<string, string | undefined> = process.env): IcpGenerationDeps {
   if (override) return override;
   const provider = (env.AI_PROVIDER ?? "").trim().toLowerCase();
-  const production = env.NODE_ENV === "production";
+  // Development providers (mock, claude-code) are refused in a production build unless a live-test server sets STOOL_ALLOW_DEV_PROVIDERS=1 on purpose.
+  const production = env.NODE_ENV === "production" && env.STOOL_ALLOW_DEV_PROVIDERS !== "1";
 
   if (provider === "mock") {
     if (production) throw new ApiError("AI_NOT_CONFIGURED", "Automatic ICP creation is not set up on this server yet.");

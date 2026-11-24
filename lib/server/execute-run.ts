@@ -46,7 +46,8 @@ export function setRunDeps(d: ExecuteRunDeps | null): void {
 export function resolveRunDeps(env: Record<string, string | undefined> = process.env): ExecuteRunDeps {
   if (depsOverride) return depsOverride;
   const provider = (env.AI_PROVIDER ?? "").trim().toLowerCase();
-  if (provider === "mock" && env.NODE_ENV !== "production") {
+  // Mock readers are for development and for live-test servers that set STOOL_ALLOW_DEV_PROVIDERS=1 explicitly; never for a plain production build.
+  if (provider === "mock" && (env.NODE_ENV !== "production" || env.STOOL_ALLOW_DEV_PROVIDERS === "1")) {
     return { fetchPage: createMockPageFetcher().fetchPage, fetchRobots: createMockRobotsFetch(), clock: instantClock };
   }
   const key = env.FIRECRAWL_API_KEY;

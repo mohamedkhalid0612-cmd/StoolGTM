@@ -35,6 +35,8 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-025 | `Database error in createImportJob: 42501` (500 on import) | Server-only table written with the user session | #rls |
 | ERR-CO-026 | `violates unique constraint "holds_one_open_per_company"`; 400 unclosed quote | Tests vs shipped rules | #tests |
 | ERR-CO-027 | `sign-in failed: HTTP 429` in live tests | Too many parallel files | #supabase-auth |
+| ERR-CO-028 | `Database error in enqueueRun: PGRST202` | RPC argument list mismatch | #postgrest |
+| ERR-CO-029 | Mock app returns RESTRICTED robots for fixture domains in a production build | Mock refused in production | #mock |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -471,6 +473,31 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Symptom | With 27 live files running in parallel, setup failed with `sign-in failed: HTTP 429` and `Request rate limit reached` |
 | Fix | Run live suites one file at a time: `vitest run tests/security tests/acceptance --no-file-parallelism` (documented in `tests/acceptance/README.md` by the coordinator in the M2 report) |
 | Prevention | Always use `--no-file-parallelism` for live runs |
+
+### ERR-CO-028: Backend and queue function disagreed on the argument list (PGRST202)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 (first live smoke test) |
+| Reported by | Coordinator |
+| Tags | #cross-session #postgrest #queue |
+| Symptom | `POST /api/companies/[id]/research` answered 500 on the real database |
+| Exact error message | `Database error in enqueueRun: PGRST202` |
+| Root cause | WS-BE called `enqueue_research_run` with `{p_run_id, p_org_id}`; WS-AI defined it with only `p_run_id`. PostgREST matches by argument names. Offline tests use a fake store |
+| Fix | `enqueueArgs` sends `{ p_run_id }` only (`lib/server/supabase-store.ts`) |
+| Prevention | When one session calls another session's SQL function, the PR description must give the exact signature and the caller must paste it into a test; the coordinator runs a live smoke test of the new path before any full run |
+
+### ERR-CO-029: "Mock" server in a production build silently used the real website reader
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 (live run) |
+| Reported by | Coordinator |
+| Tags | #config #mock #live-test |
+| Symptom | Live research tests ended RESTRICTED "Blocked by robots.txt" for fixture domains; earlier CR-003 live cases passed without testing anything |
+| Root cause | `AI_PROVIDER=mock` is refused when `NODE_ENV=production` (by design), so the app fell back to real readers (DNS failure for `.example`); the CR-003 test treats HTTP 503 as "skip" and reported a pass |
+| Fix | Explicit switch `STOOL_ALLOW_DEV_PROVIDERS=1` for live-test servers (never set in production), plus `RUN_DISPATCHER=inprocess`; tests in `lib/server/dev-providers.test.ts` |
+| Prevention | Live test server command is `STOOL_ALLOW_DEV_PROVIDERS=1 AI_PROVIDER=mock RUN_DISPATCHER=inprocess next start`; a test that skips on 503 must say so loudly (CR-003 suite already warns) |
 
 ## Frontend (ERR-FE-xxx)
 
