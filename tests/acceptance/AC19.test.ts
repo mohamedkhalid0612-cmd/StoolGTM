@@ -3,7 +3,7 @@
  * Given S13 (Sam Patel Trading, free-mail contact, "Sole trader"): ON_HOLD with reason PERSONAL_DATA_RISK;
  * no research until released.   Log event: PERSONAL_DATA_FLAG.
  *
- * Also covers the other holds of M2 (manual hold and release, unknown region). Research-blocked-while-held: BLOCKED (M3).
+ * Also covers the other holds of M2 (manual hold and release, unknown region) and, since M3, research refused while held.
  *
  * Test name -> requirement / test ID
  *   "AC19: S13 is ON_HOLD (PERSONAL_DATA_RISK) with a free-mail flag"              AC19  T-M2-A09
@@ -12,15 +12,18 @@
  *   "AC19: an admin can place and release a manual hold; both are audited"          FR-SUP-4  T-M2-A09
  *   "AC19: a researcher cannot place a hold (403)"                                  FR-ORG-2  T-M2-A09
  *   "AC19: an unknown region is held with REGION_RULES_UNKNOWN"                     FR-REC  (assumes JP is not a known region in M2)
- *   "AC19 BLOCKED: needs M3 or M5 - no research starts for a held company until it is released"   AC19
+ *   "AC19 research: a held company (S13) is refused with 409 and 0 runs"            AC19  (M3)
+ *   "AC19 research: the refusal is audited (RESEARCH_REFUSED_BLOCKED)"             AC19  (M3)
+ *   "AC19 research: after the hold is released research starts and ends"           AC19  (M3)
+ *   "AC19 research: placing a hold cancels a queued run"                           FR-SUP-3  (M3)
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { syntheticLeads } from "../fixtures";
 import { toCsv } from "../support/csv";
 import { expectApiError, expectOk } from "../support/assertions";
 import { announceSkip, appBase, live, skipReason } from "../support/env";
+import { addCompanyWithDomain, dbRuns, pollUntilEnded, saveIcp, startAndGetRunId, startResearch } from "../support/m3";
 import {
-  BLOCKED_M3_M5,
   addManualCompany,
   addUser,
   ensureFreemailDomain,
@@ -50,6 +53,7 @@ describe.skipIf(!!skip)("AC19: personal-data-risk hold and manual holds", () => 
     researcher = await addUser(h, ws.org, ["researcher"]);
     reviewer = await addUser(h, ws.org, ["reviewer"]);
     await ensureFreemailDomain(h);
+    await saveIcp(ws.admin);
     const s13 = syntheticLeads().find((r) => r.record_id === "S13")!;
     ({ detail } = await importAndLoad(ws.admin, toCsv([s13])));
     s13Id = rowAt(detail, 1).company_id!;
@@ -103,11 +107,32 @@ describe.skipIf(!!skip)("AC19: personal-data-risk hold and manual holds", () => 
     const c = await getCompany(ws.admin, result.company_id!);
     expect(c.hold_reason).toBe("REGION_RULES_UNKNOWN");
   });
-});
+  it("AC19 research: a held company (S13) is refused with 409 and 0 runs", async () => {
+    expectApiError(await startResearch(ws.admin, s13Id), 409, "CONFLICT");
+    expect(await dbRuns(h, ws.org.id, s13Id), "nothing was queued, so no page can be fetched").toEqual([]);
+    expect((await getCompany(ws.admin, s13Id)).status).toBe("ON_HOLD");
+  });
 
-describe("AC19: research while held (BLOCKED)", () => {
-  // M3 suite owner: start research for the held S13 company -> refused; after DELETE /hold it can start.
-  it.skip(`AC19 ${BLOCKED_M3_M5} - no research starts for a held company until it is released`, () => {
-    expect.fail("not implemented until the research-start route exists");
+  it("AC19 research: the refusal is audited (RESEARCH_REFUSED_BLOCKED)", async () => {
+    expect((await h.auditEvents(ws.org.id, "RESEARCH_REFUSED_BLOCKED")).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("AC19 research: after the hold is released research starts and ends", async () => {
+    const id = await addCompanyWithDomain(ws.admin, "northwind.example", "Held Then Released Ltd");
+    expectOk(await ws.admin.app("POST", `/api/companies/${id}/hold`, { note: "check first" }));
+    expectApiError(await startResearch(ws.admin, id), 409, "CONFLICT");
+    expect(await dbRuns(h, ws.org.id, id)).toEqual([]);
+    expectOk(await ws.admin.app("DELETE", `/api/companies/${id}/hold`));
+    const run = await pollUntilEnded(ws.admin, await startAndGetRunId(ws.admin, id));
+    expect(run.status).toBe("RESEARCHED");
+  }, 120_000);
+
+  it("AC19 research: placing a hold cancels a queued run", async () => {
+    const id = await addCompanyWithDomain(ws.admin, "norobots.example", "Queued Then Held Ltd");
+    const seeded = await h.seed<{ id: string }>("research_runs", { org_id: ws.org.id, company_id: id, status: "QUEUED" });
+    expectOk(await ws.admin.app("POST", `/api/companies/${id}/hold`, { note: "legal asked to wait" }));
+    const runs = await dbRuns(h, ws.org.id, id);
+    expect(runs.find((r) => r.id === seeded.id)?.status).toBe("CANCELLED");
   });
 });
+

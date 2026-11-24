@@ -6,16 +6,17 @@
  *   "AC02 data: a new organization has no ICP version"             FR-ICP-4   T-M1-A02
  *   "AC02 route: GET /api/icp reports current=null (research off)" FR-ICP-4   T-M1-A02
  *   "AC02 route: an organization without ICP stays without ICP after a failed save"  FR-ICP-1/4  T-M1-A02
- *   "AC02 BLOCKED (M3): starting research is refused ..."           FR-ICP-4   T-M1-A02  (route does not exist in M1)
+ *   "AC02 research (M3): starting research is refused 'Set up an ICP first' with 409 and RESEARCH_REFUSED_NO_ICP is audited"   FR-ICP-4  T-M1-A02
+ *   "AC02 research (M3): no run was created and the company is unchanged"                                                       FR-ICP-4
+ *   "AC02 research (M3): after an ICP is saved the same company can be researched"                                              FR-ICP-4
  *
- * The research-start route is an M3 deliverable. The ICP-absent check that exists in M1 is exercised at the
- * data/API level; the full refusal case is written as a skipped test the M3 suite activates by setting
- * RESEARCH_START_PATH (e.g. "/api/research/runs") and removing the `.skip` marker via that env var.
+ * Since M3 the research-start route exists (POST /api/companies/[id]/research); RESEARCH_START_PATH is no longer used.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { IcpState } from "../../lib/contracts/icp";
 import { announceSkip, appBase, live, skipReason } from "../support/env";
 import { expectApiError, expectOk } from "../support/assertions";
+import { addCompanyWithDomain, dbCompanyStatus, dbRuns, pollUntilEnded, saveIcp, startAndGetRunId, startResearch } from "../support/m3";
 import { createHarness, type Harness } from "../support/supabase";
 
 const dbSkip = skipReason(false);
@@ -60,13 +61,24 @@ describe.skipIf(!!appSkip)("AC02 route: no ICP -> research stays off", () => {
     expect(rows).toEqual([]);
   });
 
-  const startPath = process.env.RESEARCH_START_PATH?.trim();
-  // BLOCKED until M3 creates the research-start route. Set RESEARCH_START_PATH to activate.
-  it.skipIf(!startPath)("AC02 BLOCKED (M3): starting research is refused 'Set up an ICP first' and RESEARCH_REFUSED_NO_ICP is logged", async () => {
-    const res = await admin.app("POST", startPath!, { company_ids: [] });
-    expect([400, 409, 422]).toContain(res.status);
+  let companyId: string;
+
+  it("AC02 research (M3): starting research is refused 'Set up an ICP first' with 409 and RESEARCH_REFUSED_NO_ICP is audited", async () => {
+    companyId = await addCompanyWithDomain(admin, "northwind.example", "Northwind Logistics Ltd");
+    const res = await startResearch(admin, companyId);
+    expectApiError(res, 409, "CONFLICT");
     expect(res.text).toContain("Set up an ICP first");
-    const events = await h.auditEvents(orgId, "RESEARCH_REFUSED_NO_ICP");
-    expect(events.length).toBeGreaterThanOrEqual(1);
+    expect((await h.auditEvents(orgId, "RESEARCH_REFUSED_NO_ICP")).length).toBeGreaterThanOrEqual(1);
   });
+
+  it("AC02 research (M3): no run was created and the company is unchanged", async () => {
+    expect(await dbRuns(h, orgId, companyId)).toEqual([]);
+    expect(await dbCompanyStatus(h, orgId, companyId)).toBe("IMPORTED");
+  });
+
+  it("AC02 research (M3): after an ICP is saved the same company can be researched", async () => {
+    await saveIcp(admin);
+    const run = await pollUntilEnded(admin, await startAndGetRunId(admin, companyId));
+    expect(run.status).toBe("RESEARCHED");
+  }, 120_000);
 });
