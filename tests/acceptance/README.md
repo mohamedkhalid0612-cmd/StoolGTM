@@ -60,3 +60,54 @@ Without credentials the live suites show as skipped and print `[<suite>] SKIPPED
 
 * Cross-org Data API behaviour depends on WS-SEC's RLS policies. Until policies exist, reads return nothing; the forged-audit-event case needs an insert policy that requires `org_id` = caller's organization.
 * Route statuses and `CROSS_ORG_ACCESS_DENIED` logging depend on WS-BE (empty 404 body, per `lib/contracts/org.ts`). Success statuses 200 and 201 are both accepted; DELETE member must return 204.
+
+---
+
+# Milestone 2 suites (WS-QA, data intake)
+
+Same rules as above: live, skip cleanly without credentials or `APP_BASE_URL`, run only by the coordinator after the BE and SEC PRs are merged and the migrations are applied. Every M2 suite is route-level (needs the app AND the three Supabase variables). Each creates its own `test_<runId>_...` organizations and deletes them in `afterAll`. The only row that outlives a run is `freemail.example` in the global `freemail_domains` list (no organization, reserved TLD; the harness never deletes from it).
+
+## Commands (PowerShell, repo root, npm scripts only)
+
+```powershell
+npm run test -- tests/acceptance/AC03.test.ts tests/acceptance/AC04.test.ts tests/acceptance/AC05.test.ts tests/acceptance/AC06.test.ts tests/acceptance/AC07.test.ts
+npm run test -- tests/acceptance/AC09.test.ts tests/acceptance/AC10.test.ts tests/acceptance/AC19.test.ts tests/acceptance/AC20.test.ts tests/acceptance/AC21.test.ts tests/acceptance/AC31.test.ts
+npm run test -- tests/acceptance/M2-intake.test.ts tests/acceptance/NFR-PERF-1.test.ts tests/acceptance/AC08.test.ts
+```
+
+All M2 suites at once: `npm run test -- tests/acceptance` (this also runs the M1 suites). Offline self-tests of the M2 helpers (always run, part of `npm run check`): `npm run test -- tests/support/m2-selftest.test.ts`. Use a longer timeout on a slow network: the config allows 30 s per test and 60 s per hook; the M2 setups set their own 120 to 240 s hook limits.
+
+## Suites
+
+| Suite | Requirement / test IDs | Live tests | Skipped even when live |
+|-------|------------------------|-----------|------------------------|
+| `AC03.test.ts` | AC03, T-M2-A01, FR-IMP-1/3/4 | 5 | 0 |
+| `AC04.test.ts` | AC04, T-M2-A02, FR-IMP-4 | 5 (+1 offline) | 0 |
+| `AC05.test.ts` | AC05, T-M2-A03 | 3 | 0 |
+| `AC06.test.ts` | AC06, T-M2-A04, FR-DUP-1/2 | 4 | 0 |
+| `AC07.test.ts` | AC07, T-M2-A05, T-M2-02, FR-DUP-1 | 5 | 0 |
+| `AC08.test.ts` | AC08, T-M2-A06, FR-DUP-5 | 0 | 3 (BLOCKED: needs M3 or M5) |
+| `AC09.test.ts` | AC09, T-M2-A07, FR-SUP-1/2 | 5 | 2 (BLOCKED: needs M3 or M5) |
+| `AC10.test.ts` | AC10, T-M2-A08, FR-SUP-3 | 4 | 2 (BLOCKED: needs M3 or M5) |
+| `AC19.test.ts` | AC19, T-M2-A09, FR-SUP-4 | 6 | 1 (BLOCKED: needs M3 or M5) |
+| `AC20.test.ts` | AC20, T-M2-A10, FR-REC-3 | 4 | 0 |
+| `AC21.test.ts` | AC21, T-M2-A11, FR-REC-2 | 4 | 0 |
+| `AC31.test.ts` | AC31, T-M2-A12, NFR-SEC-2 | 7 | 0 |
+| `M2-intake.test.ts` | T-M2-01, 03, 05, 06, 07, FR-IMP-1/5/7 | 14 | 0 |
+| `NFR-PERF-1.test.ts` | NFR-PERF-1, FR-IMP-6 | 2 (+1 offline) | 0 |
+
+The BLOCKED cases are `it.skip` with the reason in their name; they must never be reported as passed. Not covered here: T-M2-04 (suppression survives retention jobs: no retention job exists yet).
+
+## M2 assumptions (written against `lib/contracts/company.ts` only; a failure may be a wrong assumption, not a bug)
+
+* `row_number` is the 1-based data row (header excluded). If BE counts file lines, change `rowAt` in `tests/support/m2.ts` (one place).
+* The CSV may carry an extra `record_id` column (the PRD file does); the importer ignores unknown columns.
+* Duplicate rows have `reason` containing the normalized domain; a company row exists for SUPPRESSED, BLOCKED_EXISTING_CLIENT and ON_HOLD rows (`company_id` set), not for REJECTED_INVALID or DUPLICATE.
+* Manual `POST /api/companies` answers 200 or 201 for accepted and 200, 201, 409 or 422 for gate outcomes; the body is always `ManualCompanyResult`.
+* Limits: 1,001 rows and a missing required column answer 400 `VALIDATION_FAILED`; over 5 MB answers 400 (or 413 from the platform).
+* PRD log events that are not in `M2_AUDIT_ACTIONS` (`IMPORT_REFUSED_NO_ATTESTATION`, `IMPORT_ROW_REJECTED`, `DUPLICATE_DETECTED`, `SUPPRESSED_BLOCKED`, `PERSONAL_DATA_FLAG`, `CONTACT_INVALID`, `CONTACT_DOMAIN_MISMATCH`) are NOT asserted. Audit assertions use only `IMPORT_ATTESTED`, `IMPORT_COMPLETED`, `SUPPRESSION_ADDED/REMOVED`, `HOLD_PLACED/RELEASED`.
+* `IMPORT_COMPLETED` details mention the counts as JSON numbers (for example `"accepted": 11`).
+* A reviewer cannot import (403); researcher can. Manual hold: admin and reviewer; release: DELETE `/hold` returns the company without `ON_HOLD`.
+* Country `JP` is not a known region in M2 (AC19 region hold); change it if BE's known-region list differs.
+* Formula cells (`=`, `+`, `-`, `@`) import as ACCEPTED and the stored text contains the cell text (a leading neutralizing character is tolerated).
+* Org A "findings" are seeded directly (`research_runs` + `findings` rows, secret key) because no route creates them before M3.

@@ -68,3 +68,22 @@ export const ICP_X8 = {
 
 /** A deliberately different ICP used to create version 2 (AC01 "Editing -> v2"). */
 export const ICP_X8_EDITED = { ...ICP_X8, employees_max: 400, exclusions: ["Marigold Foods Ltd"] };
+
+/** Raw text of the PRD S01..S17 file (UTF-8, header row, extra `record_id` column). */
+export const syntheticLeadsCsv = (): string => readFixture("csv", "synthetic-leads.csv");
+export const quotedFieldsCsv = (): string => readFixture("csv", "quoted-fields.csv");
+export const malformedRowsCsv = (): string => readFixture("csv", "malformed-rows.csv");
+export const formulaInjectionCsv = (): string => readFixture("csv", "formula-injection.csv");
+
+/** Record ids in file order for the S01..S17 file; data row i (0-based) is import row_number i + 1. */
+export const SYNTHETIC_RECORD_IDS = ["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S14", "S15", "S16", "S17"] as const;
+
+/** Expected import counts for S01..S17 (AC03). */
+export const AC03_COUNTS = { total: 17, accepted: 11, rejected_invalid: 1, duplicate: 2, suppressed: 1, blocked_existing_client: 1, on_hold: 1 } as const;
+
+/** Row results of malformed-rows.csv by data row (1-based). Row 9 (unbalanced quote) is asserted loosely: never accepted. */
+export const MALFORMED_EXPECTED = {
+  accepted: [1, 6, 8],
+  rejected_invalid: [2, 3, 4, 5, 7],
+  acceptedNames: ["Good One Ltd", "Good Two Ltd", "Good Three Ltd"],
+} as const;

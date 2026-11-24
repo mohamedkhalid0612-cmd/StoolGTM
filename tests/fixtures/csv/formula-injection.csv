@@ -1,0 +1,5 @@
+company_name,domain,country,employees,source_of_record,collected_on,contact_role,contact_email,notes
+"=HYPERLINK(""http://evil.example"",""click"")",formula-eq.example,GB,10,Manual research,2026-10-01,,,=1+1
++Plus Corp Ltd,formula-plus.example,GB,10,Manual research,2026-10-01,,,"+cmd|' /C calc'!A0"
+-Minus Corp Ltd,formula-minus.example,GB,10,Manual research,2026-10-01,,,-2+3
+@At Corp Ltd,formula-at.example,GB,10,Manual research,2026-10-01,,,@SUM(1+1)
