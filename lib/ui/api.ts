@@ -6,6 +6,21 @@
 import { z } from "zod";
 import { ApiError, CreateOrgInput, InviteInput, Member, MemberList, MeResponse, UpdateRolesInput } from "@/lib/contracts/org";
 import { GenerateIcpInput, GenerateIcpPending, GenerateIcpResponse, IcpInput, IcpState, IcpTaskStatus, IcpVersion } from "@/lib/contracts/icp";
+import {
+  CompanyDetail,
+  CompanyList,
+  CreateImportInput,
+  HoldInput,
+  ImportDetail,
+  ImportList,
+  ImportSummary,
+  ListEntries,
+  ListUploadResult,
+  ManualCompanyInput,
+  ManualCompanyResult,
+  UploadListInput,
+} from "@/lib/contracts/company";
+import type { CompanyStatus } from "@/lib/contracts/status";
 
 export type ClientErrorCode = ApiError["error"]["code"] | "NETWORK" | "INVALID_RESPONSE";
 
@@ -75,6 +90,17 @@ async function request<S extends z.ZodType>(method: string, path: string, schema
   );
 }
 
+/** M2 query string for GET /api/companies (route table: lib/contracts/company.ts). Empty values are left out. */
+export function companiesQuery(q: { status?: CompanyStatus; q?: string; page?: number; page_size?: number }): string {
+  const p = new URLSearchParams();
+  if (q.status) p.set("status", q.status);
+  if (q.q?.trim()) p.set("q", q.q.trim());
+  if (q.page && q.page > 1) p.set("page", String(q.page));
+  if (q.page_size) p.set("page_size", String(q.page_size));
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
 export const api = {
   me: () => request("GET", "/api/me", MeResponse),
   createOrg: (input: CreateOrgInput) => request("POST", "/api/org", MeResponse, input),
@@ -88,4 +114,23 @@ export const api = {
   generateIcp: (input: GenerateIcpInput = {}) => request("POST", "/api/icp/generate", z.union([GenerateIcpResponse, GenerateIcpPending]), input),
   /** Development queue only (CR-004): status of an ICP task that Claude Code is processing. */
   getIcpTask: (taskId: string) => request("GET", `/api/icp/generate/${encodeURIComponent(taskId)}`, IcpTaskStatus),
+
+  // ---- Milestone 2: data intake ----
+  /** CSV text goes inside JSON. `attested` must be true or the server answers 400 (AC04). */
+  createImport: (input: CreateImportInput) => request("POST", "/api/imports", ImportSummary, input),
+  listImports: () => request("GET", "/api/imports", ImportList),
+  getImport: (id: string) => request("GET", `/api/imports/${encodeURIComponent(id)}`, ImportDetail),
+  /** Manual entry: same rules as one CSV row (FR-IMP-2). */
+  createCompany: (input: ManualCompanyInput) => request("POST", "/api/companies", ManualCompanyResult, input),
+  listCompanies: (query: { status?: CompanyStatus; q?: string; page?: number; page_size?: number } = {}) =>
+    request("GET", `/api/companies${companiesQuery(query)}`, CompanyList),
+  getCompany: (id: string) => request("GET", `/api/companies/${encodeURIComponent(id)}`, CompanyDetail),
+  placeHold: (id: string, input: HoldInput = {}) => request("POST", `/api/companies/${encodeURIComponent(id)}/hold`, CompanyDetail, input),
+  releaseHold: (id: string) => request("DELETE", `/api/companies/${encodeURIComponent(id)}/hold`, CompanyDetail),
+  listSuppression: () => request("GET", "/api/lists/suppression", ListEntries),
+  uploadSuppression: (input: UploadListInput) => request("POST", "/api/lists/suppression", ListUploadResult, input),
+  removeSuppression: (id: string) => request("DELETE", `/api/lists/suppression/${encodeURIComponent(id)}`, null),
+  listClients: () => request("GET", "/api/lists/clients", ListEntries),
+  uploadClients: (input: UploadListInput) => request("POST", "/api/lists/clients", ListUploadResult, input),
+  removeClient: (id: string) => request("DELETE", `/api/lists/clients/${encodeURIComponent(id)}`, null),
 };
