@@ -31,6 +31,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-021 | `DbConnectError ... Connection terminated unexpectedly` | Pooler connection fails | #supabase |
 | ERR-CO-022 | `Database error in countAuditEvents: unknown` (500) | Wrong column name `created_at` (is `at`) | #audit |
 | ERR-CO-023 | `last_error` missing after a rejected AI answer | Stale task object | #dev-queue |
+| ERR-CO-024 | `TS2345 string | undefined not assignable to string | null` in a new live test | Last file added after the final check | #typecheck |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -416,6 +417,19 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `lib/server/dev-ai-queue.test.ts` (12 tests) |
 | Prevention | Re-read state after any write that changes it |
 | Related | ERR-CO-018 (the shell heredoc problem happened again; files were written with the Write tool) |
+
+### ERR-CO-024: Typecheck error reached main (new test file added after the last full check)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M1 rework (CR-004) |
+| Reported by | Coordinator |
+| Tags | #typecheck #process |
+| Symptom | After merging PR #6, `npm run check` failed on main |
+| Exact error message | `tests/acceptance/CR004-live-queue.test.ts(16,34): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string | null'.` |
+| Root cause | The live test was added after the last full check; skipped tests are still type-checked |
+| Fix | `site ? null : "CR004_SITE is not set"` instead of `undefined`; follow-up commit on main |
+| Prevention | Run `npm run check` after the LAST file change and before every push or merge, not only after the main work |
 
 ## Frontend (ERR-FE-xxx)
 

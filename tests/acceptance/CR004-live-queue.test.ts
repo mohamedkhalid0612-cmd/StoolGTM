@@ -12,7 +12,7 @@ import { announceSkip, appBase, live, skipReason } from "../support/env";
 import { createHarness, type Harness, type TestClient } from "../support/supabase";
 
 const site = process.env.CR004_SITE;
-const skip = skipReason(true) ?? (site ? undefined : "CR004_SITE is not set");
+const skip = skipReason(true) ?? (site ? null : "CR004_SITE is not set");
 announceSkip("CR004 live queue", skip);
 
 describe.skipIf(!!skip)("CR-004 live: website -> task -> Claude Code -> verified ICP", { timeout: 11 * 60_000 }, () => {
