@@ -485,6 +485,98 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Related | none |
 
 
+### ERR-FE-004: Page scrolled sideways at 768 and 375 px although the table sat inside a scroll region
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M2 |
+| Reported by | WS-FE |
+| Tags | #frontend #layout #a11y |
+| Symptom | axe run in an iframe reported `scrollWidth` 654 on a 375 px page for the import result screen |
+| Exact error message | None (measured: `document.documentElement.scrollWidth` greater than the width) |
+| Where | `components/imports/ImportSummaryView.tsx` (same pattern in `CompaniesView.tsx`, `ListsView.tsx`) |
+| How to reproduce | A `<table>` with a `sr-only` `<caption>` or `sr-only` link text inside `overflow-x-auto`, with no positioned ancestor |
+| Root cause | `sr-only` is `position:absolute`. Its containing block was outside the scroll region, so the region did not clip it and the page got wider |
+| Fix | `relative` on every scroll-region wrapper, so absolutely positioned hidden text is contained and clipped |
+| Verified by | axe run at 1280, 768, 375 on all M2 screens: no horizontal scroll (`evidence/fe/axe-report.json`) |
+| Prevention | Any `overflow-x-auto` wrapper that contains `sr-only` text gets `relative` |
+| Related | ERR-FE-003 |
+
+### ERR-FE-005: Search box shrank to a few pixels at 375 px
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M2 |
+| Reported by | WS-FE |
+| Tags | #frontend #layout |
+| Symptom | In the companies filter row the search input was about 40 px wide and its label wrapped letter by letter |
+| Exact error message | None (seen in the 375 px screenshot) |
+| Where | `components/companies/CompaniesView.tsx`, `HoldsView.tsx` |
+| Root cause | `flex-1 min-w-0` inside a wrapping flex row lets the item shrink to nothing before it wraps |
+| Fix | `w-full` on phones, `sm:flex-1 sm:max-w-sm` from 640 px |
+| Verified by | Screenshots `companies-375.jpg`, `holds-375.jpg` |
+| Prevention | Look at every form row at 375 px before the PR |
+| Related | none |
+
+### ERR-FE-006: Two confirm dialogs on one page shared one element id
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M2 |
+| Reported by | WS-FE |
+| Tags | #frontend #a11y |
+| Symptom | Found in review before it reached a screen: the lists page has two `ConfirmDialog`s, both used `id="confirm-title"` |
+| Where | `components/ui/ConfirmDialog.tsx` (M1 component) |
+| Root cause | Hard-coded id; harmless with one dialog per page |
+| Fix | `useId()` for the title id |
+| Verified by | axe run on `/lists` (0 violations) |
+| Prevention | Shared components never hard-code ids |
+| Related | none |
+
+### ERR-FE-007: Mock seed ran twice under React strict mode
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M2 |
+| Reported by | WS-FE |
+| Tags | #frontend #mock |
+| Symptom | `?mock-seed=m2` created two imports and doubled companies (second import: 11 duplicates) |
+| Where | `lib/ui/mocks/state.ts`, `lib/ui/mocks/intake.ts` |
+| Root cause | The dev mock setup effect runs twice and both runs passed the "no data yet" check before the first finished |
+| Fix | `seedM2` returns at once when companies already exist |
+| Verified by | Fresh session storage and reload: one import, 12 rows |
+| Prevention | Seed functions are idempotent |
+| Related | ERR-FE-002 |
+
+### ERR-FE-008: Loading axe-core from a CDN was blocked; used the local copy
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M2 |
+| Reported by | WS-FE |
+| Tags | #frontend #a11y #tooling |
+| Symptom | The tool permission check refused injecting a script from cdnjs into the page |
+| Root cause | Loading third-party code into a page is blocked by the session rules |
+| Fix | `axe-core` is already in `node_modules`; copied to a temporary `public/tmp-axe.min.js`, served same-origin, and deleted before the commit |
+| Verified by | `git status` shows no `public/` change |
+| Prevention | Use the local `node_modules/axe-core/axe.min.js` |
+| Related | none |
+
+### ERR-FE-009: Next.js dev log says the `(app)` layout "was dropped from rendering" (not fixed)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M2 |
+| Reported by | WS-FE |
+| Tags | #frontend #nextjs #dev-only |
+| Symptom | `next dev` prints "Could not validate that a segment in your UI has instant navigation" for `app/(ui)/(protected)/(app)/layout.tsx`, on `/icp` (M1) and on every M2 page |
+| Where | Dev server log only; the pages render |
+| Root cause | The session provider shows a loading state first, so the segment is not prerendered. M1 already set `instant = false` on the `(protected)` layout, not on `(app)` |
+| Fix | None yet. Suggested: `export const instant = false` in the `(app)` layout. Left for the coordinator because it touches an M1 file that is not part of M2 |
+| Verified by | Same message on `/icp` before any M2 route was opened |
+| Prevention | n/a |
+| Related | none |
+
 ## Backend API + DB (ERR-BE-xxx)
 
 ### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote

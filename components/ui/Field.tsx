@@ -39,6 +39,33 @@ export function TextField({ label, hint, error, id, className, ...rest }: TextFi
   );
 }
 
+export interface TextAreaFieldProps extends FieldChrome, Omit<React.ComponentProps<"textarea">, "id"> {
+  id?: string;
+}
+
+/** Multi-line text with the same label, hint and error wiring as TextField. */
+export function TextAreaField({ label, hint, error, id, className, ...rest }: TextAreaFieldProps) {
+  const auto = useId();
+  const inputId = id ?? auto;
+  const hintId = `${inputId}-hint`;
+  const errorId = `${inputId}-error`;
+  const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
+  return (
+    <div className={cx("space-y-1.5", className)}>
+      <label htmlFor={inputId} className="block text-sm font-medium text-ink">
+        {label}
+      </label>
+      <textarea id={inputId} className={cx(INPUT_CLASS, "min-h-24 py-2")} aria-invalid={error ? true : undefined} aria-describedby={describedBy} {...rest} />
+      {hint ? (
+        <p id={hintId} className="text-sm text-muted-aa">
+          {hint}
+        </p>
+      ) : null}
+      <FieldError id={errorId} message={error} />
+    </div>
+  );
+}
+
 export function FieldError({ id, message }: { id: string; message?: string }) {
   return (
     <p id={id} role="alert" className={cx("text-sm font-medium text-danger", !message && "hidden")}>

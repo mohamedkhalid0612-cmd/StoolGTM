@@ -5,6 +5,7 @@
 import type { Member } from "@/lib/contracts/org";
 import type { IcpVersion } from "@/lib/contracts/icp";
 import type { Role } from "@/lib/contracts/status";
+import type { CompanyDetail, ImportDetail, ListEntry } from "@/lib/contracts/company";
 
 export interface MockDb {
   signedIn: boolean;
@@ -14,6 +15,11 @@ export interface MockDb {
   roles: Role[];
   members: Member[];
   icpVersions: IcpVersion[];
+  /** Milestone 2 sample data (imports, companies, lists). */
+  companies: CompanyDetail[];
+  imports: ImportDetail[];
+  suppression: ListEntry[];
+  clients: ListEntry[];
 }
 
 const STORAGE_KEY = "stoolgtm.mock.v1";
@@ -36,6 +42,10 @@ export function createMockDb(overrides: Partial<MockDb> = {}): MockDb {
       { user_id: "u_3", email: "meera@example.com", roles: ["reviewer"], status: "invited" },
     ],
     icpVersions: [],
+    companies: [],
+    imports: [],
+    suppression: [],
+    clients: [],
     ...overrides,
   };
 }
@@ -53,7 +63,14 @@ export function loadMockDb(): void {
 }
 
 /** Browser only: `?mock-seed=icp` adds two sample ICP versions, so the history list can be seen and screenshotted. */
-export function applyMockQuery(): void {
+export async function applyMockQuery(): Promise<void> {
+  // `?mock-seed=m2` runs a synthetic import through the mock gates so the M2 screens have data.
+  if (new URLSearchParams(window.location.search).get("mock-seed") === "m2" && mockDb.companies.length === 0) {
+    const { seedM2 } = await import("./intake");
+    seedM2(mockDb);
+    saveMockDb();
+    return;
+  }
   if (new URLSearchParams(window.location.search).get("mock-seed") !== "icp" || mockDb.icpVersions.length > 0) return;
   const base = { industries: ["Logistics", "Food manufacturing"], countries: ["GB", "IE"], employees_min: 20, employees_max: 500, signals: ["expansion" as const], exclusions: ["Recruitment agencies"], freshness_months: 12 };
   mockDb.icpVersions = [

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { House, LogOut, Menu, Target, Users, X, type LucideIcon } from "lucide-react";
+import { Building2, FileUp, House, ListChecks, LogOut, Menu, Pause, Target, Users, X, type LucideIcon } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
 import { signOut } from "@/lib/ui/auth";
 import { Button } from "@/components/ui/Button";
@@ -18,10 +18,14 @@ interface NavItem {
   adminOnly?: boolean;
 }
 
-// M1 screens only. Later milestones add Companies, Approvals, Audit log and Usage.
+// M1 and M2 screens. Later milestones add Approvals, Audit log and Usage.
 const NAV: NavItem[] = [
   { href: "/dashboard", label: "Home", icon: House },
   { href: "/icp", label: "ICP", icon: Target },
+  { href: "/import", label: "Import", icon: FileUp },
+  { href: "/companies", label: "Companies", icon: Building2 },
+  { href: "/holds", label: "Holds", icon: Pause },
+  { href: "/lists", label: "Lists", icon: ListChecks },
   { href: "/members", label: "Members", icon: Users, adminOnly: true },
 ];
 

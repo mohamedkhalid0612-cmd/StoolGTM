@@ -3,6 +3,18 @@ import { http, HttpResponse } from "msw";
 import { CreateOrgInput, InviteInput, UpdateRolesInput } from "@/lib/contracts/org";
 import type { ApiErrorCode } from "@/lib/contracts/org";
 import { IcpInput } from "@/lib/contracts/icp";
+import {
+  CompanyListQuery,
+  CreateImportInput,
+  HoldInput,
+  ManualCompanyInput,
+  UploadListInput,
+  type CompanyDetail,
+  type ImportDetail,
+  type ListEntry,
+} from "@/lib/contracts/company";
+import { FINAL_BLOCKING_STATUSES, type Role } from "@/lib/contracts/status";
+import { manualRow, normalizeDomain, processRow, runImport } from "./intake";
 import { mockDb, saveMockDb, type MockDb } from "./state";
 
 function fail(status: number, code: ApiErrorCode, message: string, fields?: Record<string, string>) {
@@ -111,6 +123,168 @@ export function createHandlers(db: MockDb = mockDb) {
       db.icpVersions.push(version);
       saveMockDb();
       return HttpResponse.json(version, { status: 201 });
+    }),
+    ...m2Handlers(db),
+  ];
+}
+
+/** Milestone 2 routes (route table: lib/contracts/company.ts). Roles follow the contract header comment. */
+function m2Handlers(db: MockDb) {
+  const guardRoles = (allowed: Role[], what: string) => {
+    if (!db.signedIn) return fail(401, "UNAUTHENTICATED", "Your session has ended. Please sign in again.");
+    if (!db.hasOrg) return fail(404, "ORG_NOT_FOUND", "You do not have an organization yet.");
+    if (!db.roles.some((r) => allowed.includes(r))) return fail(403, "FORBIDDEN", `Your role does not allow you to ${what}.`);
+    return null;
+  };
+  const NOT_FOUND = () => fail(404, "NOT_FOUND", "We could not find that.");
+  const summary = (c: CompanyDetail) => ({
+    id: c.id,
+    name: c.name,
+    domain: c.domain,
+    country: c.country,
+    employees: c.employees,
+    status: c.status,
+    hold_reason: c.hold_reason,
+    possible_duplicate_of: c.possible_duplicate_of,
+    created_at: c.created_at,
+  });
+  const importSummary = (i: ImportDetail) => ({ id: i.id, file_name: i.file_name, status: i.status, counts: i.counts, attested_at: i.attested_at, created_at: i.created_at });
+  const invalid = (issues: Parameters<typeof fieldsFrom>[0]) => fail(400, "VALIDATION_FAILED", "Check the highlighted fields.", fieldsFrom(issues));
+
+  function upload(list: ListEntry[], kind: "suppression" | "clients", input: UploadListInput) {
+    let added = 0;
+    let skipped_invalid = 0;
+    let skipped_existing = 0;
+    for (const raw of input.values) {
+      const type = input.type;
+      const value = type === "domain" ? normalizeDomain(raw) : raw.trim().toLowerCase();
+      const ok = type === "domain" ? /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(value) : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+      if (!ok || (kind === "clients" && type === "email")) {
+        skipped_invalid += 1;
+      } else if (list.some((e) => e.type === type && e.value === value)) {
+        skipped_existing += 1;
+      } else {
+        list.unshift({ id: `${kind === "clients" ? "cl" : "sup"}_${Date.now().toString(36)}${list.length}`, type, value, reason: input.reason ?? null, added_at: new Date().toISOString() });
+        added += 1;
+      }
+    }
+    let companies_suppressed = 0;
+    if (kind === "suppression") {
+      for (const c of db.companies) {
+        const hit = db.suppression.some((e) => (e.type === "domain" ? c.domain === e.value || c.domain.endsWith(`.${e.value}`) : c.contacts.some((k) => k.email === e.value)));
+        if (hit && c.status !== "SUPPRESSED") {
+          c.status = "SUPPRESSED";
+          c.hold_reason = null;
+          companies_suppressed += 1;
+        }
+      }
+    }
+    saveMockDb();
+    return { added, skipped_invalid, skipped_existing, companies_suppressed };
+  }
+
+  return [
+    http.post("*/api/imports", async ({ request }) => {
+      const denied = guardRoles(["admin", "researcher"], "import companies");
+      if (denied) return denied;
+      const parsed = CreateImportInput.safeParse(await request.json().catch(() => ({})));
+      if (!parsed.success) return invalid(parsed.error.issues);
+      const out = runImport(db, parsed.data.file_name, parsed.data.csv);
+      if (!out.ok) return fail(400, "VALIDATION_FAILED", out.message, { csv: out.message });
+      saveMockDb();
+      return HttpResponse.json(importSummary(out.detail), { status: 201 });
+    }),
+    http.get("*/api/imports", () => guardRoles(["admin", "researcher", "reviewer"], "see imports") ?? HttpResponse.json({ imports: db.imports.map(importSummary) })),
+    http.get("*/api/imports/:id", ({ params }) => {
+      const denied = guardRoles(["admin", "researcher", "reviewer"], "see imports");
+      if (denied) return denied;
+      const found = db.imports.find((i) => i.id === params.id);
+      return found ? HttpResponse.json(found) : NOT_FOUND();
+    }),
+    http.post("*/api/companies", async ({ request }) => {
+      const denied = guardRoles(["admin", "researcher"], "add companies");
+      if (denied) return denied;
+      const parsed = ManualCompanyInput.safeParse(await request.json().catch(() => ({})));
+      if (!parsed.success) return invalid(parsed.error.issues);
+      const result = processRow(db, manualRow(parsed.data), new Map());
+      saveMockDb();
+      return HttpResponse.json(result, { status: 201 });
+    }),
+    http.get("*/api/companies", ({ request }) => {
+      const denied = guardRoles(["admin", "researcher", "reviewer"], "see companies");
+      if (denied) return denied;
+      const url = new URL(request.url);
+      const q = CompanyListQuery.safeParse(Object.fromEntries(url.searchParams));
+      if (!q.success) return invalid(q.error.issues);
+      const { status, page, page_size } = q.data;
+      const needle = (q.data.q ?? "").toLowerCase();
+      const hits = db.companies.filter((c) => (!status || c.status === status) && (!needle || c.name.toLowerCase().includes(needle) || c.domain.includes(needle)));
+      const slice = hits.slice((page - 1) * page_size, page * page_size);
+      return HttpResponse.json({ companies: slice.map(summary), total: hits.length, page, page_size });
+    }),
+    http.get("*/api/companies/:id", ({ params }) => {
+      const denied = guardRoles(["admin", "researcher", "reviewer"], "see companies");
+      if (denied) return denied;
+      const c = db.companies.find((x) => x.id === params.id);
+      return c ? HttpResponse.json({ ...summary(c), source_of_record: c.source_of_record, collected_on: c.collected_on, notes: c.notes, contacts: c.contacts }) : NOT_FOUND();
+    }),
+    http.post("*/api/companies/:id/hold", async ({ params, request }) => {
+      const denied = guardRoles(["admin", "reviewer"], "place a hold");
+      if (denied) return denied;
+      const c = db.companies.find((x) => x.id === params.id);
+      if (!c) return NOT_FOUND();
+      const parsed = HoldInput.safeParse(await request.json().catch(() => ({})));
+      if (!parsed.success) return invalid(parsed.error.issues);
+      if (FINAL_BLOCKING_STATUSES.includes(c.status)) return fail(409, "CONFLICT", "This company is suppressed, an existing client or a duplicate, so a hold changes nothing.");
+      c.status = "ON_HOLD";
+      c.hold_reason = "MANUAL";
+      saveMockDb();
+      return HttpResponse.json({ ...summary(c), source_of_record: c.source_of_record, collected_on: c.collected_on, notes: c.notes, contacts: c.contacts });
+    }),
+    http.delete("*/api/companies/:id/hold", ({ params }) => {
+      const denied = guardRoles(["admin", "reviewer"], "release a hold");
+      if (denied) return denied;
+      const c = db.companies.find((x) => x.id === params.id);
+      if (!c) return NOT_FOUND();
+      if (c.status !== "ON_HOLD") return fail(409, "CONFLICT", "This company is not on hold.");
+      c.status = "IMPORTED";
+      c.hold_reason = null;
+      saveMockDb();
+      return HttpResponse.json({ ...summary(c), source_of_record: c.source_of_record, collected_on: c.collected_on, notes: c.notes, contacts: c.contacts });
+    }),
+    http.get("*/api/lists/suppression", () => guardRoles(["admin", "researcher", "reviewer"], "see the lists") ?? HttpResponse.json({ entries: db.suppression })),
+    http.post("*/api/lists/suppression", async ({ request }) => {
+      const denied = guardRoles(["admin"], "change the suppression list");
+      if (denied) return denied;
+      const parsed = UploadListInput.safeParse(await request.json().catch(() => ({})));
+      if (!parsed.success) return invalid(parsed.error.issues);
+      return HttpResponse.json(upload(db.suppression, "suppression", parsed.data), { status: 201 });
+    }),
+    http.delete("*/api/lists/suppression/:id", ({ params }) => {
+      const denied = guardRoles(["admin"], "change the suppression list");
+      if (denied) return denied;
+      const i = db.suppression.findIndex((e) => e.id === params.id);
+      if (i < 0) return NOT_FOUND();
+      db.suppression.splice(i, 1);
+      saveMockDb();
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.get("*/api/lists/clients", () => guardRoles(["admin", "researcher", "reviewer"], "see the lists") ?? HttpResponse.json({ entries: db.clients })),
+    http.post("*/api/lists/clients", async ({ request }) => {
+      const denied = guardRoles(["admin"], "change the client list");
+      if (denied) return denied;
+      const parsed = UploadListInput.safeParse(await request.json().catch(() => ({})));
+      if (!parsed.success) return invalid(parsed.error.issues);
+      return HttpResponse.json(upload(db.clients, "clients", parsed.data), { status: 201 });
+    }),
+    http.delete("*/api/lists/clients/:id", ({ params }) => {
+      const denied = guardRoles(["admin"], "change the client list");
+      if (denied) return denied;
+      const i = db.clients.findIndex((e) => e.id === params.id);
+      if (i < 0) return NOT_FOUND();
+      db.clients.splice(i, 1);
+      saveMockDb();
+      return new HttpResponse(null, { status: 204 });
     }),
   ];
 }

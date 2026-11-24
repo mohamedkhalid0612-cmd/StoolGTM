@@ -29,7 +29,7 @@ export function MockProvider({ children }: { children: React.ReactNode }) {
           import("@/lib/ui/mocks/state"),
         ]);
         loadMockDb();
-        applyMockQuery();
+        await applyMockQuery();
         const handlers = createHandlers();
         const realFetch = window.fetch.bind(window);
         window.fetch = async (input, init) => {
