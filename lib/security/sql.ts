@@ -18,6 +18,11 @@ export const ALL_TABLES = [
 /** Tables the M1 API touches with the user's session. */
 export const M1_TABLES = ["organizations", "memberships", "icp_versions", "audit_events", "usage_counters"] as const;
 
+/** Tables the M2 API touches (import, companies, lists, holds). */
+export const M2_TABLES = [
+  "import_jobs", "import_rows", "companies", "contacts", "freemail_domains", "suppression_entries", "client_entries", "holds",
+] as const;
+
 export const stripSqlComments = (sql: string): string => sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
 
 export function readMigrations(dir = MIGRATIONS_DIR): { name: string; sql: string }[] {

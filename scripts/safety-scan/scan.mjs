@@ -89,7 +89,7 @@ if (existsSync(envExample) && !/^SEND_AFTER_APPROVAL_ENABLED=false\s*$/m.test(re
   add("S6 F1 switch off by default", envExample, "SEND_AFTER_APPROVAL_ENABLED must be false");
 }
 
-// ---------- Database rules S7–S9 (owned by WS-SEC; NFR-SEC-1, RK03) ----------
+// ---------- Database rules S7–S11 (owned by WS-SEC; NFR-SEC-1, RK03) ----------
 // Parsing is deliberately simple: comments are stripped before matching, statements are split on ";".
 // Dollar-quoted function bodies are handled for S9 only. Fixture tests: tests/security/safety-scan.test.ts.
 const migrationFiles = files.filter((f) => /^supabase\/migrations\/[^/]+\.sql$/.test(rel(f)));
@@ -113,7 +113,7 @@ for (const f of migrationFiles) {
   // S8: policies are never public. Each needs "to <role>" without anon/public, and no "using (true)".
   for (const chunk of raw.split(";")) {
     if (!/create\s+policy/i.test(stripSqlComments(chunk))) continue;
-    if (/--\s*allow-public\b/i.test(chunk)) continue; // explicit, coordinator-reviewed exception
+    if (/^[ \t]*--\s*allow-public\b/im.test(chunk)) continue; // must start a comment line; a mention inside prose does not count // explicit, coordinator-reviewed exception
     const stmt = stripSqlComments(chunk).replace(/\s+/g, " ").trim();
     const name = /create\s+policy\s+("[^"]+"|\S+)/i.exec(stmt)?.[1] ?? "?";
     const to = /\bto\s+([\w",\s]+?)(?=\s+(?:using|with\s+check)\b|$)/i.exec(stmt);
@@ -121,6 +121,17 @@ for (const f of migrationFiles) {
     else if (/\b(anon|public)\b/i.test(to[1])) add("S8 no public policy", f, `policy ${name} is granted to anon/public without "-- allow-public"`);
     if (/\b(using|with\s+check)\s*\(\s*(true|1\s*=\s*1)\s*\)/i.test(stmt)) add("S8 no always-true policy", f, `policy ${name} uses an always-true condition without "-- allow-public"`);
   }
+
+  // S10 (M2): no GRANT to anon or public on any table or sequence (anon has no privilege on application data).
+  for (const chunk of sql.split(";")) {
+    const stmt = chunk.replace(/\s+/g, " ").trim();
+    if (!/^grant\b/i.test(stmt) || /\bon\s+(?:function|schema|type|language)\b/i.test(stmt)) continue;
+    if (/\bto\b[^;]*\b(anon|public)\b/i.test(stmt.replace(/^.*?\bto\b/i, "to"))) add("S10 no grant to anon/public", f, `"${stmt.slice(0, 80)}" grants table privileges to anon or public`);
+  }
+
+  // S11 (M2): row level security is never turned off or bypassed for API roles.
+  if (/disable\s+row\s+level\s+security/i.test(sql)) add("S11 RLS never disabled", f, `"disable row level security" found`);
+  if (/\bbypassrls\b/i.test(sql) && !/\bnobypassrls\b/i.test(sql)) add("S11 RLS never bypassed", f, `"bypassrls" attribute granted`);
 
   // S9: SECURITY DEFINER functions must pin search_path (header or trailing options; the body is skipped).
   const fnStart = /create\s+(?:or\s+replace\s+)?function\b/gi;
@@ -150,4 +161,4 @@ if (violations.length) {
   for (const v of violations) console.error(`  [${v.rule}] ${v.file}: ${v.detail}`);
   process.exit(1);
 }
-console.log(`Safety scan passed: ${files.length} files checked against rules S1–S9.`);
+console.log(`Safety scan passed: ${files.length} files checked against rules S1–S11.`);

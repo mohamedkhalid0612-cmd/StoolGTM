@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  ALL_TABLES, M1_TABLES, createdTables, hasExplicitGrant, parsePolicies, readMigrations, stripSqlComments,
+  ALL_TABLES, M1_TABLES, M2_TABLES, createdTables, hasExplicitGrant, parsePolicies, readMigrations, stripSqlComments,
 } from "@/lib/security/sql";
 
 const migrations = readMigrations();
@@ -64,6 +64,8 @@ describe("policies: universal rules", () => {
   it("scope every row test to the caller's organization", () => {
     for (const p of policies) {
       const cond = `${p.using ?? ""} ${p.withCheck ?? ""}`;
+      // freemail_domains is the one reference table without org_id (see sql-policies-m2.test.ts).
+      if (p.table === "freemail_domains") continue;
       expect(cond, p.name).toMatch(/private\.current_org_id\(\)/);
     }
   });
@@ -75,8 +77,9 @@ describe("policies: universal rules", () => {
     }
     for (const p of policies.filter((x) => x.command === "delete")) expect(p.using, p.name).toBeTruthy();
   });
-  it("have no policy at all on tables that are deny-by-default in M1", () => {
-    for (const t of ALL_TABLES.filter((x) => !(M1_TABLES as readonly string[]).includes(x))) expect(byTable(t), t).toEqual([]);
+  it("have no policy at all on tables still deny-by-default (M3 and later)", () => {
+    const open = [...M1_TABLES, ...M2_TABLES] as readonly string[];
+    for (const t of ALL_TABLES.filter((x) => !open.includes(x))) expect(byTable(t), t).toEqual([]);
   });
 });
 
