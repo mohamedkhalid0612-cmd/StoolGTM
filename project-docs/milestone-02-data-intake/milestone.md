@@ -1,6 +1,6 @@
 # M2: Data Intake: Import, Validation, Gates & Lists
 
-> Status: **STARTED 2026-11-24** · M1 gate approved (🟡) by the owner; see `../m2-kickoff.md`
+> Status: **BUILT AND VERIFIED** · Gate: 🟡 PASS WITH NON-BLOCKING ISSUES (awaiting owner approval); see `validation-report.md`
 
 ## Goal
 

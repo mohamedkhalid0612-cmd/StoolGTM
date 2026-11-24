@@ -37,3 +37,22 @@
 | T-M2-05 | FR-REC-3 | DB rejects bad email directly | — | Insert bad email via SQL | CHECK violation | — | NOT RUN | — | |
 | T-M2-06 | FORECAST | Repeated import of the same file | File imported once | Import again | All rows DUPLICATE; nothing new created | — | NOT RUN | — | |
 | T-M2-07 | FORECAST | Malformed CSV | — | Upload CSV with unbalanced quotes and BOM | Bad rows rejected with reasons; good rows import | — | NOT RUN | — | |
+
+## Results (coordinator, 2026-11-24)
+
+Live suites against the Supabase dev project (four M2 migrations applied, security advisor clean), app as a production build, `vitest run tests/security tests/acceptance --no-file-parallelism`: **25 files passed, 2 skipped; 286 tests passed, 12 skipped; 0 failed.** Offline: 544 passed, 197 skipped. No test data left behind (0 `test_` organizations).
+
+| Case | Result |
+|------|--------|
+| AC03 import S01 to S17 (11 / 1 / 2 / 1 / 1 / 1) | PASS (live) |
+| AC04 no attestation is 400; control accepted | PASS (live) |
+| AC05 missing domain rejected, other rows import | PASS (live) |
+| AC06, AC07 duplicates in the file and in the workspace; domain normalization | PASS (live) |
+| AC08 research started twice returns the active run | BLOCKED (needs M3) |
+| AC09 suppressed at the gate, subdomain match; research, draft, export halves | PASS (gate); BLOCKED (M3, M5 halves) |
+| AC10 new suppression of an existing company; cancel runs and void drafts halves | PASS (company moves to SUPPRESSED); BLOCKED (M3, M5 halves) |
+| AC19 to AC21 holds and email rules | PASS (live) |
+| AC31 Org B record is separate; Org A untouched | PASS (live) |
+| NFR-PERF-1 1,000-row import under 30 s | PASS (live) |
+| Duplicate indexes and email CHECK by direct SQL; RLS and grants for every M2 table | PASS (live, `tests/security/rls-m2.test.ts`) |
+| CSV edge cases (BOM, quotes, 1,001 rows, over 5 MB, formula cells) | PASS (live) |

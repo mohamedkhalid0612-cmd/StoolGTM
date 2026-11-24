@@ -181,6 +181,8 @@ describe.skipIf(!live)("M2 tables: RLS, grants and database rules (live)", () =>
     const v = users.reviewerA;
     expect((await v.client.from("companies").insert(company(orgs.A, `v-${runId}.example`))).error).not.toBeNull();
     expect((await v.client.from("suppression_entries").insert({ org_id: orgs.A, type: "domain", value: `v-${runId}.example`, added_by: v.id })).error).not.toBeNull();
+    // The seeded hold on companyA is still open and the database allows one open hold per company (holds_one_open_per_company): release it first.
+    await service.from("holds").update({ released_by: users.adminA.id, released_at: new Date().toISOString() }).eq("id", ids.holdA).is("released_at", null);
     const h = await v.client.from("holds").insert({ org_id: orgs.A, company_id: ids.companyA, reason: "MANUAL", placed_by: v.id }).select("id").single();
     expect(h.error).toBeNull();
     const rel = await v.client.from("holds").update({ released_by: v.id, released_at: new Date().toISOString() }).eq("id", h.data!.id).select("id");

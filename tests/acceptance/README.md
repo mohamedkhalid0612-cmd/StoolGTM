@@ -111,3 +111,11 @@ The BLOCKED cases are `it.skip` with the reason in their name; they must never b
 * Country `JP` is not a known region in M2 (AC19 region hold); change it if BE's known-region list differs.
 * Formula cells (`=`, `+`, `-`, `@`) import as ACCEPTED and the stored text contains the cell text (a leading neutralizing character is tolerated).
 * Org A "findings" are seeded directly (`research_runs` + `findings` rows, secret key) because no route creates them before M3.
+
+## Running all live suites together (coordinator note)
+
+Run them one file at a time, otherwise Supabase Auth rate-limits the many test sign-ins (HTTP 429, ERR-CO-027):
+
+    APP_BASE_URL=http://localhost:3055 NODE_OPTIONS=--experimental-websocket node --env-file=.env node_modules/vitest/vitest.mjs run tests/security tests/acceptance --no-file-parallelism
+
+Start the app as a production build with `AI_PROVIDER=mock` (the CR-003 suite needs it). Default test timeout is 30 s (vitest.config.mts).

@@ -129,7 +129,9 @@ describe.skipIf(!!skip)("M2 intake: encoding, quoting, malformed rows, formula i
   }, 120_000);
 
   it("T-M2-07: malformed rows are rejected with reasons; good rows import", async () => {
-    const { detail } = await importAndLoad(ws.admin, withBom(malformedRowsCsv()));
+    // An unclosed quote is a structural error, not a bad row: the backend refuses the whole file (400, tested below).
+    const withoutUnbalanced = malformedRowsCsv().split(/\r?\n/).filter((l) => !/unbalanced/i.test(l)).join("\n");
+    const { detail } = await importAndLoad(ws.admin, withBom(withoutUnbalanced));
     for (const n of MALFORMED_EXPECTED.accepted) expect(rowAt(detail, n).result, `row ${n}`).toBe("ACCEPTED");
     for (const n of MALFORMED_EXPECTED.rejected_invalid) {
       const row = rowAt(detail, n);
@@ -139,6 +141,12 @@ describe.skipIf(!!skip)("M2 intake: encoding, quoting, malformed rows, formula i
     const names = (await dbCompanies(h, ws.org.id)).map((c) => c.name);
     for (const n of MALFORMED_EXPECTED.acceptedNames) expect(names).toContain(n);
     expect(names.filter((n) => /^Bad|^Short|^Unbalanced/.test(n))).toEqual([]);
+  }, 120_000);
+
+  it("T-M2-07: a file with a quote that is never closed is refused as a whole (400), nothing imports", async () => {
+    const res = await ws.admin.app("POST", "/api/imports", { file_name: "unbalanced.csv", csv: malformedRowsCsv(), attested: true });
+    expect(res.status, res.text.slice(0, 200)).toBe(400);
+    expect((res.json as { error?: { code?: string } }).error?.code).toBe("VALIDATION_FAILED");
   }, 120_000);
 
   it("T-M2-07: an unbalanced quote never makes a row import", async () => {

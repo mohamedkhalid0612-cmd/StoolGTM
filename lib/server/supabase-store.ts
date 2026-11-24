@@ -112,7 +112,8 @@ async function insertChildren(db: SupabaseClient, orgId: string, items: NewCompa
     if (error) fail("insertCompanies.contacts", error);
   }
   if (holds.length > 0) {
-    const { error } = await db.from("holds").insert(holds);
+    // Automatic holds (personal-data risk, unknown region) are placed by the SERVER; users may only place MANUAL holds (RLS, rls-matrix.md).
+    const { error } = await serviceClient().from("holds").insert(holds);
     if (error) fail("insertCompanies.holds", error);
   }
 }
@@ -151,8 +152,10 @@ function createM2Methods(): M2Store {
       };
     },
 
+    // Import records are written by the SERVER (service role, organization id from the verified session): the database
+    // gives users read access only, so nobody can forge or edit attestation evidence (rls-matrix.md, 42501 otherwise).
     async createImportJob(orgId, input) {
-      const { data, error } = await (await userClient())
+      const { data, error } = await serviceClient()
         .from("import_jobs")
         .insert({ org_id: orgId, file_name: input.fileName, attested_by: input.attestedBy, attested_at: input.attestedAt, status: "processing" })
         .select("id, created_at")
@@ -207,7 +210,7 @@ function createM2Methods(): M2Store {
     },
 
     async insertImportRows(orgId, importId, rows) {
-      const db = await userClient();
+      const db = serviceClient();
       for (const chunk of chunks(rows, 500)) {
         const { error } = await db.from("import_rows").insert(chunk.map((r) => ({ import_id: importId, org_id: orgId, row_number: r.row_number, result: r.result, reason: r.reason ?? null, company_id: r.company_id ?? null, flags: r.flags })));
         if (error) fail("insertImportRows", error);
@@ -215,7 +218,7 @@ function createM2Methods(): M2Store {
     },
 
     async finishImportJob(orgId, importId, status, counts) {
-      const { error } = await (await userClient()).from("import_jobs").update({ status, counts }).eq("org_id", orgId).eq("id", importId);
+      const { error } = await serviceClient().from("import_jobs").update({ status, counts }).eq("org_id", orgId).eq("id", importId);
       if (error) fail("finishImportJob", error);
     },
 

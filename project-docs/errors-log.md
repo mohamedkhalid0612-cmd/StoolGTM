@@ -32,6 +32,9 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-022 | `Database error in countAuditEvents: unknown` (500) | Wrong column name `created_at` (is `at`) | #audit |
 | ERR-CO-023 | `last_error` missing after a rejected AI answer | Stale task object | #dev-queue |
 | ERR-CO-024 | `TS2345 string | undefined not assignable to string | null` in a new live test | Last file added after the final check | #typecheck |
+| ERR-CO-025 | `Database error in createImportJob: 42501` (500 on import) | Server-only table written with the user session | #rls |
+| ERR-CO-026 | `violates unique constraint "holds_one_open_per_company"`; 400 unclosed quote | Tests vs shipped rules | #tests |
+| ERR-CO-027 | `sign-in failed: HTTP 429` in live tests | Too many parallel files | #supabase-auth |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -430,6 +433,44 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | The live test was added after the last full check; skipped tests are still type-checked |
 | Fix | `site ? null : "CR004_SITE is not set"` instead of `undefined`; follow-up commit on main |
 | Prevention | Run `npm run check` after the LAST file change and before every push or merge, not only after the main work |
+
+### ERR-CO-025: Backend wrote with the user session where the database allows only the server (42501)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M2 (integration, first live run) |
+| Reported by | Coordinator |
+| Tags | #rls #cross-session #live-test |
+| Symptom | Every `POST /api/imports` answered 500 on the real database; 12 live suites failed in setup |
+| Exact error message | `Database error in createImportJob: 42501` and later `Database error in insertCompanies.holds: 42501` |
+| Root cause | WS-SEC (correctly) gave users read-only access to `import_jobs`/`import_rows` and only MANUAL hold inserts for admin and reviewer, because the server writes attestation evidence and automatic holds. WS-BE wrote those rows with the user's session. The kickoff said "server writes" but each session read it on its own; offline tests use a fake store, so nothing caught it |
+| Fix | `lib/server/supabase-store.ts`: `createImportJob`, `insertImportRows`, `finishImportJob` and the automatic holds in `insertChildren` use the service client, with the organization id from the verified session |
+| Verified by | Live suites: 25 files passed |
+| Prevention | The contract must say, per table, who writes it (user session or server). Add a "who writes" column to the contract header and the kickoff next time; run one live smoke test before the PRs are merged |
+
+### ERR-CO-026: Two tests disagreed with the shipped rules (one open hold per company; unclosed quote)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M2 (integration) |
+| Reported by | Coordinator |
+| Tags | #tests #cross-session |
+| Symptom | Two SEC live tests failed with `duplicate key value violates unique constraint "holds_one_open_per_company"`; one QA test failed with HTTP 400 "a quote that is never closed" |
+| Root cause | WS-BE added the one-open-hold index after WS-SEC wrote its tests; WS-QA expected rows after an unclosed quote to import, but the backend refuses the whole file because it cannot tell where rows end (safer) |
+| Fix | SEC test releases the seeded hold first; QA test removes the unbalanced row from the main case and asserts the 400 as its own case |
+| Verified by | Live suites green |
+| Prevention | Tests written in parallel against a moving schema need a coordinator re-run after the merge (done here) |
+
+### ERR-CO-027: Many live test files at once hit the Supabase sign-in rate limit (429)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M2 (integration) |
+| Reported by | Coordinator |
+| Tags | #supabase-auth #tests |
+| Symptom | With 27 live files running in parallel, setup failed with `sign-in failed: HTTP 429` and `Request rate limit reached` |
+| Fix | Run live suites one file at a time: `vitest run tests/security tests/acceptance --no-file-parallelism` (documented in `tests/acceptance/README.md` by the coordinator in the M2 report) |
+| Prevention | Always use `--no-file-parallelism` for live runs |
 
 ## Frontend (ERR-FE-xxx)
 

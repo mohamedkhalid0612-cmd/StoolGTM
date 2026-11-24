@@ -33,21 +33,21 @@
 | FR-DRF-3 | P0 | Validator: (1) statements cite verified/registry facts; (2) no stale/conflicting facts; (3) numbers, dates, names match snippets; (4) hypotheses only as questions; (5) no "verified" emails; (6) no unsupported claims about the sender | M5 | WS-AI + WS-BE | — | AC25 | NOT RUN |
 | FR-DRF-4 | P0 | Failure → one regeneration; second failure → `NEEDS_RESOLUTION` | M5 | WS-AI + WS-BE | — | AC25 | NOT RUN |
 | FR-DRF-5 | P0 | Footer reminds the sender of legal duties (identity, postal address, opt-out) | M5 | WS-AI + WS-BE | — | Milestone tests | NOT RUN |
-| FR-DUP-1 | P0 | Duplicate key = normalized domain (lower-case; no scheme, `www.`, path, port, trailing dot); normalize before validating | M2 | WS-BE | — | AC07 | NOT RUN |
-| FR-DUP-2 | P0 | Duplicates checked within the file and against the organization; linked to the original | M2 | WS-BE | — | AC06 | NOT RUN |
-| FR-DUP-3 | P0 | Same UK company number = duplicate | M2 | WS-BE | — | Milestone tests | NOT RUN |
-| FR-DUP-4 | P0 | Similar names with different domains flagged `POSSIBLE_DUPLICATE`, never merged automatically | M2 | WS-BE | — | Milestone tests | NOT RUN |
+| FR-DUP-1 | P0 | Duplicate key = normalized domain (lower-case; no scheme, `www.`, path, port, trailing dot); normalize before validating | M2 | WS-BE | — | AC07 | PASS (live, AC07) |
+| FR-DUP-2 | P0 | Duplicates checked within the file and against the organization; linked to the original | M2 | WS-BE | — | AC06 | PASS (live, AC06) |
+| FR-DUP-3 | P0 | Same UK company number = duplicate | M2 | WS-BE | — | Milestone tests | PASS (live + SQL) |
+| FR-DUP-4 | P0 | Similar names with different domains flagged `POSSIBLE_DUPLICATE`, never merged automatically | M2 | WS-BE | — | Milestone tests | PASS (live) |
 | FR-DUP-5 | P0 | Starting research twice returns the active run | M2 | WS-BE | — | AC08 | NOT RUN |
 | FR-ICP-1 | P0 | **CR-003: now optional.** Admin may adjust the ICP by hand; the default is automatic creation from the client's website. Original: Admin fills an ICP form: industries, countries, employee range, signals, exclusions, freshness limit (default 12 months) | M1 | WS-BE + WS-FE | — | Milestone tests | PASS (live + UI mock) |
 | FR-ICP-2 | P0 | Each criterion is stored as a testable rule mapped to one scoring criterion | M1 | WS-BE + WS-FE | — | Milestone tests | PASS (structured criteria; scoring map in M4) |
 | FR-ICP-3 | P0 | Saving creates a new ICP version; scores record the version used | M1 | WS-BE + WS-FE | — | AC01 | PASS (AC01) |
 | FR-ICP-4 | P0 | Research cannot start without a saved ICP | M1 | WS-BE + WS-FE | — | AC02 | PASS (AC02) |
-| FR-IMP-1 | P0 | CSV upload with required columns `company_name`, `domain`, `country`, `source_of_record`, `collected_on`; optional `employees`, `contact_role`, `contact_email`, `notes` | M2 | WS-BE + WS-FE | — | AC03 | NOT RUN |
-| FR-IMP-2 | P0 | Manual entry form with the same fields and rules | M2 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
-| FR-IMP-4 | P0 | Attestation must be ticked before upload; stored with user, time, file name | M2 | WS-BE + WS-FE | — | AC04 | NOT RUN |
-| FR-IMP-5 | P0 | Rows processed one by one; bad rows rejected with a reason; summary shown | M2 | WS-BE + WS-FE | — | AC05 | NOT RUN |
-| FR-IMP-6 | P0 | Limits: CSV only, ≤5 MB, ≤1,000 rows | M2 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
-| FR-IMP-7 | P0 | Imported text is stored and shown as data, never used as instructions | M2 | WS-BE + WS-FE | — | AC23 | NOT RUN |
+| FR-IMP-1 | P0 | CSV upload with required columns `company_name`, `domain`, `country`, `source_of_record`, `collected_on`; optional `employees`, `contact_role`, `contact_email`, `notes` | M2 | WS-BE + WS-FE | — | AC03 | PASS (live, AC03) |
+| FR-IMP-2 | P0 | Manual entry form with the same fields and rules | M2 | WS-BE + WS-FE | — | Milestone tests | PASS (live) |
+| FR-IMP-4 | P0 | Attestation must be ticked before upload; stored with user, time, file name | M2 | WS-BE + WS-FE | — | AC04 | PASS (live, AC04) |
+| FR-IMP-5 | P0 | Rows processed one by one; bad rows rejected with a reason; summary shown | M2 | WS-BE + WS-FE | — | AC05 | PASS (live, AC05) |
+| FR-IMP-6 | P0 | Limits: CSV only, ≤5 MB, ≤1,000 rows | M2 | WS-BE + WS-FE | — | Milestone tests | PASS (live) |
+| FR-IMP-7 | P0 | Imported text is stored and shown as data, never used as instructions | M2 | WS-BE + WS-FE | — | AC23 | PASS (notes stored as data; AC23 UI half in M5) |
 | FR-LOG-1 | P0 | Append-only audit log of imports, attestations, ICP edits, holds, approvals, exports, role changes, cancellations | M6 | WS-BE + WS-SEC | — | Milestone tests | NOT RUN |
 | FR-LOG-2 | P0 | Run log per research job: URLs, robots decisions, status codes, retries, findings, validator results, injection flags | M3 | WS-BE + WS-SEC | — | AC11, AC14 | NOT RUN |
 | FR-LOG-3 | P0 | Approval records reviewer, time, version and cited fact IDs | M5 | WS-BE + WS-SEC | — | AC26 | NOT RUN |
@@ -61,8 +61,8 @@
 | FR-PRV-4 | P0 | Findings older than the freshness limit are `STALE`: visible, not citable | M4 | WS-BE + WS-AI | — | AC16 | NOT RUN |
 | FR-PRV-5 | P0 | Labels shown as badges; hypotheses read "AI guess, not verified" | M4 | WS-BE + WS-AI | — | Milestone tests | NOT RUN |
 | FR-REC-1 | P0 | Every record belongs to one organization; every read and write is filtered by it | M1 | WS-BE + WS-SEC | — | AC30, AC31 | PASS (AC30, RLS tests) |
-| FR-REC-2 | P0 | An email is never shown as "verified"; the highest status is `UNCHECKED` | M2 | WS-BE + WS-SEC | — | Milestone tests | NOT RUN |
-| FR-REC-3 | P0 | Email format is checked by a Postgres `CHECK` constraint and by Zod `.email()` at import; domain mismatch flagged; free-mail domain puts the company on hold | M2 | WS-BE + WS-SEC | — | AC20, AC21, AC19 | NOT RUN |
+| FR-REC-2 | P0 | An email is never shown as "verified"; the highest status is `UNCHECKED` | M2 | WS-BE + WS-SEC | — | Milestone tests | PASS (live) |
+| FR-REC-3 | P0 | Email format is checked by a Postgres `CHECK` constraint and by Zod `.email()` at import; domain mismatch flagged; free-mail domain puts the company on hold | M2 | WS-BE + WS-SEC | — | AC20, AC21, AC19 | PASS (live, AC19 to AC21) |
 | FR-RES-1 | P0 | Gate checks (suppression, client, duplicate, hold) run before any fetch | M3 | WS-AI | — | AC09 | NOT RUN |
 | FR-RES-2 | P0 | robots.txt checked by our code first; own domain only; ≤10 pages; ≤1 request/second per domain; identified user-agent | M3 | WS-AI | — | AC12 | NOT RUN |
 | FR-RES-3 | P0 | Firecrawl `/scrape` only, **basic proxy only**; no `/crawl`, `/map`, `/search`; no stealth or auto proxy | M3 | WS-AI | — | Milestone tests | NOT RUN |
@@ -76,20 +76,20 @@
 | FR-SCR-3 | P0 | Only verified/registry facts decide; user-supplied labelled "from your file"; hypotheses never change a result | M4 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
 | FR-SCR-4 | P0 | Summary shown as counts ("3 met · 0 not met · 1 unknown") | M4 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
 | FR-SCR-5 | P0 | Fewer than 2 usable verified facts → `NO_EVIDENCE`, no draft | M4 | WS-BE + WS-FE | — | AC15, AC16 | NOT RUN |
-| FR-SUP-1 | P0 | Admin uploads suppression (domains, emails) and existing-client lists; subdomains match | M2 | WS-BE + WS-FE | — | AC09 | NOT RUN |
-| FR-SUP-2 | P0 | Suppressed company: no research, draft or export | M2 | WS-BE + WS-FE | — | AC09 | NOT RUN |
-| FR-SUP-3 | P0 | New suppression cancels queued runs and voids un-exported drafts | M2 | WS-BE + WS-FE | — | AC10 | NOT RUN |
-| FR-SUP-4 | P0 | Manual holds by Reviewer/Admin; automatic holds for free-mail contact, sole-trader note, unresearched region | M2 | WS-BE + WS-FE | — | AC19 | NOT RUN |
-| FR-SUP-5 | P0 | Suppression entries survive retention jobs while the organization is active | M2 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
+| FR-SUP-1 | P0 | Admin uploads suppression (domains, emails) and existing-client lists; subdomains match | M2 | WS-BE + WS-FE | — | AC09 | PASS (live, AC09 gate) |
+| FR-SUP-2 | P0 | Suppressed company: no research, draft or export | M2 | WS-BE + WS-FE | — | AC09 | PARTIAL (gate PASS; research, draft, export in M3/M5) |
+| FR-SUP-3 | P0 | New suppression cancels queued runs and voids un-exported drafts | M2 | WS-BE + WS-FE | — | AC10 | PARTIAL (company moves to SUPPRESSED; cancel and void in M3/M5) |
+| FR-SUP-4 | P0 | Manual holds by Reviewer/Admin; automatic holds for free-mail contact, sole-trader note, unresearched region | M2 | WS-BE + WS-FE | — | AC19 | PASS (live) |
+| FR-SUP-5 | P0 | Suppression entries survive retention jobs while the organization is active | M2 | WS-BE + WS-FE | — | Milestone tests | PASS (live) |
 | NFR-A11Y-1 | P0 | Meet **WCAG 2.2 AA** for all screens | M1 | WS-FE | — | Milestone tests | PASS (axe 0 violations, mock mode) |
 | NFR-A11Y-2 | P0 | Full keyboard operation, including approve/reject and source links | M1 | WS-FE | — | Milestone tests | NOT RUN (manual keyboard pass) |
 | NFR-A11Y-3 | P0 | Screen-reader labels on badges (for example "AI guess, not verified"), never colour alone | M1 | WS-FE | — | Milestone tests | PASS (badge labels in code); manual screen reader NOT RUN |
 | NFR-A11Y-4 | P0 | Contrast ratio ≥ 4.5:1 for text | M1 | WS-FE | — | Milestone tests | PASS (axe); #718078 proposal open |
-| NFR-PERF-1 | P0 | Import summary for a 1,000-row CSV | M2 | WS-QA | — | Milestone tests | NOT RUN |
+| NFR-PERF-1 | P0 | Import summary for a 1,000-row CSV | M2 | WS-QA | — | Milestone tests | PASS (live) |
 | NFR-PERF-2 | P0 | Research per company (10 pages at 1 request/second + Claude) | M3 | WS-QA | — | Milestone tests | NOT RUN |
 | NFR-PERF-3 | P0 | Approval view load | M5 | WS-QA | — | Milestone tests | NOT RUN |
 | NFR-PERF-4 | P0 | Throughput | M3 | WS-QA | — | Milestone tests | NOT RUN |
-| NFR-PRIV-1 | P0 | Company-level research; role-level, user-supplied contacts only (UK GDPR data minimization) | M2 | WS-SEC | — | Milestone tests | NOT RUN |
+| NFR-PRIV-1 | P0 | Company-level research; role-level, user-supplied contacts only (UK GDPR data minimization) | M2 | WS-SEC | — | Milestone tests | PASS (role-level, user-supplied contacts only) |
 | NFR-PRIV-2 | P0 | Retention limits (table below); suppression kept while the organization is active | M6 | WS-SEC | — | Milestone tests | NOT RUN |
 | NFR-PRIV-3 | P0 | Market rules: UK PECR and UK GDPR, US CAN-SPAM, Germany UWG §7, India DPDP (Section 13.6) | M6 | WS-SEC | — | Milestone tests | NOT RUN |
 | NFR-PRIV-4 | P0 | Data-subject requests (access, deletion, objection) handled within 30 days through an admin runbook; objection adds the address to suppression | M6 | WS-SEC | — | Milestone tests | NOT RUN |
@@ -138,14 +138,14 @@
 |----|-------|----------|-----------|--------|
 | AC01 | US01 | ICP | M1 | PASS |
 | AC02 | US01 | ICP | M1 | PASS |
-| AC03 | US02 | Import | M2 | NOT RUN |
-| AC04 | US02 | Import | M2 | NOT RUN |
-| AC05 | US03 | **Missing data** | M2 | NOT RUN |
-| AC06 | US04 | Duplicates | M2 | NOT RUN |
-| AC07 | US04 | Duplicates | M2 | NOT RUN |
-| AC08 | US04 | Duplicates | M2 | NOT RUN |
-| AC09 | US05 | Suppression | M2 | NOT RUN |
-| AC10 | US05 | Suppression | M2 | NOT RUN |
+| AC03 | US02 | Import | M2 | PASS |
+| AC04 | US02 | Import | M2 | PASS |
+| AC05 | US03 | **Missing data** | M2 | PASS |
+| AC06 | US04 | Duplicates | M2 | PASS |
+| AC07 | US04 | Duplicates | M2 | PASS |
+| AC08 | US04 | Duplicates | M2 | BLOCKED (M3) |
+| AC09 | US05 | Suppression | M2 | PARTIAL |
+| AC10 | US05 | Suppression | M2 | PARTIAL |
 | AC11 | US06 | **Bad site** | M3 | NOT RUN |
 | AC12 | US07 | **Bad site** | M3 | NOT RUN |
 | AC13 | US07 | **Bad site** | M3 | NOT RUN |
@@ -154,9 +154,9 @@
 | AC16 | US08 | **Missing data** | M4 | NOT RUN |
 | AC17 | US09 | **Conflicting claims** | M4 | NOT RUN |
 | AC18 | US09 | **Conflicting claims** | M4 | NOT RUN |
-| AC19 | US10 | **Invalid contact** | M2 | NOT RUN |
-| AC20 | US10 | **Invalid contact** | M2 | NOT RUN |
-| AC21 | US10 | **Invalid contact** | M2 | NOT RUN |
+| AC19 | US10 | **Invalid contact** | M2 | PASS |
+| AC20 | US10 | **Invalid contact** | M2 | PASS |
+| AC21 | US10 | **Invalid contact** | M2 | PASS |
 | AC22 | US11 | **Prompt injection** | M5 | NOT RUN |
 | AC23 | US11 | **Prompt injection** | M5 | NOT RUN |
 | AC24 | US12 | Scoring | M4 | NOT RUN |
@@ -166,7 +166,7 @@
 | AC28 | US13 | Approval | M5 | NOT RUN |
 | AC29 | US13 | Prohibited action | M6 | NOT RUN |
 | AC30 | US14 | **Unauthorized org access** | M1 | PASS |
-| AC31 | US14 | **Unauthorized org access** | M2 | NOT RUN |
+| AC31 | US14 | **Unauthorized org access** | M2 | PASS |
 | AC32 | US15 | Caps | M6 | NOT RUN |
 | AC33 | US15 | Cancellation | M3 | NOT RUN |
 | AC34 | US15 | Cancellation | M6 | NOT RUN |
