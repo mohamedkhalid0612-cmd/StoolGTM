@@ -6,7 +6,7 @@
 
 | Result | Date | Approved by owner |
 |--------|------|-------------------|
-| 🟡 PASS WITH NON-BLOCKING ISSUES (recommended) | 2026-11-23 | Pending |
+| 🟡 PASS WITH NON-BLOCKING ISSUES | 2026-11-23 (audit); updated 2026-11-24 | **APPROVED by the owner, 2026-11-24** ("approve M1 and start M2") |
 
 ## Checklist
 
@@ -56,3 +56,12 @@ Each exit criterion in `milestone.md` was re-checked directly, not copied from t
 ### Gate decision
 
 🟡 PASS WITH NON-BLOCKING ISSUES. Moving to 🟢 needs the unverified items above. None of them blocks starting Milestone 2, which does not depend on them. The owner approves the gate.
+
+## Update 2026-11-24 (before approval)
+
+- Real browser sign-up, organization setup and sign-in were exercised by the owner against Supabase Auth (M1-I8 resolved for sign-up and sign-in).
+- CR-003 (automatic ICP from the website, no ICP form) and CR-004 (development AI queue) are merged (PR #6, `8ff4448`). Migration `20261124010000_be_m1_icp_from_website.sql` is applied to the dev project. Live suites: 132 passed, 3 blocked (M2/M3/M5 routes). Live runs on two real websites produced verified ICPs through the development queue.
+- Offline: 338 tests pass; safety scan S1 to S9 clean.
+- Still open, carried into M2 as non-blocking: keyboard-only pass (T-M1-06), invitation email provider (D-10), Node 22 decision, production AI path (paid API, owner approval and key), CI migration job (M1-I1).
+
+Gate result: 🟡, approved by the owner. Milestone 2 may start.

@@ -177,3 +177,38 @@ describe("organization and API contracts (M1)", () => {
     expect(ApiError.safeParse({ error: { code: "TEAPOT", message: "x" } }).success).toBe(false);
   });
 });
+
+import { CompanyListQuery, CreateImportInput, ImportSummary, ListEntries, ManualCompanyInput, UploadListInput } from "./index";
+
+describe("M2 contracts (imports, companies, lists)", () => {
+  const csv = "company_name,domain,country,source_of_record,collected_on\nNorthwind,northwind.example,GB,Own CRM,2026-10-01\n";
+  it("requires the attestation to be literally true (AC04)", () => {
+    expect(CreateImportInput.safeParse({ file_name: "a.csv", csv, attested: true }).success).toBe(true);
+    expect(CreateImportInput.safeParse({ file_name: "a.csv", csv }).success).toBe(false);
+    expect(CreateImportInput.safeParse({ file_name: "a.csv", csv, attested: false }).success).toBe(false);
+  });
+  it("rejects an empty file and one over 5 MB (FR-IMP-6)", () => {
+    expect(CreateImportInput.safeParse({ file_name: "a.csv", csv: "", attested: true }).success).toBe(false);
+    expect(CreateImportInput.safeParse({ file_name: "a.csv", csv: "x".repeat(5 * 1024 * 1024 + 1), attested: true }).success).toBe(false);
+  });
+  it("manual entry needs the attestation and the required fields (FR-IMP-2)", () => {
+    const ok = { company_name: "Northwind", domain: "northwind.example", country: "GB", source_of_record: "Own CRM", collected_on: "2026-10-01", attested: true };
+    expect(ManualCompanyInput.safeParse(ok).success).toBe(true);
+    expect(ManualCompanyInput.safeParse({ ...ok, attested: false }).success).toBe(false);
+    expect(ManualCompanyInput.safeParse({ ...ok, domain: "" }).success).toBe(false);
+  });
+  it("company list query has safe defaults and limits", () => {
+    expect(CompanyListQuery.parse({})).toMatchObject({ page: 1, page_size: 50 });
+    expect(CompanyListQuery.safeParse({ page_size: 1000 }).success).toBe(false);
+    expect(CompanyListQuery.safeParse({ status: "NOT_A_STATUS" }).success).toBe(false);
+  });
+  it("list upload needs at least one value; type defaults to domain", () => {
+    expect(UploadListInput.safeParse({ values: [] }).success).toBe(false);
+    expect(UploadListInput.parse({ values: ["Blocked.Example"] }).type).toBe("domain");
+  });
+  it("accepts an import summary and list entries", () => {
+    const counts = { total: 17, accepted: 11, rejected_invalid: 1, duplicate: 2, suppressed: 1, blocked_existing_client: 1, on_hold: 1 };
+    expect(ImportSummary.safeParse({ id: "i1", file_name: "s.csv", status: "completed", counts, attested_at: "2026-11-24T10:00:00Z", created_at: "2026-11-24T10:00:01Z" }).success).toBe(true);
+    expect(ListEntries.safeParse({ entries: [{ id: "e1", type: "domain", value: "blocked.example", reason: null, added_at: "2026-11-24T10:00:00Z" }] }).success).toBe(true);
+  });
+});

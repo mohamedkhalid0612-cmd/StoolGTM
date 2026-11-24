@@ -10,3 +10,4 @@ export * from "./draft";
 export * from "./import";
 export * from "./icp";
 export * from "./org";
+export * from "./company";

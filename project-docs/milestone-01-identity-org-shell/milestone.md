@@ -1,6 +1,6 @@
 # M1: Identity, Organizations & App Shell
 
-> Status: **BUILT AND AUDITED** · Gate: 🟡 PASS WITH NON-BLOCKING ISSUES (awaiting owner approval)
+> Status: **DONE** · Gate: 🟡 PASS WITH NON-BLOCKING ISSUES, **approved by the owner 2026-11-24**
 
 ## Goal
 
