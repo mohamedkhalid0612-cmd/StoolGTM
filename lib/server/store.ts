@@ -3,7 +3,9 @@
  * unit tests use an in-memory fake. Every method that takes `orgId` must filter by it (NFR-SEC-1).
  */
 import type { CompanyStatus, EmailStatus, HoldReason, IcpEvidence, IcpInput, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role } from "@/lib/contracts";
+import type { RunLogInput, RunStatus } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
+import type { RunLogRow, RunRow } from "@/lib/domain/run";
 
 export interface AuthUser {
   id: string;
@@ -117,7 +119,7 @@ export interface M2Store {
   listCompanies(orgId: string, filter: CompanyListFilter): Promise<{ rows: CompanyRow[]; total: number }>;
   getCompany(orgId: string, companyId: string): Promise<{ company: CompanyRow; contacts: ContactRow[] } | null>;
   /** Service role: does this resource exist in a DIFFERENT organization? Only used to audit cross-organization attempts. */
-  existsInOtherOrg(kind: "company" | "import" | "suppression" | "client", id: string, orgId: string): Promise<boolean>;
+  existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run", id: string, orgId: string): Promise<boolean>;
   listEntries(orgId: string, kind: ListKind): Promise<ListEntry[]>;
   /** Adds entries that do not exist yet; returns the entries actually added. */
   addEntries(orgId: string, kind: ListKind, entries: NewListEntry[], reason: string | null, addedBy: string): Promise<NewListEntry[]>;
@@ -132,7 +134,58 @@ export interface M2Store {
   releaseHold(orgId: string, companyId: string, releasedBy: string): Promise<CompanyStatus | null>;
 }
 
-export interface Store extends M2Store {
+// ---------- Milestone 3 (research runs) ----------
+
+/** The company facts a run needs (service role, scoped by organization). */
+export interface RunCompany {
+  id: string;
+  name: string;
+  domain: string;
+  country: string;
+  status: CompanyStatus;
+}
+
+export type InsertRunResult = { ok: true; run: RunRow } | { ok: false; reason: "active_exists" };
+
+/**
+ * Research runs, their log and the monthly counter. EVERY method uses the service role and filters by the verified
+ * organization id: users only READ these tables, the server writes them (ERR-CO-025, rls-matrix.md). None of them reads
+ * the request session, so they also work from the background runner after the response was sent.
+ */
+export interface M3Store {
+  /** Highest ICP version of the organization, or null (research needs an ICP, FR-ICP-4). */
+  latestIcp(orgId: string): Promise<{ version: number; criteria: IcpInput } | null>;
+  getRunCompany(orgId: string, companyId: string): Promise<RunCompany | null>;
+  /** Caps from `organizations.caps`, with defaults for missing values. */
+  getOrgCaps(orgId: string): Promise<{ research_runs_per_month: number; pages_per_company: number }>;
+  getUsage(orgId: string, period: string, metric: "research_runs"): Promise<number>;
+  incrementUsage(orgId: string, period: string, metric: "research_runs"): Promise<number>;
+  /** Inserts a QUEUED run. `active_exists`: the one-active-run index refused it (a concurrent start won). */
+  insertRun(orgId: string, companyId: string, message: string): Promise<InsertRunResult>;
+  getRun(orgId: string, runId: string): Promise<RunRow | null>;
+  getActiveRun(orgId: string, companyId: string): Promise<RunRow | null>;
+  getLatestRun(orgId: string, companyId: string): Promise<RunRow | null>;
+  /** Oldest first, at most `limit` entries. */
+  listRunLog(orgId: string, runId: string, limit: number): Promise<RunLogRow[]>;
+  appendRunLog(orgId: string, runId: string, entry: RunLogInput): Promise<void>;
+  /** Atomic QUEUED -> RESEARCHING, attempts + 1. Null when the run is not QUEUED any more. */
+  claimRun(orgId: string, runId: string): Promise<RunRow | null>;
+  /** Sets `cancel_requested` on an ACTIVE run. False when the run is not active. */
+  requestRunCancel(orgId: string, runId: string): Promise<boolean>;
+  /** QUEUED -> CANCELLED at once. False when the run is not QUEUED (it was taken or finished). */
+  cancelQueuedRun(orgId: string, runId: string, message: string): Promise<boolean>;
+  /** RESEARCHING -> final status. False when the run was not RESEARCHING. */
+  finishRun(orgId: string, runId: string, f: { status: RunStatus; pagesFetched: number; message: string; partial: boolean }): Promise<boolean>;
+  /** RESEARCHING -> QUEUED for another attempt. False when the run was not RESEARCHING. */
+  requeueRun(orgId: string, runId: string, message: string): Promise<boolean>;
+  /** FAILED -> QUEUED (manual retry). `not_failed`: wrong status. `active_exists`: another run of the company is active. */
+  retryRun(orgId: string, runId: string, message: string): Promise<"ok" | "not_failed" | "active_exists">;
+  setCompanyStatus(orgId: string, companyId: string, status: CompanyStatus): Promise<void>;
+  /** Hands the run to the production queue through the service-role enqueue function (written by WS-AI). */
+  enqueueRun(orgId: string, runId: string): Promise<void>;
+}
+
+export interface Store extends M2Store, M3Store {
   /** The user's OWN membership that is not removed, including `invited` (service role scoped to the verified user id: RLS hides invited rows). Null: no organization. */
   findOwnMembership(userId: string): Promise<MembershipInfo | null>;
   /** Invited -> active on first sign-in (service role: the user cannot yet pass RLS). */

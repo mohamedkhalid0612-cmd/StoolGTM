@@ -1,7 +1,8 @@
 /** In-memory Store for offline unit tests (no network, no Supabase). Test support only; never imported by app code. */
-import type { CompanyStatus, HoldReason, IcpEvidence, IcpInput, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role } from "@/lib/contracts";
+import type { CompanyStatus, HoldReason, IcpEvidence, IcpInput, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role, RunLogInput, RunStatus } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
-import type { AuditEvent, AuthUser, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, InsertIcpResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
+import { isActiveRunStatus, readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
+import type { AuditEvent, AuthUser, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
 import type { Deps } from "./deps";
 
 interface Mem extends MemberRow {
@@ -187,8 +188,9 @@ export class FakeStore implements Store {
     if (!c) return null;
     return { company: stripCompany(c), contacts: this.contacts.filter((k) => k.org_id === orgId && k.company_id === companyId).map(({ id, role, email, email_status }) => ({ id, role, email, email_status })) };
   }
-  async existsInOtherOrg(kind: "company" | "import" | "suppression" | "client", id: string, orgId: string) {
+  async existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run", id: string, orgId: string) {
     if (kind === "company") return this.companies.some((c) => c.id === id && c.org_id !== orgId);
+    if (kind === "run") return this.runs.some((r) => r.id === id && r.org_id !== orgId);
     if (kind === "import") return this.importJobs.some((j) => j.id === id && j.org_id !== orgId);
     const k: ListKind = kind === "suppression" ? "suppression" : "clients";
     return this.lists.some((l) => l.id === id && l.kind === k && l.org_id !== orgId);
@@ -234,6 +236,116 @@ export class FakeStore implements Store {
     Object.assign(h, { released_at: new Date().toISOString(), released_by: releasedBy });
     Object.assign(c, { status: h.prior_status, hold_reason: null });
     return h.prior_status;
+  }
+
+  // ---------- Milestone 3 ----------
+  runs: (RunRow & { org_id: string })[] = [];
+  runLog: (RunLogRow & { org_id: string; run_id: string })[] = [];
+  usage = new Map<string, number>();
+  caps = new Map<string, Partial<{ research_runs_per_month: number; pages_per_company: number }>>();
+  /** Runs handed to the production queue (test record). */
+  enqueued: { orgId: string; runId: string }[] = [];
+  /** Test switch: the production enqueue fails with this error. */
+  enqueueError: Error | null = null;
+  private logSeq = 0;
+
+  async latestIcp(orgId: string) {
+    const rows = this.icps.filter((r) => r.org_id === orgId).sort((a, b) => b.version - a.version);
+    return rows[0] ? { version: rows[0].version, criteria: rows[0].criteria } : null;
+  }
+  async getRunCompany(orgId: string, companyId: string): Promise<RunCompany | null> {
+    const c = this.companies.find((x) => x.org_id === orgId && x.id === companyId);
+    return c ? { id: c.id, name: c.name, domain: c.domain, country: c.country, status: c.status } : null;
+  }
+  async getOrgCaps(orgId: string) {
+    return readCaps(this.caps.get(orgId) ?? {});
+  }
+  async getUsage(orgId: string, period: string, metric: "research_runs") {
+    return this.usage.get(`${orgId}|${period}|${metric}`) ?? 0;
+  }
+  async incrementUsage(orgId: string, period: string, metric: "research_runs") {
+    const k = `${orgId}|${period}|${metric}`;
+    const n = (this.usage.get(k) ?? 0) + 1;
+    this.usage.set(k, n);
+    return n;
+  }
+  async insertRun(orgId: string, companyId: string, message: string): Promise<InsertRunResult> {
+    if (this.runs.some((r) => r.company_id === companyId && isActiveRunStatus(r.status))) return { ok: false, reason: "active_exists" };
+    const run = { org_id: orgId, id: this.id("0b1b1b1b"), company_id: companyId, status: "QUEUED" as RunStatus, message, pages_fetched: 0, attempts: 0, cancel_requested: false, partial: false, started_at: null, ended_at: null, created_at: new Date().toISOString() };
+    this.runs.push(run);
+    return { ok: true, run: stripOrg(run) };
+  }
+  private run(orgId: string, runId: string) {
+    return this.runs.find((r) => r.org_id === orgId && r.id === runId);
+  }
+  async getRun(orgId: string, runId: string) {
+    const r = this.run(orgId, runId);
+    return r ? stripOrg(r) : null;
+  }
+  async getActiveRun(orgId: string, companyId: string) {
+    const r = this.runs.find((x) => x.org_id === orgId && x.company_id === companyId && isActiveRunStatus(x.status));
+    return r ? stripOrg(r) : null;
+  }
+  async getLatestRun(orgId: string, companyId: string) {
+    const rows = this.runs.filter((x) => x.org_id === orgId && x.company_id === companyId);
+    const r = rows[rows.length - 1];
+    return r ? stripOrg(r) : null;
+  }
+  async listRunLog(orgId: string, runId: string, limit: number): Promise<RunLogRow[]> {
+    return this.runLog
+      .filter((l) => l.org_id === orgId && l.run_id === runId)
+      .slice(0, limit)
+      .map(({ org_id: _o, run_id: _r, ...l }) => (void _o, void _r, l));
+  }
+  async appendRunLog(orgId: string, runId: string, e: RunLogInput) {
+    if (!this.run(orgId, runId)) throw new Error("run not found");
+    this.logSeq += 1;
+    this.runLog.push({ org_id: orgId, run_id: runId, id: this.logSeq, at: new Date().toISOString(), event: e.event, url: e.url ?? null, http_status: e.http_status ?? null, robots_decision: e.robots_decision ?? null, details: e.details ?? {} });
+  }
+  async claimRun(orgId: string, runId: string) {
+    const r = this.run(orgId, runId);
+    if (!r || r.status !== "QUEUED") return null;
+    Object.assign(r, { status: "RESEARCHING", attempts: r.attempts + 1, started_at: r.started_at ?? new Date().toISOString(), message: "Reading the company's website" });
+    return stripOrg(r);
+  }
+  async requestRunCancel(orgId: string, runId: string) {
+    const r = this.run(orgId, runId);
+    if (!r || !isActiveRunStatus(r.status)) return false;
+    r.cancel_requested = true;
+    return true;
+  }
+  async cancelQueuedRun(orgId: string, runId: string, message: string) {
+    const r = this.run(orgId, runId);
+    if (!r || r.status !== "QUEUED") return false;
+    Object.assign(r, { status: "CANCELLED", cancel_requested: true, ended_at: new Date().toISOString(), message });
+    return true;
+  }
+  async finishRun(orgId: string, runId: string, f: { status: RunStatus; pagesFetched: number; message: string; partial: boolean }) {
+    const r = this.run(orgId, runId);
+    if (!r || r.status !== "RESEARCHING") return false;
+    Object.assign(r, { status: f.status, pages_fetched: f.pagesFetched, message: f.message, partial: f.partial, ended_at: new Date().toISOString() });
+    return true;
+  }
+  async requeueRun(orgId: string, runId: string, message: string) {
+    const r = this.run(orgId, runId);
+    if (!r || r.status !== "RESEARCHING") return false;
+    Object.assign(r, { status: "QUEUED", message });
+    return true;
+  }
+  async retryRun(orgId: string, runId: string, message: string) {
+    const r = this.run(orgId, runId);
+    if (!r || r.status !== "FAILED") return "not_failed" as const;
+    if (this.runs.some((x) => x.company_id === r.company_id && isActiveRunStatus(x.status))) return "active_exists" as const;
+    Object.assign(r, { status: "QUEUED", message, cancel_requested: false, ended_at: null });
+    return "ok" as const;
+  }
+  async setCompanyStatus(orgId: string, companyId: string, status: CompanyStatus) {
+    const c = this.companies.find((x) => x.org_id === orgId && x.id === companyId);
+    if (c) Object.assign(c, { status });
+  }
+  async enqueueRun(orgId: string, runId: string) {
+    if (this.enqueueError) throw this.enqueueError;
+    this.enqueued.push({ orgId, runId });
   }
 }
 

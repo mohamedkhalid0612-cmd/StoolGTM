@@ -650,6 +650,21 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Always start `npm ci` with a long timeout or in the background |
 | Related | — |
 
+### ERR-BE-003: M3 edit script started as a shell heredoc (against the kickoff rule)
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 |
+| Reported by | WS-BE |
+| Tags | #tooling #bash |
+| Symptom | A `python - <<'EOF'` command printed `here-document ... delimited by end-of-file`; the `node -e` fallback after it ran and applied the intended three small text replacements |
+| Where | Patching `lib/server/supabase-store.ts` |
+| Root cause | I used a heredoc for a one-off edit instead of the Edit tool (ERR-CO-018, ERR-BE-001) |
+| Fix | Verified with Grep that all replacements were applied exactly once; no other file touched |
+| Prevention | Use the Edit tool for every change to a source file |
+| Related | ERR-BE-001, ERR-CO-018 |
+
 ## Research & AI pipeline (ERR-AI-xxx)
 
 ### ERR-AI-001: `npm ci` exceeds the 2-minute tool timeout in a fresh worktree
