@@ -559,6 +559,30 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `npm run safety-scan` passed |
 | Prevention | Never write key-shaped literals in tests; use short markers |
 
+### ERR-AI-004: `Disallow: /` is not reported as `policy.disallowAll`, so the first pipeline draft ended as NO_EVIDENCE
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M2 (library ahead of M3) |
+| Reported by | WS-AI |
+| Tags | #robots #pipeline #tests |
+| Symptom | Test "robots Disallow: / gives RESTRICTED": expected `RESTRICTED`, received `NO_EVIDENCE` |
+| Root cause | `disallowAll` is true only for blocked, unreachable or invalid robots.txt. A parsed rule set with `Disallow: /` has `disallowAll: false` and `isAllowed()` false for every URL, so the first draft skipped every page one by one and finished as "nothing found". No page was fetched, so no rule was broken, but the status was wrong |
+| Fix | `lib/research/pipeline.ts` also stops with RESTRICTED + `ROBOTS_DISALLOWED` when `isAllowed` is false for every candidate page |
+| Verified by | `pipeline.test.ts` (robots tests); `npm run check` |
+| Prevention | Callers must not rely on `policy.disallowAll` alone: README for M3 updated |
+
+### ERR-AI-005: `npm ci` again moved to the background after 120 s
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M2 |
+| Reported by | WS-AI |
+| Tags | #npm #windows #worktree |
+| Symptom | Tool timeout on `npm ci` in a fresh worktree (same as ERR-AI-001) |
+| Fix | Ran it in the background, read docs meanwhile; no impact |
+| Prevention | As ERR-AI-001 |
+
 ## Security & compliance (ERR-SEC-xxx)
 
 ### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing

@@ -1,0 +1,318 @@
+/**
+ * Research pipeline for ONE company (PRD v2.2 section 7.5). A pure orchestrator: every dependency is injected
+ * (page fetcher, robots fetch, clock, cancel check, extractor, logger). It reads no environment, calls no real
+ * service by itself and has no side effects other than calling what it is given.
+ *
+ * Order: input check -> blocked/suppressed refusal -> cancel check -> robots.txt -> page choice -> polite fetch
+ *        (home page first) -> injection scan (flag only) -> extraction -> code verification -> cross-page conflicts.
+ *
+ * Hard rules kept here and nowhere else to be bypassed:
+ *   - own domain only (polite fetcher, OUT_OF_SCOPE) and at most min(limits.max_pages, 10) page requests;
+ *   - robots.txt is fetched first; a disallow-all policy means ZERO page requests;
+ *   - at most 1 request per second (DomainRateLimiter never goes faster, whatever max_rps says);
+ *   - the page fetcher you inject must use the Firecrawl basic proxy (createFirecrawlFetcher asserts it);
+ *   - Claude gets no tools: the Extractor interface takes text and returns text (safety scan rule S4);
+ *   - run-log entries hold codes, counts and `host/path` only: never page text, query strings, messages or keys.
+ *
+ * Status mapping (see lib/research/README.md for the error-code table):
+ *   RESEARCHED        at least one finding with a source (VERIFIED_SOURCE, STALE or CONFLICTING)
+ *   NO_EVIDENCE       pages were read but nothing is backed by a source (hypotheses only, or empty pages)
+ *   RESTRICTED        403/429/401, CAPTCHA, login wall, redirect to another site, robots.txt says no
+ *   UNREACHABLE       no page could be fetched (provider or network failures); `retryable` is true
+ *   NEEDS_RESOLUTION  the model answer failed the schema twice
+ *   CANCELLED         cancel requested; findings found so far are kept (FR-CAP-4, PARTIAL)
+ *   FAILED            bad input, AI unavailable (`retryable` true) or an unexpected error
+ *   SUPPRESSED, BLOCKED_EXISTING_CLIENT, DUPLICATE, ON_HOLD   the caller said `blocked`: nothing is fetched
+ */
+import { ResearchJobInput, type Finding, type ResearchJobOutput } from "../contracts/research";
+import type { CompanyStatus } from "../contracts/status";
+import { ExtractionError, extractPage } from "../ai/extract";
+import type { Extractor } from "../ai/client";
+import { isSameSite, normalizeDomain } from "./domain";
+import { ResearchFetchError, type PageFetcher } from "./fetch/firecrawl";
+import { createPoliteFetcher } from "./fetch/polite";
+import { injectionWarning, type ResearchWarning } from "./injection";
+import { selectCandidatePages } from "./pages";
+import { DomainRateLimiter, PageBudget, MAX_PAGES_PER_COMPANY, type Clock } from "./rate-limit";
+import { fetchRobotsPolicy, type FetchLike } from "./robots";
+import { markConflicts } from "./verify";
+
+/** Statuses a caller may pass in `blocked` (the gate check itself is the caller's job). */
+export type BlockedStatus = "SUPPRESSED" | "BLOCKED_EXISTING_CLIENT" | "DUPLICATE" | "ON_HOLD";
+
+export type RunLogStep = "start" | "blocked" | "cancel_check" | "robots" | "page_choice" | "fetch" | "scan" | "extract" | "conflicts" | "finish";
+
+/** One run-log line. Contains no page text, no secrets, no query strings. */
+export interface RunLogEntry {
+  at: string;
+  step: RunLogStep;
+  outcome: "ok" | "skipped" | "stopped" | "error";
+  /** `host/path` of a page, without scheme or query. */
+  page?: string;
+  /** Machine code: ResearchFetchError code, ExtractionError code, robots outcome, status. */
+  code?: string;
+  count?: number;
+}
+
+export interface PipelineDeps {
+  /** Page fetcher, normally createFirecrawlFetcher (basic proxy). The pipeline wraps it in the polite guard. */
+  fetchPage: PageFetcher;
+  /** Plain fetch used for robots.txt. */
+  fetchRobots: FetchLike;
+  clock: Clock;
+  isCancelled?: () => boolean | Promise<boolean>;
+  extractor: Extractor;
+  logger?: (entry: RunLogEntry) => void;
+  newId?: () => string;
+}
+
+export interface PipelineOptions {
+  /** The caller's gate result (suppression, existing client, duplicate, hold). When set, nothing is fetched. */
+  blocked?: BlockedStatus;
+  /** After this many page fetches in a row fail with FETCH_FAILED the site is treated as down. Default 2. */
+  maxConsecutiveFetchFailures?: number;
+}
+
+export interface PipelineResult {
+  output: ResearchJobOutput;
+  log: RunLogEntry[];
+  /** True when the queue may try again (UNREACHABLE or FAILED caused by a temporary problem); it gives up after 3 attempts (NFR-REL-2). */
+  retryable: boolean;
+}
+
+const logPage = (url: string): string => {
+  try {
+    const u = new URL(url);
+    return `${u.hostname}${u.pathname}`;
+  } catch {
+    return "invalid-url";
+  }
+};
+
+const warnKey = (w: ResearchWarning): string => `${w.code}|${w.url ?? ""}`;
+
+export async function runResearchPipeline(rawInput: ResearchJobInput, deps: PipelineDeps, options: PipelineOptions = {}): Promise<PipelineResult> {
+  const log: RunLogEntry[] = [];
+  const at = (): string => new Date(deps.clock.now()).toISOString();
+  const emit = (e: Omit<RunLogEntry, "at">): void => {
+    const entry = { at: at(), ...e };
+    log.push(entry);
+    try {
+      deps.logger?.(entry);
+    } catch {
+      /* a failing logger must never change the outcome */
+    }
+  };
+
+  const findings: Finding[] = [];
+  const warnings: ResearchWarning[] = [];
+  const warned = new Set<string>();
+  const addWarning = (w: ResearchWarning): void => {
+    if (warned.has(warnKey(w))) return;
+    warned.add(warnKey(w));
+    warnings.push(w);
+  };
+  let pagesRequested = 0;
+
+  const finish = (status: CompanyStatus, retryable = false, ids?: { run_id: string; company_id: string }): PipelineResult => {
+    emit({ step: "finish", outcome: status === "RESEARCHED" || status === "NO_EVIDENCE" ? "ok" : "stopped", code: status, count: findings.length });
+    return {
+      output: {
+        run_id: ids?.run_id ?? (typeof rawInput?.run_id === "string" && rawInput.run_id ? rawInput.run_id : "unknown"),
+        company_id: ids?.company_id ?? (typeof rawInput?.company?.id === "string" && rawInput.company.id ? rawInput.company.id : "unknown"),
+        status,
+        findings: status === "FAILED" && !ids ? [] : findings,
+        warnings,
+        pages_fetched: Math.min(pagesRequested, MAX_PAGES_PER_COMPANY),
+      },
+      log,
+      retryable,
+    };
+  };
+
+  // 0. Input check. A malformed job never reaches the network.
+  const parsed = ResearchJobInput.safeParse(rawInput);
+  if (!parsed.success) {
+    emit({ step: "start", outcome: "error", code: "INVALID_INPUT" });
+    return finish("FAILED");
+  }
+  const input = parsed.data;
+  const ids = { run_id: input.run_id, company_id: input.company.id };
+  const host = normalizeDomain(input.company.domain);
+  emit({ step: "start", outcome: "ok", code: "STARTED" });
+
+  if (!isSameSite(host, input.limits.allowed_domain)) {
+    emit({ step: "start", outcome: "error", code: "DOMAIN_MISMATCH" });
+    return finish("FAILED", false, ids);
+  }
+
+  // 1. The caller's gate result wins over everything: zero requests.
+  if (options.blocked) {
+    emit({ step: "blocked", outcome: "stopped", code: options.blocked });
+    return finish(options.blocked, false, ids);
+  }
+
+  // 2. Cancel check before any request.
+  if (deps.isCancelled && (await deps.isCancelled())) {
+    emit({ step: "cancel_check", outcome: "stopped", code: "CANCELLED" });
+    return finish("CANCELLED", false, ids);
+  }
+
+  try {
+    // 3. robots.txt first. It never throws.
+    const robots = await fetchRobotsPolicy(host, { fetch: deps.fetchRobots });
+    if (robots.disallowAll) {
+      emit({ step: "robots", outcome: "stopped", code: robots.outcome });
+      addWarning({ code: "ROBOTS_DISALLOWED" });
+      return finish("RESTRICTED", false, ids);
+    }
+    emit({ step: "robots", outcome: "ok", code: robots.outcome });
+
+    // 4-5. Page choice and polite fetch. The home page comes first because its links refine the list.
+    const budget = new PageBudget(input.limits.max_pages);
+    const limiter = new DomainRateLimiter(deps.clock, Math.ceil(1000 / input.limits.max_rps));
+    const counting: PageFetcher = async (url) => {
+      pagesRequested += 1;
+      return deps.fetchPage(url);
+    };
+    const polite = createPoliteFetcher({
+      allowedDomain: host,
+      robots,
+      limiter,
+      budget,
+      fetchPage: counting,
+      isCancelled: deps.isCancelled,
+    });
+
+    const attempted = new Set<string>();
+    let queue = selectCandidatePages(host, undefined, budget.max);
+    emit({ step: "page_choice", outcome: "ok", count: queue.length });
+    // `Disallow: /` is a rule set, not a disallow-all policy: if robots forbids every candidate page, stop before any request.
+    if (queue.length > 0 && queue.every((u) => !robots.isAllowed(u))) {
+      emit({ step: "robots", outcome: "stopped", code: "ALL_PAGES_DISALLOWED" });
+      addWarning({ code: "ROBOTS_DISALLOWED" });
+      return finish("RESTRICTED", false, ids);
+    }
+    let homeRefined = false;
+    let pagesRead = 0;
+    let fetchFailures = 0;
+    let consecutiveFailures = 0;
+    const maxFailures = options.maxConsecutiveFetchFailures ?? 2;
+    let stop: { status: CompanyStatus; retryable: boolean } | null = null;
+
+    for (let i = 0; i < queue.length && !stop; i++) {
+      const url = queue[i];
+      if (attempted.has(url)) continue;
+      attempted.add(url);
+      const label = logPage(url);
+
+      let page;
+      try {
+        page = await polite(url);
+        consecutiveFailures = 0;
+      } catch (e) {
+        if (!(e instanceof ResearchFetchError)) throw e;
+        switch (e.code) {
+          case "CANCELLED":
+            emit({ step: "fetch", outcome: "stopped", page: label, code: "CANCELLED" });
+            stop = { status: "CANCELLED", retryable: false };
+            break;
+          case "RESTRICTED":
+            emit({ step: "fetch", outcome: "stopped", page: label, code: "RESTRICTED" });
+            addWarning({ code: "SITE_INACCESSIBLE", url });
+            stop = { status: "RESTRICTED", retryable: false };
+            break;
+          case "DOMAIN_REDIRECT":
+            emit({ step: "fetch", outcome: "stopped", page: label, code: "DOMAIN_REDIRECT" });
+            addWarning({ code: "DOMAIN_REDIRECT", url });
+            stop = { status: "RESTRICTED", retryable: false };
+            break;
+          case "FETCH_FAILED":
+            fetchFailures += 1;
+            consecutiveFailures += 1;
+            emit({ step: "fetch", outcome: "error", page: label, code: "FETCH_FAILED" });
+            if (consecutiveFailures >= maxFailures) stop = { status: pagesRead > 0 ? "RESEARCHED" : "UNREACHABLE", retryable: pagesRead === 0 };
+            break;
+          case "BUDGET_EXHAUSTED":
+            emit({ step: "fetch", outcome: "stopped", page: label, code: "BUDGET_EXHAUSTED" });
+            i = queue.length;
+            break;
+          case "ROBOTS_DISALLOWED":
+          case "OUT_OF_SCOPE":
+            emit({ step: "fetch", outcome: "skipped", page: label, code: e.code });
+            break;
+        }
+        continue;
+      }
+
+      // A 404 comes back with an empty body: skip it.
+      if (page.status === 404 || page.markdown.trim() === "") {
+        emit({ step: "fetch", outcome: "skipped", page: label, code: "EMPTY_OR_404" });
+        continue;
+      }
+      pagesRead += 1;
+      emit({ step: "fetch", outcome: "ok", page: label });
+
+      // After the home page, add same-site links from it (kept within the budget by selectCandidatePages and PageBudget).
+      if (!homeRefined && i === 0) {
+        homeRefined = true;
+        const refined = selectCandidatePages(host, page.markdown, budget.max);
+        queue = [...queue.slice(0, 1), ...refined.filter((u) => !attempted.has(u))];
+        i = 0;
+      }
+
+      // 6. Injection scan: flag only, text stays data.
+      const flag = injectionWarning(page.finalUrl || url, page.markdown);
+      emit({ step: "scan", outcome: flag ? "stopped" : "ok", page: label, code: flag ? "INJECTION_TEXT_DETECTED" : undefined });
+      if (flag) addWarning({ code: "INJECTION_TEXT_DETECTED", url });
+
+      // 7-8. Extraction and code verification (inside extractPage).
+      const now = new Date(deps.clock.now());
+      try {
+        const r = await extractPage({
+          extractor: deps.extractor,
+          page: { url, markdown: page.markdown, retrievedAt: now.toISOString() },
+          company: { name: input.company.name },
+          icp: { criteria: input.icp.criteria, freshness_months: input.icp.freshness_months },
+          now,
+          newId: deps.newId,
+        });
+        for (const w of r.warnings) addWarning(w.url ? { ...w, url } : w);
+        findings.push(...r.findings);
+        emit({ step: "extract", outcome: "ok", page: label, count: r.findings.length });
+      } catch (e) {
+        if (e instanceof ExtractionError) {
+          emit({ step: "extract", outcome: "error", page: label, code: e.code });
+          stop = e.code === "SCHEMA_FAILED" ? { status: "NEEDS_RESOLUTION", retryable: false } : { status: "FAILED", retryable: true };
+        } else {
+          throw e;
+        }
+      }
+    }
+
+    // 9. Cross-page conflicts over ALL findings of the company.
+    const finalFindings = markConflicts(findings);
+    findings.length = 0;
+    findings.push(...finalFindings);
+    emit({ step: "conflicts", outcome: "ok", count: findings.filter((f) => f.label === "CONFLICTING").length });
+
+    if (stop && stop.status !== "RESEARCHED") {
+      if (stop.status === "UNREACHABLE") addWarning({ code: "SITE_INACCESSIBLE" });
+      return finish(stop.status, stop.retryable, ids);
+    }
+    if (pagesRead === 0) {
+      // Every page was missing, robots-skipped or empty. If some requests failed, the site is down; otherwise nothing to find.
+      if (fetchFailures > 0) {
+        addWarning({ code: "SITE_INACCESSIBLE" });
+        return finish("UNREACHABLE", true, ids);
+      }
+      return finish("NO_EVIDENCE", false, ids);
+    }
+    const sourced = findings.some((f) => f.source_url !== undefined);
+    return finish(sourced ? "RESEARCHED" : "NO_EVIDENCE", false, ids);
+  } catch (e) {
+    // Unexpected error: only the error class name is logged, never the message (it could contain page or provider text).
+    emit({ step: "finish", outcome: "error", code: e instanceof Error ? e.name : "UNKNOWN" });
+    return finish("FAILED", true, ids);
+  }
+}
