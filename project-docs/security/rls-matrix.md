@@ -1,4 +1,4 @@
-# RLS and grants matrix (WS-SEC, Milestone 1)
+# RLS and grants matrix (WS-SEC, Milestones 1 and 2)
 
 > Owner: WS-SEC. Requirements: NFR-SEC-1, NFR-SEC-2, NFR-SEC-3, FR-REC-1, FR-LOG-1, FR-LOG-4, AC30. Migrations: `supabase/migrations/20261124030000` to `…0300_sec_m1_*.sql`.
 > Offline proof: `tests/security/sql-policies.test.ts`. Live proof (needs credentials, coordinator runs it): `tests/security/rls.test.ts`.
@@ -34,20 +34,44 @@ Legend: ✅ allowed (policy exists) · ⛔ denied (no policy or no privilege) ·
 | `usage_counters` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | |
 | | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Server only (caps are counted by the server, FR-CAP-3). |
 
-## Remaining tables (deny-by-default placeholders in M1)
+## M2 tables (implemented in Milestone 2, WS-SEC)
 
-RLS enabled, **no policy, and no privilege for `authenticated`** (revoked in `…030200_sec_m1_grants_review.sql`). Only `service_role` can touch them in M1. Each later milestone adds a `sec` migration with its grants and policies and extends this matrix.
+> Migrations: `20261125030000_sec_m2_rls_policies.sql`, `…030100_sec_m2_grants.sql`, `…030200_sec_m2_attestation_guard.sql`. Source of the roles: route table in `lib/contracts/company.ts`. Offline proof: `tests/security/sql-policies-m2.test.ts`. Live proof (coordinator runs it): `tests/security/rls-m2.test.ts`.
+> Principle: the server (`service_role`) performs the gate logic and writes import jobs and rows; the policies below are the second layer for anything done with a user's session. Every user-created row must belong to the caller's organization.
+
+| Table | Operation | Admin | Researcher | Reviewer | Anon | Notes |
+|-------|-----------|:-----:|:----------:|:--------:|:----:|-------|
+| `import_jobs` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | Another organization's id returns 404 at the API. |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Server only. A trigger keeps `org_id`, `attested_by`, `attested_at`, `created_at` immutable and blocks deletes even for `service_role` (attestation is evidence, FR-IMP-4). Rows vanish only with their organization (cascade). |
+| `import_rows` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Server only, one row at a time. |
+| `companies` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | |
+| | INSERT | ✅ own org | ✅ own org | ⛔ | ⛔ | Manual entry. Starting status limited to `IMPORTED`, `ON_HOLD`, `DUPLICATE`, `SUPPRESSED`, `BLOCKED_EXISTING_CLIENT`: a user cannot create a company that claims to be researched. |
+| | UPDATE | ✅ own org | ⛔ | ✅ own org | ⛔ | Hold and release only. Column grant: `status`, `hold_reason`, `notes`, `updated_at`. `org_id`, `domain_normalized`, `company_number`, `country` and the provenance columns never change through a session. |
+| | DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Users never delete companies (no policy, no privilege). |
+| `contacts` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | |
+| | INSERT | ✅ own org | ✅ own org | ⛔ | ⛔ | The company must be visible to the caller, so a contact can never attach to another organization's company. |
+| | UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Corrected by a new import. |
+| `freemail_domains` | SELECT | ✅ signed in | ✅ signed in | ✅ signed in | ⛔ | Reference list without `org_id`. Policy `to authenticated using ((select auth.uid()) is not null)`: not `-- allow-public`, no always-true condition. |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Server only (seeded by a BE migration). |
+| `suppression_entries` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | |
+| | INSERT | ✅ own org, `added_by` = caller | ⛔ | ⛔ | ⛔ | FR-SUP-1. |
+| | DELETE | ✅ own org | ⛔ | ⛔ | ⛔ | Entries are added or removed, never edited (no UPDATE). |
+| `client_entries` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | |
+| | INSERT / DELETE | ✅ own org | ⛔ | ⛔ | ⛔ | No UPDATE. |
+| `holds` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | |
+| | INSERT | ✅ own org | ⛔ | ✅ own org | ⛔ | Reason must be `MANUAL`, `placed_by` = caller, company in the caller's organization. Automatic holds (`PERSONAL_DATA_RISK`, `REGION_RULES_UNKNOWN`) come from the server only. |
+| | UPDATE (release) | ✅ own org | ⛔ | ✅ own org | ⛔ | Only an open hold; column grant `released_by`, `released_at`; `released_by` = caller. |
+| | DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Holds are history. |
+
+Database rules proved by direct tests (live, as the server): `unique (org_id, domain_normalized)` (FR-DUP-1), `companies_org_company_number` partial unique index (FR-DUP-3), the `contacts.email` CHECK, lower-case CHECKs on list values, and the unique entry per organization.
+
+## Remaining tables (deny-by-default placeholders until their milestone)
+
+RLS enabled, **no policy, and no privilege for `authenticated`** (revoked in `…030200_sec_m1_grants_review.sql`). Only `service_role` can touch them. Each later milestone adds a `sec` migration with its grants and policies and extends this matrix.
 
 | Table | Planned user access (when its milestone arrives) | Arrives | Now (all roles incl. anon) |
 |-------|--------------------------------------------------|---------|-----|
-| `import_jobs` | Admin, Researcher create/read; all read own org | M2 | 🕓 ⛔ |
-| `import_rows` | Same as import_jobs (read-only to users) | M2 | 🕓 ⛔ |
-| `companies` | All read own org; Admin, Researcher create/update; never delete by users | M2 | 🕓 ⛔ |
-| `contacts` | Same as companies | M2 | 🕓 ⛔ |
-| `freemail_domains` | Reference list: read for authenticated (explicit `-- allow-public` review needed because it has no `org_id`); server-only write | M2 | 🕓 ⛔ |
-| `suppression_entries` | Admin write; all read own org | M2 | 🕓 ⛔ |
-| `client_entries` | Admin write; all read own org | M2 | 🕓 ⛔ |
-| `holds` | Admin, Reviewer place/release; all read own org | M2 | 🕓 ⛔ |
 | `research_runs` | Admin, Researcher queue/cancel; all read own org; status changes by server | M3 | 🕓 ⛔ |
 | `run_log_entries` | Admin read all; others read own runs (FR-LOG-4); inserts by server only | M3 | 🕓 ⛔ |
 | `findings` | All read own org; writes by server only | M3 | 🕓 ⛔ |

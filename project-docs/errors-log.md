@@ -578,6 +578,20 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Create files with the Write tool, not shell heredocs |
 | Related | ERR-CO-006 (Windows path with `&`) |
 
+### ERR-SEC-002: A comment that merely mentioned `-- allow-public` silently disabled safety-scan S8 for that policy
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M2 |
+| Reported by | WS-SEC |
+| Tags | #safety-scan #rls #sql-comments |
+| Symptom | My own comment ("Deliberately NOT "-- allow-public" ...") above the `freemail_domains` policy was treated by S8 as the reviewed exception; the offline test caught it (`expect(policiesSql).not.toMatch(/allow-public/i)` failed) |
+| Where | `scripts/safety-scan/scan.mjs` S8 (`/--\s*allow-public/` matched anywhere in the statement chunk) |
+| Root cause | The exception regex was not anchored to the start of a comment line |
+| Fix | Anchored to a line-leading comment (`^[ \t]*--\s*allow-public`) and added a fixture test; reworded the migration comment |
+| Verified by | `tests/security/safety-scan.test.ts` and `npm run check` exit 0 |
+| Prevention | Security exceptions in scanners must match a precise marker, never free text |
+
 ## QA & test infrastructure (ERR-QA-xxx)
 
 | ID | Date | What happened | Cause | Fix / status |

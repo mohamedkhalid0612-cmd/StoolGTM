@@ -68,6 +68,10 @@ describe("S8: no public policies", () => {
     const sql = `${base}-- allow-public: reference list reviewed by the coordinator\ncreate policy p on public.t for select to authenticated using (true);`;
     expect(scan(sql).code).toBe(0);
   });
+  it("a prose mention of allow-public inside another comment does not excuse the policy (ERR-SEC-002)", () => {
+    const sql = `${base}-- Deliberately NOT "-- allow-public" here\ncreate policy p on public.t for select to authenticated using (true);`;
+    expect(scan(sql).code).toBe(1);
+  });
   it("passes for an org-scoped authenticated policy", () => {
     expect(scan(`${base}create policy p on public.t for select to authenticated using (org_id = (select auth.uid()));`).code).toBe(0);
   });
@@ -105,10 +109,36 @@ describe("S9: security definer functions must set search_path", () => {
   });
 });
 
+describe("S10: no table grants to anon or public", () => {
+  const base = "create table public.t (id int);\nalter table public.t enable row level security;\n";
+  it("fails on grant to anon, public, or a list containing them", () => {
+    for (const to of ["anon", "public", "authenticated, anon"]) {
+      const r = scan(`${base}grant select on public.t to ${to};`);
+      expect(r.code, to).toBe(1);
+      expect(r.out).toContain("S10");
+    }
+  });
+  it("passes for authenticated and service_role, for revoke from anon, and for schema usage", () => {
+    expect(scan(`${base}grant select, insert on public.t to authenticated;\ngrant all on public.t to service_role;\nrevoke all on public.t from anon;`).code).toBe(0);
+    expect(scan(`${base}grant usage on schema private to authenticated, service_role;`).code).toBe(0);
+  });
+});
+
+describe("S11: row level security is never disabled", () => {
+  it("fails on 'disable row level security'", () => {
+    const r = scan("create table public.t (id int);\nalter table public.t enable row level security;\nalter table public.t disable row level security;");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("S11");
+  });
+  it("ignores it in a comment", () => {
+    expect(scan("create table public.t (id int);\nalter table public.t enable row level security;\n-- never: alter table public.t disable row level security;").code).toBe(0);
+  });
+});
+
 describe("the real repository", () => {
   it("passes the full safety scan", () => {
     const r = spawnSync(process.execPath, [SCAN], { cwd: process.cwd(), encoding: "utf8" });
     expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("S1–S9");
+    expect(r.stdout).toContain("S1–S11");
   });
 });
