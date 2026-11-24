@@ -1,10 +1,7 @@
 /**
  * The seam between the backend and the portable executor `executeRun` (lib/research/run-executor.ts, written in parallel by WS-AI).
  *
- * Until that file is merged, `executeRun` below is a small STAND-IN that claims the run and ends it FAILED with a plain message,
- * so nothing ever pretends to have researched a company. The coordinator joins the two at merge time: replace the body of
- * `defaultExecuteRun` with a call to the real `executeRun(runId, store, deps)` (one line) and adapt `ExecuteRunDeps` if its
- * signature differs. Nothing else in the backend knows about the executor.
+ * Joined to the real executor by the coordinator when both PRs were merged. Nothing else in the backend knows about the executor.
  *
  * Page readers (`resolveRunDeps`): AI_PROVIDER=mock uses the fixture sites and the instant clock (offline, no real traffic);
  * otherwise real Firecrawl (basic proxy, own wrapper) when FIRECRAWL_API_KEY is set.
@@ -14,6 +11,7 @@ import { createFirecrawlFetcher, type PageFetcher } from "@/lib/research/fetch/f
 import { createMockPageFetcher, createMockRobotsFetch } from "@/lib/research/fetch/mock";
 import { systemClock, type Clock } from "@/lib/research/rate-limit";
 import type { FetchLike } from "@/lib/research/robots";
+import { executeRun as realExecuteRun } from "@/lib/research/run-executor";
 import { ApiError } from "./errors";
 
 /** What the executor needs besides the store: the page reader, the robots reader and the clock. */
@@ -25,18 +23,9 @@ export interface ExecuteRunDeps {
 
 export type ExecuteRun = (runId: string, store: RunStorePort, deps: ExecuteRunDeps) => Promise<void>;
 
-/** STAND-IN until WS-AI's `lib/research/run-executor.ts` is merged. See the file header. */
-export const defaultExecuteRun: ExecuteRun = async (runId, store) => {
-  const claimed = await store.claimRun(runId);
-  if (!claimed) return;
-  await store.appendLog(runId, { event: "executor_not_installed", details: { note: "stand-in executor" } });
-  await store.finishRun(runId, {
-    status: "FAILED",
-    pagesFetched: 0,
-    companyStatus: "FAILED",
-    message: "The research engine is not installed on this server yet, so nothing was read.",
-    partial: false,
-  });
+/** The real portable executor (lib/research/run-executor.ts, WS-AI), used in development by the in-process dispatcher (joined by the coordinator at the M3 merge). */
+export const defaultExecuteRun: ExecuteRun = async (runId, store, deps) => {
+  await realExecuteRun(runId, store, deps);
 };
 
 let executeOverride: ExecuteRun | null = null;
