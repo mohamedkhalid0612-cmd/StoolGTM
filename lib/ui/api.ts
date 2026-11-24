@@ -20,6 +20,7 @@ import {
   ManualCompanyResult,
   UploadListInput,
 } from "@/lib/contracts/company";
+import { LatestRun, RunDetail, RunSummary } from "@/lib/contracts/run";
 import type { CompanyStatus } from "@/lib/contracts/status";
 
 export type ClientErrorCode = ApiError["error"]["code"] | "NETWORK" | "INVALID_RESPONSE";
@@ -133,4 +134,13 @@ export const api = {
   listClients: () => request("GET", "/api/lists/clients", ListEntries),
   uploadClients: (input: UploadListInput) => request("POST", "/api/lists/clients", ListUploadResult, input),
   removeClient: (id: string) => request("DELETE", `/api/lists/clients/${encodeURIComponent(id)}`, null),
+
+  // ---- Milestone 3: research runs (route table: lib/contracts/run.ts) ----
+  /** 202 a new run is queued, 200 the company already has an active run (returned as is). 409 carries the plain reason. */
+  startResearch: (companyId: string) => request("POST", `/api/companies/${encodeURIComponent(companyId)}/research`, RunSummary),
+  /** `run` is null until the company has had a first run. */
+  getLatestRun: (companyId: string) => request("GET", `/api/companies/${encodeURIComponent(companyId)}/research`, LatestRun),
+  getRun: (runId: string) => request("GET", `/api/runs/${encodeURIComponent(runId)}`, RunDetail),
+  cancelRun: (runId: string) => request("POST", `/api/runs/${encodeURIComponent(runId)}/cancel`, RunSummary),
+  retryRun: (runId: string) => request("POST", `/api/runs/${encodeURIComponent(runId)}/retry`, RunSummary),
 };

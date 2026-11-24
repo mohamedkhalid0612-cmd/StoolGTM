@@ -8,6 +8,7 @@ import { CompanyStatus } from "@/lib/contracts/status";
 import { api } from "@/lib/ui/api";
 import { Button } from "@/components/ui/Button";
 import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
+import { ResearchBadge } from "@/components/research/ResearchBadge";
 import { HoldReasonBadge } from "@/components/ui/IntakeBadges";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
 import { STATUS_INFO, StatusBadge } from "@/components/ui/StatusBadge";
@@ -157,7 +158,7 @@ export function CompaniesView() {
             {loading ? " · updating…" : ""}
           </p>
           <div tabIndex={0} role="region" aria-label="Companies" className="relative overflow-x-auto">
-            <table className="w-full min-w-[44rem] border-collapse text-left text-sm">
+            <table className="w-full min-w-[54rem] border-collapse text-left text-sm">
               <caption className="sr-only">Companies with their domain, country, size and status</caption>
               <thead className="bg-background whitespace-nowrap text-ink">
                 <tr>
@@ -166,6 +167,7 @@ export function CompaniesView() {
                   <th scope="col" className="px-4 py-2 font-medium">Country</th>
                   <th scope="col" className="px-4 py-2 font-medium">Employees</th>
                   <th scope="col" className="px-4 py-2 font-medium">Status</th>
+                  <th scope="col" className="px-4 py-2 font-medium">Research</th>
                 </tr>
               </thead>
               <tbody>
@@ -185,6 +187,9 @@ export function CompaniesView() {
                         <StatusBadge status={c.status} />
                         {c.hold_reason ? <HoldReasonBadge reason={c.hold_reason} /> : null}
                       </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <ResearchBadge status={c.status} />
                     </td>
                   </tr>
                 ))}
