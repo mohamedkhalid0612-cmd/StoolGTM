@@ -1,7 +1,7 @@
 /** In-memory Store for offline unit tests (no network, no Supabase). Test support only; never imported by app code. */
-import type { IcpEvidence, IcpInput, IcpSource, Role } from "@/lib/contracts";
+import type { CompanyStatus, HoldReason, IcpEvidence, IcpInput, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
-import type { AuditEvent, AuthUser, InsertIcpResult, MemberRow, MembershipInfo, Store } from "./store";
+import type { AuditEvent, AuthUser, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, InsertIcpResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 import type { Deps } from "./deps";
 
 interface Mem extends MemberRow {
@@ -101,6 +101,155 @@ export class FakeStore implements Store {
   async audit(event: AuditEvent) {
     this.audits.push(event);
   }
+
+  // ---------- Milestone 2 ----------
+  freemail = new Set<string>(["gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "freemail.example"]);
+  companies: (CompanyRow & { org_id: string; company_number: string | null })[] = [];
+  contacts: (ContactRow & { org_id: string; company_id: string })[] = [];
+  holds: { id: string; org_id: string; company_id: string; reason: HoldReason; note: string | null; placed_by: string; prior_status: CompanyStatus; released_at: string | null; released_by: string | null }[] = [];
+  importJobs: (ImportSummary & { org_id: string })[] = [];
+  importRows: (ImportRow & { org_id: string; import_id: string })[] = [];
+  lists: { org_id: string; kind: ListKind; id: string; type: "domain" | "email"; value: string; reason: string | null; added_at: string }[] = [];
+  /** Test switch: the next insert of this many companies reports a unique-index conflict (a concurrent import won). */
+  conflictOnDomains = new Set<string>();
+
+  async loadGateSnapshot(orgId: string): Promise<GateSnapshot> {
+    const pick = (k: ListKind) => this.lists.filter((l) => l.org_id === orgId && l.kind === k);
+    return {
+      companies: this.companies.filter((c) => c.org_id === orgId).map((c) => ({ id: c.id, name: c.name, domain: c.domain, companyNumber: c.company_number })),
+      suppression: pick("suppression").map((l) => ({ type: l.type, value: l.value })),
+      clients: pick("clients").map((l) => l.value),
+      freemail: [...this.freemail],
+    };
+  }
+  async createImportJob(orgId: string, input: { fileName: string; attestedBy: string; attestedAt: string }) {
+    const id = this.id("0d0d0d0d");
+    const created_at = new Date().toISOString();
+    this.importJobs.push({ org_id: orgId, id, file_name: input.fileName, status: "processing", counts: countsZero(), attested_at: input.attestedAt, created_at });
+    return { id, created_at };
+  }
+  async insertCompanies(orgId: string, items: NewCompany[]): Promise<InsertCompanyResult[]> {
+    const out: InsertCompanyResult[] = [];
+    for (const n of items) {
+      if (this.conflictOnDomains.has(n.domain) || this.companies.some((c) => c.org_id === orgId && c.domain === n.domain)) {
+        out.push({ ok: false, taken: "domain" });
+        continue;
+      }
+      if (n.companyNumber && this.companies.some((c) => c.org_id === orgId && c.company_number === n.companyNumber)) {
+        out.push({ ok: false, taken: "company_number" });
+        continue;
+      }
+      this.companies.push({
+        org_id: orgId, id: n.id, name: n.name, domain: n.domain, company_number: n.companyNumber, country: n.country, employees: n.employees, status: n.status,
+        hold_reason: n.holdReason, possible_duplicate_of: n.possibleDuplicateOf, created_at: new Date().toISOString(), source_of_record: n.sourceOfRecord, collected_on: n.collectedOn, notes: n.notes,
+      });
+      if (n.contact) this.contacts.push({ org_id: orgId, company_id: n.id, id: this.id("0e0e0e0e"), role: n.contact.role, email: n.contact.email, email_status: n.contact.emailStatus });
+      if (n.status === "ON_HOLD" && n.holdReason) {
+        this.holds.push({ id: this.id("0f0f0f0f"), org_id: orgId, company_id: n.id, reason: n.holdReason, note: null, placed_by: n.placedBy, prior_status: "IMPORTED", released_at: null, released_by: null });
+      }
+      out.push({ ok: true });
+    }
+    return out;
+  }
+  async findCompanyIdByKey(orgId: string, key: { domain?: string; companyNumber?: string }) {
+    const c = this.companies.find((x) => x.org_id === orgId && ((key.domain && x.domain === key.domain) || (key.companyNumber && x.company_number === key.companyNumber)));
+    return c?.id ?? null;
+  }
+  async insertImportRows(orgId: string, importId: string, rows: ImportRow[]) {
+    for (const r of rows) this.importRows.push({ ...r, org_id: orgId, import_id: importId });
+  }
+  async finishImportJob(orgId: string, importId: string, status: "completed" | "failed", counts: ImportCounts) {
+    const j = this.importJobs.find((x) => x.org_id === orgId && x.id === importId);
+    if (j) Object.assign(j, { status, counts });
+  }
+  async listImports(orgId: string): Promise<ImportSummary[]> {
+    return this.importJobs.filter((j) => j.org_id === orgId).map(stripOrg).reverse();
+  }
+  async getImport(orgId: string, importId: string) {
+    const j = this.importJobs.find((x) => x.org_id === orgId && x.id === importId);
+    return j ? stripOrg(j) : null;
+  }
+  async listImportRows(orgId: string, importId: string): Promise<ImportRow[]> {
+    return this.importRows
+      .filter((r) => r.org_id === orgId && r.import_id === importId)
+      .sort((a, b) => a.row_number - b.row_number)
+      .map(({ org_id: _o, import_id: _i, ...r }) => (void _o, void _i, r));
+  }
+  async listCompanies(orgId: string, f: CompanyListFilter) {
+    const q = f.q?.toLowerCase();
+    const all = this.companies
+      .filter((c) => c.org_id === orgId && (!f.status || c.status === f.status) && (!q || c.name.toLowerCase().includes(q) || c.domain.includes(q)))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at) || a.name.localeCompare(b.name));
+    return { rows: all.slice((f.page - 1) * f.pageSize, f.page * f.pageSize).map(stripCompany), total: all.length };
+  }
+  async getCompany(orgId: string, companyId: string) {
+    const c = this.companies.find((x) => x.org_id === orgId && x.id === companyId);
+    if (!c) return null;
+    return { company: stripCompany(c), contacts: this.contacts.filter((k) => k.org_id === orgId && k.company_id === companyId).map(({ id, role, email, email_status }) => ({ id, role, email, email_status })) };
+  }
+  async existsInOtherOrg(kind: "company" | "import" | "suppression" | "client", id: string, orgId: string) {
+    if (kind === "company") return this.companies.some((c) => c.id === id && c.org_id !== orgId);
+    if (kind === "import") return this.importJobs.some((j) => j.id === id && j.org_id !== orgId);
+    const k: ListKind = kind === "suppression" ? "suppression" : "clients";
+    return this.lists.some((l) => l.id === id && l.kind === k && l.org_id !== orgId);
+  }
+  async listEntries(orgId: string, kind: ListKind): Promise<ListEntry[]> {
+    return this.lists.filter((l) => l.org_id === orgId && l.kind === kind).map((l) => ({ id: l.id, type: l.type, value: l.value, reason: l.reason, added_at: l.added_at }));
+  }
+  async addEntries(orgId: string, kind: ListKind, entries: NewListEntry[], reason: string | null) {
+    const added: NewListEntry[] = [];
+    for (const e of entries) {
+      if (this.lists.some((l) => l.org_id === orgId && l.kind === kind && l.type === e.type && l.value === e.value)) continue;
+      this.lists.push({ org_id: orgId, kind, id: this.id("0a1a1a1a"), type: e.type, value: e.value, reason, added_at: new Date().toISOString() });
+      added.push(e);
+    }
+    return added;
+  }
+  async removeEntry(orgId: string, kind: ListKind, id: string) {
+    const n = this.lists.length;
+    this.lists = this.lists.filter((l) => !(l.org_id === orgId && l.kind === kind && l.id === id));
+    return this.lists.length < n;
+  }
+  async listContactEmails(orgId: string) {
+    return this.contacts.filter((k) => k.org_id === orgId && k.email).map((k) => ({ companyId: k.company_id, email: k.email! }));
+  }
+  async companiesForSuppression(orgId: string) {
+    return this.companies.filter((c) => c.org_id === orgId).map((c) => ({ id: c.id, domain: c.domain, status: c.status }));
+  }
+  async setCompaniesStatus(orgId: string, ids: string[], status: CompanyStatus) {
+    for (const c of this.companies) if (c.org_id === orgId && ids.includes(c.id)) Object.assign(c, { status, hold_reason: null });
+  }
+  async placeHold(orgId: string, companyId: string, hold: { reason: HoldReason; note: string | null; placedBy: string; priorStatus: CompanyStatus }) {
+    if (this.holds.some((h) => h.org_id === orgId && h.company_id === companyId && !h.released_at)) return false;
+    const c = this.companies.find((x) => x.org_id === orgId && x.id === companyId);
+    if (!c) return false;
+    this.holds.push({ id: this.id("0f0f0f0f"), org_id: orgId, company_id: companyId, reason: hold.reason, note: hold.note, placed_by: hold.placedBy, prior_status: hold.priorStatus, released_at: null, released_by: null });
+    Object.assign(c, { status: "ON_HOLD", hold_reason: hold.reason });
+    return true;
+  }
+  async releaseHold(orgId: string, companyId: string, releasedBy: string) {
+    const h = this.holds.find((x) => x.org_id === orgId && x.company_id === companyId && !x.released_at);
+    const c = this.companies.find((x) => x.org_id === orgId && x.id === companyId);
+    if (!h || !c) return null;
+    Object.assign(h, { released_at: new Date().toISOString(), released_by: releasedBy });
+    Object.assign(c, { status: h.prior_status, hold_reason: null });
+    return h.prior_status;
+  }
+}
+
+function countsZero(): ImportCounts {
+  return { total: 0, accepted: 0, rejected_invalid: 0, duplicate: 0, suppressed: 0, blocked_existing_client: 0, on_hold: 0 };
+}
+function stripOrg<T extends { org_id: string }>(x: T): Omit<T, "org_id"> {
+  const { org_id: _o, ...rest } = x;
+  void _o;
+  return rest;
+}
+function stripCompany(c: CompanyRow & { org_id: string; company_number: string | null }): CompanyRow {
+  const { org_id: _o, company_number: _n, ...rest } = c;
+  void _o;
+  void _n;
+  return rest;
 }
 
 export function fakeDeps(store: FakeStore, user: AuthUser | null): Deps {
