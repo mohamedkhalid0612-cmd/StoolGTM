@@ -7,6 +7,7 @@ import { FINAL_BLOCKING_STATUSES } from "@/lib/contracts";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
+import { cancelQueuedRunsForCompanies } from "./m2-hooks";
 import type { CompanyRow, ContactRow } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -66,8 +67,11 @@ export async function placeManualHold(ctx: SessionContext, id: string, input: Ho
   if (company.status === "ON_HOLD") throw new ApiError("CONFLICT", "This company is already on hold.");
   if (FINAL_BLOCKING_STATUSES.includes(company.status)) throw new ApiError("CONFLICT", "This company is blocked and cannot be put on hold.");
   if (company.status === "RESEARCHING") throw new ApiError("CONFLICT", "Research is running for this company. Try again when it finishes.");
-  const ok = await store.placeHold(ctx.org.id, id, { reason: "MANUAL", note: input.note ?? null, placedBy: ctx.user.id, priorStatus: company.status });
+  // A QUEUED company's run is cancelled below, so releasing the hold later must not restore QUEUED (there would be no run).
+  const priorStatus = company.status === "QUEUED" ? "IMPORTED" : company.status;
+  const ok = await store.placeHold(ctx.org.id, id, { reason: "MANUAL", note: input.note ?? null, placedBy: ctx.user.id, priorStatus });
   if (!ok) throw new ApiError("CONFLICT", "This company is already on hold.");
+  await cancelQueuedRunsForCompanies(ctx.org.id, [id]); // FR-SUP-3: a new hold cancels a queued run
   await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "HOLD_PLACED", targetType: "company", targetId: id, details: { reason: "MANUAL", prior_status: company.status } });
   return getCompanyDetail(ctx, id);
 }

@@ -11,9 +11,10 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { IcpInput, ImportCounts, type CompanyStatus, type HoldReason, type ImportRow, type ImportSummary, type ListEntry, type Role, type RowFlag } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
+import { readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { Deps } from "./deps";
 import { ApiError } from "./errors";
-import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, InsertIcpResult, M2Store, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
+import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
   const v = process.env[name];
@@ -119,7 +120,7 @@ async function insertChildren(db: SupabaseClient, orgId: string, items: NewCompa
 }
 
 const LIST_TABLE = { suppression: "suppression_entries", clients: "client_entries" } as const;
-const OTHER_ORG_TABLE = { company: "companies", import: "import_jobs", suppression: "suppression_entries", client: "client_entries" } as const;
+const OTHER_ORG_TABLE = { company: "companies", import: "import_jobs", suppression: "suppression_entries", client: "client_entries", run: "research_runs" } as const;
 
 /** PostgREST `or()` filter values: drop characters that would change the filter's meaning. */
 function safeSearch(q: string): string {
@@ -373,6 +374,177 @@ function createM2Methods(): M2Store {
   };
 }
 
+/**
+ * Name and arguments of the service-role-only queue function that WS-AI documents in its M3 migration (`*_ai_m3_*.sql`).
+ * Written against the documented name; if WS-AI's final name differs, change these two constants only.
+ */
+export const ENQUEUE_RESEARCH_FUNCTION = "enqueue_research_run";
+const enqueueArgs = (orgId: string, runId: string) => ({ p_run_id: runId, p_org_id: orgId });
+
+const RUN_COLUMNS = "id, company_id, status, message, pages_fetched, attempts, cancel_requested, partial, started_at, ended_at, created_at";
+const ACTIVE = ["QUEUED", "RESEARCHING"];
+
+/**
+ * Milestone 3: research runs. Users only READ these tables; every write is made here with the SERVICE role, scoped by the
+ * verified organization id (rls-matrix.md, ERR-CO-025). Nothing here reads the request session, so the background runner
+ * can use it after the response has been sent.
+ */
+function createM3Methods(): M3Store {
+  const db = serviceClient;
+  const one = (r: unknown) => (r as RunRow | null) ?? null;
+  return {
+    async latestIcp(orgId) {
+      const { data, error } = await db().from("icp_versions").select("version, criteria").eq("org_id", orgId).order("version", { ascending: false }).limit(1);
+      if (error) fail("latestIcp", error);
+      const row = data?.[0];
+      if (!row) return null;
+      const parsed = IcpInput.safeParse(row.criteria);
+      return parsed.success ? { version: row.version as number, criteria: parsed.data } : null;
+    },
+
+    async getRunCompany(orgId, companyId) {
+      const { data, error } = await db().from("companies").select("id, name, domain_normalized, country, status").eq("org_id", orgId).eq("id", companyId).maybeSingle();
+      if (error) fail("getRunCompany", error);
+      return data ? { id: data.id, name: data.name, domain: data.domain_normalized, country: data.country, status: data.status as CompanyStatus } : null;
+    },
+
+    async getOrgCaps(orgId) {
+      const { data, error } = await db().from("organizations").select("caps").eq("id", orgId).maybeSingle();
+      if (error) fail("getOrgCaps", error);
+      return readCaps(data?.caps);
+    },
+
+    async getUsage(orgId, period, metric) {
+      const { data, error } = await db().from("usage_counters").select("used").eq("org_id", orgId).eq("period", period).eq("metric", metric).maybeSingle();
+      if (error) fail("getUsage", error);
+      return (data?.used as number | undefined) ?? 0;
+    },
+
+    async incrementUsage(orgId, period, metric) {
+      const { data, error } = await db().rpc("increment_usage_counter", { p_org_id: orgId, p_period: period, p_metric: metric });
+      if (error) fail("incrementUsage", error);
+      return data as number;
+    },
+
+    async insertRun(orgId, companyId, message) {
+      const { data, error } = await db().from("research_runs").insert({ org_id: orgId, company_id: companyId, status: "QUEUED", message }).select(RUN_COLUMNS).single();
+      if (error) {
+        if (error.code === UNIQUE_VIOLATION) return { ok: false, reason: "active_exists" };
+        fail("insertRun", error);
+      }
+      return { ok: true, run: data as unknown as RunRow };
+    },
+
+    async getRun(orgId, runId) {
+      const { data, error } = await db().from("research_runs").select(RUN_COLUMNS).eq("org_id", orgId).eq("id", runId).maybeSingle();
+      if (error) fail("getRun", error);
+      return one(data);
+    },
+
+    async getActiveRun(orgId, companyId) {
+      const { data, error } = await db().from("research_runs").select(RUN_COLUMNS).eq("org_id", orgId).eq("company_id", companyId).in("status", ACTIVE).maybeSingle();
+      if (error) fail("getActiveRun", error);
+      return one(data);
+    },
+
+    async getLatestRun(orgId, companyId) {
+      const { data, error } = await db().from("research_runs").select(RUN_COLUMNS).eq("org_id", orgId).eq("company_id", companyId).order("created_at", { ascending: false }).limit(1);
+      if (error) fail("getLatestRun", error);
+      return one(data?.[0]);
+    },
+
+    async listRunLog(orgId, runId, limit) {
+      const { data, error } = await db().from("run_log_entries").select("id, at, event, url, http_status, robots_decision, details").eq("org_id", orgId).eq("run_id", runId).order("id", { ascending: true }).limit(limit);
+      if (error) fail("listRunLog", error);
+      return (data ?? []) as RunLogRow[];
+    },
+
+    async appendRunLog(orgId, runId, e) {
+      const { error } = await db().from("run_log_entries").insert({
+        org_id: orgId, run_id: runId, event: e.event, url: e.url ?? null, http_status: e.http_status ?? null, robots_decision: e.robots_decision ?? null, details: e.details ?? {},
+      });
+      if (error) fail("appendRunLog", error);
+    },
+
+    async claimRun(orgId, runId) {
+      const current = await this.getRun(orgId, runId);
+      if (!current || current.status !== "QUEUED") return null;
+      // Optimistic update: only the caller that still sees the same status and attempts wins.
+      const { data, error } = await db()
+        .from("research_runs")
+        .update({ status: "RESEARCHING", attempts: current.attempts + 1, started_at: current.started_at ?? new Date().toISOString(), message: "Reading the company's website" })
+        .eq("org_id", orgId)
+        .eq("id", runId)
+        .eq("status", "QUEUED")
+        .eq("attempts", current.attempts)
+        .select(RUN_COLUMNS);
+      if (error) fail("claimRun", error);
+      return one(data?.[0]);
+    },
+
+    async requestRunCancel(orgId, runId) {
+      const { data, error } = await db().from("research_runs").update({ cancel_requested: true }).eq("org_id", orgId).eq("id", runId).in("status", ACTIVE).select("id");
+      if (error) fail("requestRunCancel", error);
+      return (data ?? []).length > 0;
+    },
+
+    async cancelQueuedRun(orgId, runId, message) {
+      const { data, error } = await db()
+        .from("research_runs")
+        .update({ status: "CANCELLED", cancel_requested: true, ended_at: new Date().toISOString(), message })
+        .eq("org_id", orgId)
+        .eq("id", runId)
+        .eq("status", "QUEUED")
+        .select("id");
+      if (error) fail("cancelQueuedRun", error);
+      return (data ?? []).length > 0;
+    },
+
+    async finishRun(orgId, runId, f) {
+      const { data, error } = await db()
+        .from("research_runs")
+        .update({ status: f.status, pages_fetched: Math.max(0, Math.min(10, f.pagesFetched)), message: f.message.slice(0, 300), partial: f.partial, ended_at: new Date().toISOString() })
+        .eq("org_id", orgId)
+        .eq("id", runId)
+        .eq("status", "RESEARCHING")
+        .select("id");
+      if (error) fail("finishRun", error);
+      return (data ?? []).length > 0;
+    },
+
+    async requeueRun(orgId, runId, message) {
+      const { data, error } = await db().from("research_runs").update({ status: "QUEUED", message: message.slice(0, 300) }).eq("org_id", orgId).eq("id", runId).eq("status", "RESEARCHING").select("id");
+      if (error) fail("requeueRun", error);
+      return (data ?? []).length > 0;
+    },
+
+    async retryRun(orgId, runId, message) {
+      const { data, error } = await db()
+        .from("research_runs")
+        .update({ status: "QUEUED", message, cancel_requested: false, ended_at: null })
+        .eq("org_id", orgId)
+        .eq("id", runId)
+        .eq("status", "FAILED")
+        .select("id");
+      if (error) {
+        if (error.code === UNIQUE_VIOLATION) return "active_exists";
+        fail("retryRun", error);
+      }
+      return (data ?? []).length > 0 ? "ok" : "not_failed";
+    },
+
+    async setCompanyStatus(orgId, companyId, status) {
+      const { error } = await db().from("companies").update({ status, updated_at: new Date().toISOString() }).eq("org_id", orgId).eq("id", companyId);
+      if (error) fail("setCompanyStatus", error);
+    },
+
+    async enqueueRun(orgId, runId) {
+      const { error } = await db().rpc(ENQUEUE_RESEARCH_FUNCTION, enqueueArgs(orgId, runId));
+      if (error) fail("enqueueRun", error);
+    },
+  };
+}
+
 function toImportSummary(r: { id: string; file_name: string | null; status: string; counts: unknown; attested_at: string; created_at: string }): ImportSummary {
   const counts = ImportCounts.safeParse(r.counts);
   return {
@@ -544,6 +716,7 @@ export function createStore(): Store {
     },
 
     ...createM2Methods(),
+    ...createM3Methods(),
 
     async audit(event: AuditEvent) {
       try {
