@@ -48,7 +48,10 @@ export function resolveRunDeps(env: Record<string, string | undefined> = process
   const provider = (env.AI_PROVIDER ?? "").trim().toLowerCase();
   // Mock readers are for development and for live-test servers that set STOOL_ALLOW_DEV_PROVIDERS=1 explicitly; never for a plain production build.
   if (provider === "mock" && (env.NODE_ENV !== "production" || env.STOOL_ALLOW_DEV_PROVIDERS === "1")) {
-    return { fetchPage: createMockPageFetcher().fetchPage, fetchRobots: createMockRobotsFetch(), clock: instantClock };
+    // MOCK_RUN_SLEEP_MS slows the mock clock (real waiting, capped per call) so a live test can cancel a run in the middle (AC33).
+    const slow = Number(env.MOCK_RUN_SLEEP_MS ?? 0);
+    const clock: Clock = slow > 0 ? { now: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, slow))) } : instantClock;
+    return { fetchPage: createMockPageFetcher().fetchPage, fetchRobots: createMockRobotsFetch(), clock };
   }
   const key = env.FIRECRAWL_API_KEY;
   if (!key) throw new ApiError("AI_NOT_CONFIGURED", "Reading websites is not set up on this server yet. The administrator needs to add the website reader key.");

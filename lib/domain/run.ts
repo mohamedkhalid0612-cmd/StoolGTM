@@ -94,8 +94,18 @@ export function toRunLogView(l: RunLogRow): RunLogEntryView {
   return { id: l.id, at: iso(l.at), event: l.event, url: l.url, http_status: l.http_status, robots_decision: l.robots_decision, details: l.details ?? {} };
 }
 
+/**
+ * While a run is active its stored `pages_fetched` is still 0 (the executor writes the final count when it ends), so the live
+ * counter comes from the log: one successful `fetch` entry per page read. A finished run always shows the stored number.
+ */
+export function pagesReadSoFar(r: RunRow, log: RunLogRow[]): number {
+  if (!isActiveRunStatus(r.status)) return r.pages_fetched;
+  const fromLog = log.filter((l) => l.event === "fetch" && (l.details ?? {}).outcome === "ok").length;
+  return Math.min(10, Math.max(r.pages_fetched, fromLog));
+}
+
 export function toRunDetail(r: RunRow, log: RunLogRow[]): RunDetail {
-  return { ...toRunSummary(r), log: log.map(toRunLogView) };
+  return { ...toRunSummary(r), pages_fetched: pagesReadSoFar(r, log), log: log.map(toRunLogView) };
 }
 
 /** Run-log details are small facts, never page text (FR-LOG-5): anything large is replaced by a marker. */
