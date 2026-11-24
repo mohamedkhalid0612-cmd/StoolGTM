@@ -749,6 +749,43 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `tests/security/safety-scan.test.ts` and `npm run check` exit 0 |
 | Prevention | Security exceptions in scanners must match a precise marker, never free text |
 
+### ERR-SEC-003: A recursive `grep -r` over the worktree ran past the 2-minute tool timeout
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 |
+| Reported by | WS-SEC |
+| Tags | #shell #windows #node_modules |
+| Symptom | A Bash call with `grep -rln ... .` plus `git status` in two other worktrees did not finish in 120 s and moved to the background |
+| Root cause | `grep -r .` walks `node_modules` (about 380 packages) on a slow Windows disk; `--include` does not prune directories |
+| Fix | Used the Grep tool with a `glob` limited to `lib`, `app`, `scripts` and `supabase`, and targeted `git -C <worktree> status` |
+| Prevention | Never run `grep -r` from a worktree root; use the Grep tool or name the folders |
+
+### ERR-SEC-004: Two of my own M3 offline tests were wrong on first run
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 |
+| Reported by | WS-SEC |
+| Tags | #tests #regex #sql |
+| Symptom | `sql-policies-m3.test.ts` failed against the WS-AI migration although the migration was correct: (1) "not granted to public" matched the schema name in `public.enqueue_research_run`; (2) the `cron.schedule(...)` capture stopped at the `;` inside the `$cron$ ... $cron$` body. Also the old M2-era test "tables still deny-by-default have no policy" failed because research tables now have one |
+| Root cause | `\bpublic\b` matches a schema prefix; splitting SQL on `;` breaks dollar-quoted text; a list of "open" tables in `sql-policies.test.ts` was not extended for M3 |
+| Fix | Check only the role list after `to`; capture the dollar-quoted body with a back-reference; added `M3_TABLES` to the list of open tables |
+| Verified by | `npm run test` for `tests/security` (144 passed with the AI and BE migrations copied in temporarily, then removed) |
+| Prevention | Test the review tests against the real file of the other workstream before opening the PR; extend the "open tables" list in the same PR that adds policies |
+
+### ERR-SEC-005: Vitest "Timeout waiting for worker to respond" while other sessions were busy
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 |
+| Reported by | WS-SEC |
+| Tags | #vitest #windows #load |
+| Symptom | `Failed to start forks worker ... Timeout waiting for worker to respond`, 0 tests run, after 84 s |
+| Root cause | The machine was loaded by a background grep and other sessions; the worker did not start in time |
+| Fix | Re-ran the same command later: it started in about 4 s |
+| Prevention | Do not run two heavy commands at once; re-run before assuming a code problem |
+
 ## QA & test infrastructure (ERR-QA-xxx)
 
 | ID | Date | What happened | Cause | Fix / status |
