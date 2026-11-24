@@ -6,6 +6,7 @@ import type { Member } from "@/lib/contracts/org";
 import type { IcpVersion } from "@/lib/contracts/icp";
 import type { Role } from "@/lib/contracts/status";
 import type { CompanyDetail, ImportDetail, ListEntry } from "@/lib/contracts/company";
+import type { RunDetail } from "@/lib/contracts/run";
 
 export interface MockDb {
   signedIn: boolean;
@@ -20,7 +21,12 @@ export interface MockDb {
   imports: ImportDetail[];
   suppression: ListEntry[];
   clients: ListEntry[];
+  /** Milestone 3 research runs (the mock keeps a poll counter per run so a run advances over a few polls). */
+  runs: MockRun[];
 }
+
+/** A research run in the mock backend: the contract's RunDetail plus what the mock needs to move it along. */
+export type MockRun = RunDetail & { polls: number };
 
 const STORAGE_KEY = "stoolgtm.mock.v1";
 
@@ -46,6 +52,7 @@ export function createMockDb(overrides: Partial<MockDb> = {}): MockDb {
     imports: [],
     suppression: [],
     clients: [],
+    runs: [],
     ...overrides,
   };
 }
@@ -68,6 +75,13 @@ export async function applyMockQuery(): Promise<void> {
   if (new URLSearchParams(window.location.search).get("mock-seed") === "m2" && mockDb.companies.length === 0) {
     const { seedM2 } = await import("./intake");
     seedM2(mockDb);
+    saveMockDb();
+    return;
+  }
+  // `?mock-seed=m3` is m2 plus an ICP and four companies whose domains pick the research outcome (see mocks/research.ts).
+  if (new URLSearchParams(window.location.search).get("mock-seed") === "m3" && mockDb.companies.length === 0) {
+    const { seedM3 } = await import("./research");
+    seedM3(mockDb);
     saveMockDb();
     return;
   }

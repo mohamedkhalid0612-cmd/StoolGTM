@@ -15,6 +15,7 @@ import {
 } from "@/lib/contracts/company";
 import { FINAL_BLOCKING_STATUSES, type Role } from "@/lib/contracts/status";
 import { manualRow, normalizeDomain, processRow, runImport } from "./intake";
+import { researchHandlers } from "./research";
 import { mockDb, saveMockDb, type MockDb } from "./state";
 
 function fail(status: number, code: ApiErrorCode, message: string, fields?: Record<string, string>) {
@@ -125,6 +126,7 @@ export function createHandlers(db: MockDb = mockDb) {
       return HttpResponse.json(version, { status: 201 });
     }),
     ...m2Handlers(db),
+    ...researchHandlers(db),
   ];
 }
 

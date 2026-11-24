@@ -15,6 +15,7 @@ import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { Alert, ErrorState, Skeleton } from "@/components/ui/States";
 import { STATUS_INFO, StatusBadge } from "@/components/ui/StatusBadge";
 import { useSession } from "@/components/shell/SessionProvider";
+import { ResearchPanel } from "@/components/research/ResearchPanel";
 import { PlainNotes } from "./PlainNotes";
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -109,6 +110,15 @@ export function CompanyDetailView({ id }: { id: string }) {
     }
   }, [id]);
 
+  /** Re-read the company after research changed its status; a failed refresh keeps what is on screen. */
+  const refreshCompany = useCallback(async () => {
+    try {
+      setCompany(await api.getCompany(id));
+    } catch {
+      /* keep the current view */
+    }
+  }, [id]);
+
   useEffect(() => {
     // Fetch on mount; state is set after the await.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -147,6 +157,8 @@ export function CompanyDetailView({ id }: { id: string }) {
               </Alert>
             ) : null}
           </header>
+
+          <ResearchPanel company={company} onCompanyChanged={() => void refreshCompany()} />
 
           <Card aria-labelledby="facts-heading" className="space-y-4">
             <h2 id="facts-heading" className="text-lg">

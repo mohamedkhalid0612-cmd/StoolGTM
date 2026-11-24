@@ -39,7 +39,8 @@ describe("StatusBadge (NFR-A11Y-3)", () => {
   });
 
   it("uses the PRD 6.7 wording for the statuses it quotes", () => {
-    expect(STATUS_INFO.RESEARCHED.description).toBe("We found enough cited facts to score and draft.");
+    // M3: RESEARCHED only means pages were read (extraction arrives in M4), so the PRD wording "enough cited facts" would be untrue today.
+    expect(STATUS_INFO.RESEARCHED.description).toBe("Pages on the company's own website were read. Findings and scores come in a later update.");
     expect(STATUS_INFO.SUPPRESSED.description).toContain("do-not-contact list");
     expect(STATUS_INFO.CAP_REACHED.description).toContain("this month's limit");
   });

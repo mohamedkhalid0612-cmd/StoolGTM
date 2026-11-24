@@ -618,6 +618,48 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | n/a |
 | Related | none |
 
+### ERR-FE-010: `useEffectEvent` function called from an event handler fails lint
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 |
+| Reported by | WS-FE |
+| Tags | #frontend #react #lint |
+| Symptom | `react-hooks/rules-of-hooks`: "`notifyCompany` is a function created with React Hook useEffectEvent, and can only be called from Effects and Effect Events" |
+| Where | `components/research/ResearchPanel.tsx` (called from an async click handler) |
+| Root cause | I used one `useEffectEvent` function both inside the polling effect and inside the click handler `act()` |
+| Fix | The effect keeps the Effect Event; the click handler calls the `onCompanyChanged` prop directly |
+| Verified by | `npm run lint` clean |
+| Prevention | Effect Events are for effects only; handlers use the prop |
+| Related | none |
+
+### ERR-FE-011: An M2 test pinned the PRD wording "enough cited facts" for RESEARCHED, which is untrue in M3
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 |
+| Reported by | WS-FE |
+| Tags | #frontend #copy #tests |
+| Symptom | `components/ui/badges.test.tsx` failed after the RESEARCHED description was changed |
+| Root cause | In M3 RESEARCHED only means pages were read (extraction and scoring are M4), so "We found enough cited facts to score and draft" would mislead the user |
+| Fix | Description now says pages were read and findings come later; the test expectation was updated with a comment. M4 should restore the PRD wording when findings exist |
+| Verified by | `components/ui/badges.test.tsx` passes |
+| Prevention | Status copy that describes a pipeline stage must be re-read when that stage changes |
+| Related | PRD 6.7 |
+
+### ERR-FE-012: In-app browser refused the first navigation to localhost
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M3 |
+| Reported by | WS-FE |
+| Tags | #frontend #tooling |
+| Symptom | `navigation to http://localhost:3107 was denied or failed` although `curl` returned 200 |
+| Root cause | The browser pane had not yet been allowed to open the site; the second `navigate` worked |
+| Fix | Retried the navigation |
+| Prevention | Check the server with `curl` first, then retry the navigation once |
+| Related | ERR-FE-002 |
+
 ## Backend API + DB (ERR-BE-xxx)
 
 ### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote

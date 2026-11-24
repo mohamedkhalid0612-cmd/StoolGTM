@@ -1,0 +1,32 @@
+{
+  "tool": "axe-core 4.x (node_modules/axe-core, served locally), tags wcag2a, wcag2aa, wcag21a, wcag21aa, best-practice",
+  "mode": "mock mode (NEXT_PUBLIC_UI_MOCK=1), seeded with ?mock-seed=m3, each screen loaded in an iframe of the stated width after driving it into the stated state",
+  "summary": "24 screen and width runs. First pass: 3 violations, all the same (color-contrast: the 'Researching' info badge on a tinted progress panel, below 4.5:1). Fixed by giving the progress panel a plain card background; the researching screen was re-run at all three widths: 0 violations. Final: 24 runs, 0 violations, no horizontal page scroll. 'incomplete: color-contrast' means axe could not decide (text inside a horizontally scrollable table region), not a failure.",
+  "screens": ["companies (with the new Research column)", "detail-researched-log", "detail-researching (re-run after the fix)", "detail-cancel-dialog", "detail-restricted-log", "detail-failed-retry (log open)", "detail-unreachable", "detail-disabled-suppressed"],
+  "runs": [
+    { "screen": "companies", "width": 1280, "violations": 0, "passes": 42, "incomplete": [], "noHorizontalScroll": true },
+    { "screen": "detail-researched-log", "width": 1280, "violations": 0, "passes": 46, "incomplete": [], "noHorizontalScroll": true },
+    { "screen": "detail-researching", "width": 1280, "violations": 0, "passes": 41, "incomplete": [], "noHorizontalScroll": true, "note": "after fix" },
+    { "screen": "detail-cancel-dialog", "width": 1280, "violations": 0, "passes": 41, "incomplete": [], "noHorizontalScroll": true },
+    { "screen": "detail-restricted-log", "width": 1280, "violations": 0, "passes": 45, "incomplete": [], "noHorizontalScroll": true },
+    { "screen": "detail-failed-retry", "width": 1280, "violations": 0, "passes": 46, "incomplete": [], "noHorizontalScroll": true },
+    { "screen": "detail-unreachable", "width": 1280, "violations": 0, "passes": 40, "incomplete": [], "noHorizontalScroll": true },
+    { "screen": "detail-disabled-suppressed", "width": 1280, "violations": 0, "passes": 36, "incomplete": [], "noHorizontalScroll": true },
+    { "screen": "companies", "width": 768, "violations": 0, "passes": 44, "incomplete": ["color-contrast"], "noHorizontalScroll": true },
+    { "screen": "detail-researched-log", "width": 768, "violations": 0, "passes": 48, "incomplete": ["color-contrast"], "noHorizontalScroll": true },
+    { "screen": "detail-researching", "width": 768, "violations": 0, "passes": 41, "incomplete": [], "noHorizontalScroll": true, "note": "after fix" },
+    { "screen": "detail-cancel-dialog", "width": 768, "violations": 0, "passes": 41, "incomplete": [], "noHorizontalScroll": true },
+    { "screen": "detail-restricted-log", "width": 768, "violations": 0, "passes": 46, "incomplete": ["color-contrast"], "noHorizontalScroll": true },
+    { "screen": "detail-failed-retry", "width": 768, "violations": 0, "passes": 47, "incomplete": ["color-contrast"], "noHorizontalScroll": true },
+    { "screen": "detail-unreachable", "width": 768, "violations": 0, "passes": 40, "incomplete": [], "noHorizontalScroll": true },
+    { "screen": "detail-disabled-suppressed", "width": 768, "violations": 0, "passes": 36, "incomplete": [], "noHorizontalScroll": true },
+    { "screen": "companies", "width": 375, "violations": 0, "passes": 46, "incomplete": ["color-contrast"], "noHorizontalScroll": true },
+    { "screen": "detail-researched-log", "width": 375, "violations": 0, "passes": 49, "incomplete": ["color-contrast"], "noHorizontalScroll": true },
+    { "screen": "detail-researching", "width": 375, "violations": 0, "passes": 42, "incomplete": [], "noHorizontalScroll": true, "note": "after fix" },
+    { "screen": "detail-cancel-dialog", "width": 375, "violations": 0, "passes": 42, "incomplete": [], "noHorizontalScroll": true },
+    { "screen": "detail-restricted-log", "width": 375, "violations": 0, "passes": 47, "incomplete": ["color-contrast"], "noHorizontalScroll": true },
+    { "screen": "detail-failed-retry", "width": 375, "violations": 0, "passes": 48, "incomplete": ["color-contrast"], "noHorizontalScroll": true },
+    { "screen": "detail-unreachable", "width": 375, "violations": 0, "passes": 41, "incomplete": [], "noHorizontalScroll": true },
+    { "screen": "detail-disabled-suppressed", "width": 375, "violations": 0, "passes": 37, "incomplete": [], "noHorizontalScroll": true }
+  ]
+}
