@@ -1,6 +1,6 @@
 # M3: Research Pipeline
 
-> Status: **NOT STARTED** · Gate: waits for M2 🟢
+> Status: **STARTED 2026-11-24** · M2 gate approved (🟡) by the owner; see `../m3-kickoff.md`
 
 ## Goal
 

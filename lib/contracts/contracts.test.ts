@@ -212,3 +212,23 @@ describe("M2 contracts (imports, companies, lists)", () => {
     expect(ListEntries.safeParse({ entries: [{ id: "e1", type: "domain", value: "blocked.example", reason: null, added_at: "2026-11-24T10:00:00Z" }] }).success).toBe(true);
   });
 });
+
+import { ACTIVE_RUN_STATUSES, LatestRun, MAX_RUN_ATTEMPTS, RunDetail, RunStatus, RunSummary, TERMINAL_RUN_STATUSES } from "./index";
+
+describe("M3 contracts (research runs)", () => {
+  const run = { id: "r1", company_id: "c1", status: "RESTRICTED", message: "Blocked by robots.txt: no pages were read", pages_fetched: 0, attempts: 1, cancel_requested: false, started_at: "2026-11-24T10:00:00Z", ended_at: "2026-11-24T10:00:01Z", created_at: "2026-11-24T09:59:59Z" };
+  it("accepts a run summary and a run detail with its log", () => {
+    expect(RunSummary.safeParse(run).success).toBe(true);
+    const log = [{ id: 1, at: "2026-11-24T10:00:00Z", event: "robots", url: "https://blocked.example/robots.txt", http_status: 200, robots_decision: "disallowed", details: {} }];
+    expect(RunDetail.safeParse({ ...run, log }).success).toBe(true);
+    expect(LatestRun.safeParse({ run: null }).success).toBe(true);
+  });
+  it("never allows more than 10 pages or more than 3 attempts (FR-RES-2, NFR-REL-2)", () => {
+    expect(RunSummary.safeParse({ ...run, pages_fetched: 11 }).success).toBe(false);
+    expect(RunSummary.safeParse({ ...run, attempts: MAX_RUN_ATTEMPTS + 1 }).success).toBe(false);
+  });
+  it("active and terminal statuses together cover every run status exactly once", () => {
+    const all = [...ACTIVE_RUN_STATUSES, ...TERMINAL_RUN_STATUSES].sort();
+    expect(all).toEqual([...RunStatus.options].sort());
+  });
+});

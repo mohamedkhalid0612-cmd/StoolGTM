@@ -12,3 +12,4 @@
 ## 2026-11-24
 
 - M1 Green Gate approved (🟡) by the owner. CR-003 (automatic ICP from the website) and CR-004 (development AI queue) merged. Milestone 2 started.
+- M2 Green Gate approved (🟡) by the owner. M3 contracts (`lib/contracts/run.ts`) and kickoff pack added. Milestone 3 started.

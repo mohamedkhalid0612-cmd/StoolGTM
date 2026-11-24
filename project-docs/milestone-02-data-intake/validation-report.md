@@ -6,7 +6,7 @@
 
 | Result | Date | Approved by owner |
 |--------|------|-------------------|
-| 🟡 PASS WITH NON-BLOCKING ISSUES (recommended) | 2026-11-24 | Pending |
+| 🟡 PASS WITH NON-BLOCKING ISSUES | 2026-11-24 | **APPROVED by the owner, 2026-11-24** ("approve M2") |
 
 ## Checklist
 
