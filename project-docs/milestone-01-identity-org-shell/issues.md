@@ -10,3 +10,7 @@
 | M1-I6 | external | Branch protection on `main`; CI results unreadable by token (ERR-CO-012) | Low | Owner | Open |
 | M1-I7 | blocked | 3 AC30 cases for M2/M3/M5 routes are skipped (BLOCKED until those routes exist) | Info | WS-QA | Open |
 | M1-I8 | not verified | Real browser sign-in/sign-up against Supabase Auth (email provider D-10); UI verified in mock mode, API verified live | Medium | Coordinator | Open |
+| M1-I9 | blocked | CR-003 live generation: ANTHROPIC_API_KEY and FIRECRAWL_API_KEY are empty in `.env`; migration `20261124010000_be_m1_icp_from_website.sql` is not applied to the dev project (owner consent needed, P-22). Until then the real app cannot read `source`/`evidence` columns | High | Owner / coordinator | Open |
+| M1-I10 | risk | Founder decision F9 (AI-suggested ICP) is unsigned; the ICP is activated without a human confirmation step because the owner asked for a fully automatic flow | Medium | Owner | Open |
+| M1-I11 | tech debt | DNS check for the SSRF guard is a lookup before the fetch (small time-of-check gap); page fetches go through Firecrawl, not our server | Low | Coordinator | Open |
+| M1-I12 | tech debt | Generation runs inside one request (up to about 60 s). Move to a queued job in M3 with the research pipeline | Low | WS-AI | Open |

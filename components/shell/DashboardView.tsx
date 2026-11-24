@@ -52,7 +52,7 @@ export function DashboardView() {
 
   return (
     <FadeIn>
-      <PageHeader title={`Welcome to ${me?.org.name ?? "StoolGTM"}`} description="Finish setup so research can start. It should take about 20 minutes." />
+      <PageHeader title={`Welcome to ${me?.org.name ?? "StoolGTM"}`} description="Two short steps and research can start. Your ICP is created from your website, so there is no form to fill in." />
       {error ? (
         <ErrorState message={error} onRetry={() => void load()} />
       ) : (
@@ -72,13 +72,15 @@ export function DashboardView() {
               </Step>
               <Step
                 done={icp.current !== null}
-                title="Define your ideal customer (ICP)"
+                title="Your ideal customer (ICP)"
                 href="/icp"
-                cta={isAdmin ? "Set up your ICP" : "See the ICP"}
+                cta={isAdmin ? "Create it from your website" : "See the ICP"}
               >
                 {icp.current
-                  ? `Saved as version ${icp.current.version}. Research uses the latest version.`
-                  : "Research cannot start until an admin saves an ICP: industries, countries, company size, signals and exclusions."}
+                  ? icp.current.source === "website"
+                    ? `Created automatically from your website (version ${icp.current.version}). Check it on the ICP page; research already uses it.`
+                    : `Saved as version ${icp.current.version}. Research uses the latest version.`
+                  : "We create it by reading your website, so there is no form. Research cannot start until it exists."}
               </Step>
               {isAdmin ? (
                 <Step done={false} title="Invite your team" href="/members" cta="Invite members">

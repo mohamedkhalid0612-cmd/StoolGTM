@@ -30,6 +30,7 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 |----|-------|--------|
 | CR-001 | Develop directly against Supabase cloud; no Docker on the owner's machine | APPROVED (owner, 2026-11-23) |
 | CR-002 | Add a public marketing landing page (milestone M1b) from the owner's UI prompt | APPROVED (owner, 2026-11-23) |
+| CR-003 | Create the ICP automatically from the client's own website; no ICP form | APPROVED by owner instruction (2026-11-24); founder decision F9 provisional |
 
 ### CR-001: Develop directly against Supabase cloud (no local Docker)
 | Field | Value |
@@ -70,3 +71,19 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | Run the research pipeline from a Next.js API route instead of Edge Functions | Spikes SP-01 to SP-03 fail |
 | Move Germany from consent confirmation to full block | Founder decision F5 |
 | Enable send-after-approval for a pilot agency | Founder decision F1 |
+
+### CR-003: Automatic ICP from the client's website (replaces the ICP form as the main path)
+| Field | Value |
+|-------|-------|
+| Raised by / date | Owner instruction, 2026-11-24: StoolGTM should create the ICP by reading the client's website as an automated process; the client must not fill an ICP form, because the product goal is to reduce the client's work |
+| Original requirement | FR-ICP-1 (Admin fills an ICP form), FR-ICP-4 (research needs a saved ICP); FR-P2-1 (P2: AI-suggested ICP from the client's website, Admin must confirm; needs founder decision F9); PRD section 5.5 and 6.2 (W2 AI-built ICP is P2) |
+| Proposed change | (1) Onboarding asks for the organization name and the website address only. (2) The system reads the client's own public site (robots.txt first, own domain only, at most 8 pages, 1 request per second, Firecrawl basic proxy) and Claude proposes the ICP as JSON (no tools). (3) Code verifies every quoted snippet against the page text. (4) The result is saved automatically as ICP version 1 with source `website`, so research is enabled without any form. (5) Every field is labelled `stated` (supported by a verified snippet) or `inferred` (AI guess, not verified); the ICP page shows this and the evidence. (6) Admin may regenerate (new version) or adjust (new version, source `manual`) but is never required to. |
+| Reason | Product goal: less work for the client |
+| Impact | FR-ICP-1 becomes optional editing; FR-P2-1 moves into the MVP; "Admin must confirm" is replaced by automatic activation with visible labels and one-click regenerate, as the owner asked |
+| Affected milestones | M1 (rework of ICP and onboarding), M3 and M4 reuse the same fetch and AI code, M6 (caps for generation runs), M7 |
+| Technical impact | New column `organizations.website_url`; new columns `icp_versions.source` and `icp_versions.evidence`; new route `POST /api/icp/generate`; new code `lib/ai/icp.ts`, `lib/server/icp-generation.ts`; reuses `lib/research/*` guards. Needs ANTHROPIC_API_KEY and FIRECRAWL_API_KEY (not yet set, so live generation is BLOCKED; a clearly labelled mock mode exists for development) |
+| UX impact | Sign-up to working ICP needs two inputs (name, website). Generation takes roughly 20 to 60 seconds with a progress screen. If the site cannot be read, a clear message and retry; the existing form stays as an optional fallback, not a step |
+| Timeline impact | About one day of work; no change to M2 start |
+| Risk | (a) An ICP is an inference about target customers and can be wrong: mitigated by labels, evidence, regenerate, and edit. (b) The user supplies a URL that we fetch: SSRF guard (public hosts only, DNS check), robots.txt, one site only. (c) Prompt injection from site text: page text is untrusted data, pages with injection markers are dropped, Claude has no tools (rule S4). (d) Cost: cap of 5 generations per organization per day. (e) Founder decision F9 is unsigned: provisional, like F2, F3, F5, F7, F8 |
+| Recommendation | Approve |
+| Approval status | **APPROVED** by owner instruction, 2026-11-24. F9 remains an open founder decision; the work proceeds as provisional (AN-06 pattern) |

@@ -25,6 +25,9 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-014 | typecheck errors from stale `.next/types` | Switched branch without cleaning | #typecheck |
 | ERR-CO-015 | `Node.js detected but native WebSocket not found` | Node 20 with supabase-js | #node |
 | ERR-CO-016 | AC30 PATCH/DELETE failed on "empty body" | Over-strict assertion | #tests |
+| ERR-CO-018 | `unexpected EOF while looking for matching` (heredocs) | Long shell command | #shell |
+| ERR-CO-019 | `TS1002 Unterminated string literal` after a Python edit | Escapes and line endings on Windows | #python |
+| ERR-CO-020 | `You can access the existing server at http://localhost:3055` | Second next dev in one project | #next |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -327,6 +330,46 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | `findOwnMembership` used the user-scoped client; RLS helpers depend on a membership that did not yet resolve |
 | Fix | Uses the service client scoped to the verified user id (commit `cdcb335`); regression test `lib/server/membership-lookup.test.ts` |
 | Prevention | Bootstrap lookups that precede org context must not rely on org-scoped RLS |
+
+### ERR-CO-018: Long shell command with several heredocs fails to parse (repeat of ERR-SEC-001)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M1 rework (CR-003) |
+| Reported by | Coordinator |
+| Tags | #shell #windows #bash |
+| Symptom | One Bash call that wrote two TypeScript files with heredocs stopped with a parse error; nothing was written |
+| Exact error message | `/usr/bin/bash: -c: line 140: unexpected EOF while looking for matching `'`` |
+| Root cause | Long multi-heredoc commands containing quotes are not parsed as intended |
+| Fix | Wrote the files with the Write tool |
+| Prevention | Use the Write tool for any file longer than a few lines (same rule as ERR-SEC-001) |
+
+### ERR-CO-019: Python edits on Windows turned `
+` escapes into real newlines (broken string literals)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M1 rework (CR-003) |
+| Reported by | Coordinator |
+| Tags | #python #windows #crlf |
+| Symptom | A TypeScript fixture file failed to compile: `TS1002: Unterminated string literal` after inserting a block with a Python heredoc |
+| Root cause | Escape sequences in the Python string were interpreted, so `
+` inside TypeScript strings became real line breaks; Python text mode also rewrites line endings on Windows |
+| Fix | Put the block in a plain text file and copy it in with `newline=''` handling; verified with `tsc` |
+| Prevention | Insert code blocks from files (or the Write/Edit tools), never from escaped Python strings; open files with `newline=''` |
+| Related | ERR-CO-018 |
+
+### ERR-CO-020: Second `next dev` in the same project refuses to start
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-24 |
+| Milestone | M1 rework (CR-003) |
+| Reported by | Coordinator |
+| Tags | #next #dev-server |
+| Symptom | Starting a mock-mode dev server on another port printed "You can access the existing server at http://localhost:3055" and exited |
+| Root cause | Next.js allows one dev server per project folder (lock in `.next`) |
+| Fix | Stopped the first server, then started the mock-mode one |
+| Prevention | Stop the running dev server before starting another with different environment variables |
 
 ## Frontend (ERR-FE-xxx)
 

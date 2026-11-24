@@ -57,8 +57,8 @@ export function applyMockQuery(): void {
   if (new URLSearchParams(window.location.search).get("mock-seed") !== "icp" || mockDb.icpVersions.length > 0) return;
   const base = { industries: ["Logistics", "Food manufacturing"], countries: ["GB", "IE"], employees_min: 20, employees_max: 500, signals: ["expansion" as const], exclusions: ["Recruitment agencies"], freshness_months: 12 };
   mockDb.icpVersions = [
-    { id: "icp_1", version: 1, criteria: base, created_by: mockDb.user.email, created_at: "2026-11-20T09:30:00.000Z" },
-    { id: "icp_2", version: 2, criteria: { ...base, employees_min: 50, signals: ["expansion" as const, "hiring" as const] }, created_by: mockDb.user.email, created_at: "2026-11-23T14:05:00.000Z" },
+    { id: "icp_1", version: 1, criteria: base, source: "manual" as const, evidence: [], created_by: mockDb.user.email, created_at: "2026-11-20T09:30:00.000Z" },
+    { id: "icp_2", version: 2, criteria: { ...base, employees_min: 50, signals: ["expansion" as const, "hiring" as const] }, source: "manual" as const, evidence: [], created_by: mockDb.user.email, created_at: "2026-11-23T14:05:00.000Z" },
   ];
   saveMockDb();
 }

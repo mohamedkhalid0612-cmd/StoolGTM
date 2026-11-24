@@ -71,6 +71,29 @@ export function createHandlers(db: MockDb = mockDb) {
       const versions = [...db.icpVersions].sort((a, b) => b.version - a.version);
       return HttpResponse.json({ current: versions[0] ?? null, versions });
     }),
+    http.post("*/api/icp/generate", () => {
+      const denied = guard(true);
+      if (denied) return denied;
+      const n = db.icpVersions.length + 1;
+      const icp = {
+        id: `icp_${n}`,
+        version: n,
+        criteria: { industries: ["Logistics", "Retail"], countries: ["GB", "IE"], employees_min: 20, employees_max: 250, signals: ["expansion" as const], exclusions: ["Gambling", "Tobacco"], freshness_months: 12 },
+        source: "website" as const,
+        evidence: [
+          { field: "industries" as const, basis: "stated" as const, snippet: "We help growing logistics and retail companies win more customers online.", source_url: "https://brightpath.example/" },
+          { field: "countries" as const, basis: "stated" as const, snippet: "serving companies across the UK and Ireland", source_url: "https://brightpath.example/about" },
+          { field: "employees" as const, basis: "stated" as const, snippet: "small and mid-sized businesses with 20 to 250 employees", source_url: "https://brightpath.example/services" },
+          { field: "signals" as const, basis: "inferred" as const, note: "Growing companies need more marketing, so expansion is a good sign." },
+          { field: "exclusions" as const, basis: "stated" as const, snippet: "We do not work with gambling or tobacco companies.", source_url: "https://brightpath.example/clients" },
+        ],
+        created_by: db.user.email,
+        created_at: new Date().toISOString(),
+      };
+      db.icpVersions.push(icp);
+      saveMockDb();
+      return HttpResponse.json({ icp, pages_read: 4, warnings: [] }, { status: 201 });
+    }),
     http.post("*/api/icp", async ({ request }) => {
       const denied = guard(true);
       if (denied) return denied;
@@ -80,6 +103,8 @@ export function createHandlers(db: MockDb = mockDb) {
         id: `icp_${db.icpVersions.length + 1}`,
         version: db.icpVersions.length + 1,
         criteria: parsed.data,
+        source: "manual" as const,
+        evidence: [],
         created_by: db.user.email,
         created_at: new Date().toISOString(),
       };

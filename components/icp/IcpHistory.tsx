@@ -56,6 +56,7 @@ export function IcpHistory({ versions, canEdit, onUse }: { versions: IcpVersion[
             <details>
               <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-medium text-ink">Version {v.version}</span>
+                <span className="text-sm text-muted-aa">{v.source === "website" ? "From your website" : "Edited by hand"}</span>
                 {v.version === latest ? (
                   <Badge tone="success" icon={CircleCheck} label="Current" description="Research and scoring use this version until a newer one is saved." />
                 ) : null}

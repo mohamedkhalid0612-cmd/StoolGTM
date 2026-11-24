@@ -2,12 +2,15 @@
  * Business operations behind the M1 routes. Route handlers stay thin: guard -> validate -> one service call.
  * Every function takes the SessionContext from the guard; the organization id is never read from input.
  */
-import type { CreateOrgInput, IcpInput, IcpVersion, InviteInput, Member, MeResponse, Role } from "@/lib/contracts";
+import type { CreateOrgInput, GenerateIcpInput, GenerateIcpResponse, IcpEvidence, IcpInput, IcpSource, IcpVersion, InviteInput, Member, MeResponse, Role } from "@/lib/contracts";
 import { nextIcpVersion, toIcpState, toVersion } from "@/lib/domain/icp";
 import { normalizeRoles, wouldLeaveNoAdmin } from "@/lib/domain/roles";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
+import { generateIcpFromWebsite } from "./icp-generation";
+import { resolveIcpDeps } from "./icp-deps";
+import { normalizeAndValidateDomain } from "@/lib/research/domain";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -19,7 +22,13 @@ export function me(ctx: SessionContext): MeResponse {
 export async function createOrganization(user: { id: string; email: string }, input: CreateOrgInput): Promise<MeResponse> {
   const { store } = await getDeps();
   if (await store.findOwnMembership(user.id)) throw new ApiError("CONFLICT", "You already belong to an organization.");
-  const created = await store.createOrganization(user.id, input.name);
+  let websiteUrl: string | undefined;
+  if (input.website_url) {
+    const v = normalizeAndValidateDomain(input.website_url);
+    if (!v.ok) throw new ApiError("VALIDATION_FAILED", "Enter your website address, like yourcompany.com.", { website_url: "Enter a website address, like yourcompany.com" });
+    websiteUrl = `https://${v.domain}`;
+  }
+  const created = await store.createOrganization(user.id, input.name, websiteUrl);
   if (created === "exists") throw new ApiError("CONFLICT", "You already belong to an organization.");
   await store.audit({ orgId: created.orgId, actor: user.id, action: "ORG_CREATED", targetType: "organization", targetId: created.orgId });
   return { user: { id: user.id, email: user.email }, org: { id: created.orgId, name: input.name }, roles: ["admin"] };
@@ -103,25 +112,67 @@ export async function getIcp(ctx: SessionContext) {
 }
 
 const MAX_VERSION_RETRIES = 3;
+/** Cost guard (CR-003): website reads per organization per rolling 24 hours, successful or failed. */
+export const ICP_GENERATIONS_PER_DAY = 5;
 
 /** Always inserts a NEW version (max + 1); a concurrent save that took the number is retried (FR-ICP-3). */
-export async function saveIcp(ctx: SessionContext, criteria: IcpInput): Promise<IcpVersion> {
+async function insertNewVersion(
+  ctx: SessionContext,
+  criteria: IcpInput,
+  extra: { source: IcpSource; evidence: IcpEvidence[] } | undefined,
+  action: "ICP_SAVED" | "ICP_AUTO_GENERATED",
+  details: Record<string, unknown>,
+): Promise<IcpVersion> {
   const { store } = await getDeps();
   for (let attempt = 0; attempt < MAX_VERSION_RETRIES; attempt++) {
     const existing = await store.listIcpVersions(ctx.org.id);
     const version = nextIcpVersion(existing.map((r) => r.version));
-    const res = await store.insertIcpVersion(ctx.org.id, version, criteria, ctx.user.id);
+    const res = await store.insertIcpVersion(ctx.org.id, version, criteria, ctx.user.id, extra);
     if (res.ok) {
       await store.audit({
         orgId: ctx.org.id,
         actor: ctx.user.id,
-        action: "ICP_SAVED",
+        action,
         targetType: "icp_version",
         targetId: res.row.id,
-        details: { version },
+        details: { version, ...details },
       });
       return toVersion(res.row);
     }
   }
   throw new ApiError("CONFLICT", "The ICP was changed at the same time. Please try again.");
+}
+
+export async function saveIcp(ctx: SessionContext, criteria: IcpInput): Promise<IcpVersion> {
+  return insertNewVersion(ctx, criteria, { source: "manual", evidence: [] }, "ICP_SAVED", {});
+}
+
+/**
+ * POST /api/icp/generate (admin). Reads the client's own website and saves the result as a NEW ICP version with
+ * source "website" (CR-003). The ICP is active immediately: no form and no confirmation step is required.
+ */
+export async function generateIcp(ctx: SessionContext, input: GenerateIcpInput): Promise<GenerateIcpResponse> {
+  const { store } = await getDeps();
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const used = (await store.countAuditEvents(ctx.org.id, "ICP_AUTO_GENERATED", since)) + (await store.countAuditEvents(ctx.org.id, "ICP_GENERATION_FAILED", since));
+  if (used >= ICP_GENERATIONS_PER_DAY) throw new ApiError("RATE_LIMITED", "You have reached today's limit for reading your website. Please try again tomorrow, or adjust the ICP by hand.");
+
+  const website = input.website_url ?? (await store.getOrgWebsite(ctx.org.id));
+  if (!website) throw new ApiError("VALIDATION_FAILED", "Enter your website address.", { website_url: "Enter your website address" });
+
+  const deps = resolveIcpDeps(); // throws AI_NOT_CONFIGURED when the AI is not set up (no audit: nothing was read)
+  let result;
+  try {
+    result = await generateIcpFromWebsite(website, deps);
+  } catch (e) {
+    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "ICP_GENERATION_FAILED", targetType: "organization", targetId: ctx.org.id, details: { code: e instanceof ApiError ? e.code : "INTERNAL" } });
+    throw e;
+  }
+
+  await store.setOrgWebsite(ctx.org.id, `https://${result.domain}`);
+  const icp = await insertNewVersion(ctx, result.criteria, { source: "website", evidence: result.evidence }, "ICP_AUTO_GENERATED", {
+    domain: result.domain,
+    pages_read: result.pagesRead,
+  });
+  return { icp, pages_read: result.pagesRead, warnings: result.warnings };
 }

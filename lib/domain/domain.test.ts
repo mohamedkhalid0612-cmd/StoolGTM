@@ -49,7 +49,7 @@ describe("ICP versioning", () => {
   });
   it("state: newest first, current null when empty", () => {
     expect(toIcpState([])).toEqual({ current: null, versions: [] });
-    const rows: IcpRow[] = [1, 2].map((v) => ({ id: `id${v}`, version: v, criteria, created_by: null, created_at: "2026-11-24T10:00:00Z" }));
+    const rows: IcpRow[] = [1, 2].map((v) => ({ id: `id${v}`, version: v, criteria, source: "manual" as const, evidence: [], created_by: null, created_at: "2026-11-24T10:00:00Z" }));
     const s = toIcpState(rows);
     expect(s.current?.version).toBe(2);
     expect(s.versions.map((v) => v.version)).toEqual([2, 1]);

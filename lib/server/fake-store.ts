@@ -1,5 +1,5 @@
 /** In-memory Store for offline unit tests (no network, no Supabase). Test support only; never imported by app code. */
-import type { IcpInput, Role } from "@/lib/contracts";
+import type { IcpEvidence, IcpInput, IcpSource, Role } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
 import type { AuditEvent, AuthUser, InsertIcpResult, MemberRow, MembershipInfo, Store } from "./store";
 import type { Deps } from "./deps";
@@ -41,12 +41,23 @@ export class FakeStore implements Store {
     const m = this.members.find((x) => x.org_id === orgId && x.user_id === userId);
     if (m) m.status = "active";
   }
-  async createOrganization(userId: string, name: string) {
+  websites = new Map<string, string>();
+  async createOrganization(userId: string, name: string, websiteUrl?: string) {
     if (this.members.some((x) => x.user_id === userId && x.status !== "removed")) return "exists" as const;
     const orgId = this.id("0a0a0a0a");
     this.orgs.set(orgId, name);
+    if (websiteUrl) this.websites.set(orgId, websiteUrl);
     this.members.push({ org_id: orgId, user_id: userId, roles: ["admin"], status: "active" });
     return { orgId };
+  }
+  async getOrgWebsite(orgId: string) {
+    return this.websites.get(orgId) ?? null;
+  }
+  async setOrgWebsite(orgId: string, websiteUrl: string) {
+    this.websites.set(orgId, websiteUrl);
+  }
+  async countAuditEvents(orgId: string, action: string, sinceIso: string) {
+    return this.audits.filter((a) => a.orgId === orgId && a.action === action && new Date(sinceIso).getTime() <= Date.now()).length;
   }
   async listMembers(orgId: string): Promise<MemberRow[]> {
     return this.members.filter((m) => m.org_id === orgId && m.status !== "removed").map(({ user_id, roles, status }) => ({ user_id, roles, status }));
@@ -77,13 +88,13 @@ export class FakeStore implements Store {
   async listIcpVersions(orgId: string): Promise<IcpRow[]> {
     return this.icps.filter((r) => r.org_id === orgId);
   }
-  async insertIcpVersion(orgId: string, version: number, criteria: IcpInput, createdBy: string): Promise<InsertIcpResult> {
+  async insertIcpVersion(orgId: string, version: number, criteria: IcpInput, createdBy: string, extra?: { source: IcpSource; evidence: IcpEvidence[] }): Promise<InsertIcpResult> {
     if (this.stealNextVersions > 0) {
       this.stealNextVersions -= 1;
-      this.icps.push({ org_id: orgId, id: this.id("0c0c0c0c"), version, criteria, created_by: "other", created_at: new Date().toISOString() });
+      this.icps.push({ org_id: orgId, id: this.id("0c0c0c0c"), version, criteria, source: "manual", evidence: [], created_by: "other", created_at: new Date().toISOString() });
     }
     if (this.icps.some((r) => r.org_id === orgId && r.version === version)) return { ok: false, reason: "version_taken" };
-    const row = { org_id: orgId, id: this.id("0c0c0c0c"), version, criteria, created_by: createdBy, created_at: new Date().toISOString() };
+    const row = { org_id: orgId, id: this.id("0c0c0c0c"), version, criteria, source: extra?.source ?? "manual", evidence: extra?.evidence ?? [], created_by: createdBy, created_at: new Date().toISOString() };
     this.icps.push(row);
     return { ok: true, row };
   }

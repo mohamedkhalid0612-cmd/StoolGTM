@@ -81,12 +81,12 @@ export function createStore(): Store {
       if (error) fail("activateMembership", error);
     },
 
-    async createOrganization(userId, name) {
+    async createOrganization(userId, name, websiteUrl) {
       const db = serviceClient();
       const { data: existing, error: e0 } = await db.from("memberships").select("org_id").eq("user_id", userId).neq("status", "removed").maybeSingle();
       if (e0) fail("createOrganization.check", e0);
       if (existing) return "exists";
-      const { data: org, error: e1 } = await db.from("organizations").insert({ name }).select("id").single();
+      const { data: org, error: e1 } = await db.from("organizations").insert({ name, ...(websiteUrl ? { website_url: websiteUrl } : {}) }).select("id").single();
       if (e1 || !org) fail("createOrganization.org", e1);
       const { error: e2 } = await db.from("memberships").insert({ org_id: org.id, user_id: userId, roles: ["admin"], status: "active" });
       if (e2) {
@@ -95,6 +95,28 @@ export function createStore(): Store {
         fail("createOrganization.membership", e2);
       }
       return { orgId: org.id as string };
+    },
+
+    async getOrgWebsite(orgId) {
+      const { data, error } = await (await userClient()).from("organizations").select("website_url").eq("id", orgId).maybeSingle();
+      if (error) fail("getOrgWebsite", error);
+      return (data?.website_url as string | null | undefined) ?? null;
+    },
+
+    async setOrgWebsite(orgId, websiteUrl) {
+      const { error } = await serviceClient().from("organizations").update({ website_url: websiteUrl }).eq("id", orgId);
+      if (error) fail("setOrgWebsite", error);
+    },
+
+    async countAuditEvents(orgId, action, sinceIso) {
+      const { count, error } = await serviceClient()
+        .from("audit_events")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", orgId)
+        .eq("action", action)
+        .gte("created_at", sinceIso);
+      if (error) fail("countAuditEvents", error);
+      return count ?? 0;
     },
 
     async listMembers(orgId): Promise<MemberRow[]> {
@@ -167,18 +189,18 @@ export function createStore(): Store {
     async listIcpVersions(orgId): Promise<IcpRow[]> {
       const { data, error } = await (await userClient())
         .from("icp_versions")
-        .select("id, version, criteria, created_by, created_at")
+        .select("id, version, criteria, source, evidence, created_by, created_at")
         .eq("org_id", orgId)
         .order("version", { ascending: false });
       if (error) fail("listIcpVersions", error);
       return (data ?? []).map((r) => ({ ...r, criteria: IcpInput.parse(r.criteria) })) as IcpRow[];
     },
 
-    async insertIcpVersion(orgId, version, criteria, createdBy): Promise<InsertIcpResult> {
+    async insertIcpVersion(orgId, version, criteria, createdBy, extra): Promise<InsertIcpResult> {
       const { data, error } = await (await userClient())
         .from("icp_versions")
-        .insert({ org_id: orgId, version, criteria, freshness_months: criteria.freshness_months, created_by: createdBy })
-        .select("id, version, criteria, created_by, created_at")
+        .insert({ org_id: orgId, version, criteria, freshness_months: criteria.freshness_months, created_by: createdBy, source: extra?.source ?? "manual", evidence: extra?.evidence ?? [] })
+        .select("id, version, criteria, source, evidence, created_by, created_at")
         .single();
       if (error) {
         if (error.code === UNIQUE_VIOLATION) return { ok: false, reason: "version_taken" };
