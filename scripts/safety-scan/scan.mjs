@@ -79,8 +79,31 @@ for (const f of codeFiles) {
   if (!(r.startsWith("lib/ai/") || r.startsWith("supabase/functions/"))) continue;
   const text = stripCodeComments(readFileSync(f, "utf8"));
   if (/["'`]?\btools["'`]?\s*:/.test(text) || /tool_choice/.test(text)) add("S4 Claude gets no tools", f, "tools/tool_choice passed to the model");
+  // M4: the other ways to hand tools over: `params.tools = [...]`, `params["tools"] = ...`, a shorthand property `{ system, tools }`,
+  // and MCP servers (which are tools too). A bare word "tools" inside a string or a comment is not matched.
+  if (/[.\[]\s*["'`]?tools["'`]?\s*\]?\s*=(?!=)/.test(text) || /(?:^|[{,]\s*)tools\s*(?:,|\})/m.test(text) || /\bmcp_servers\b/.test(text)) {
+    add("S4 Claude gets no tools", f, "tools assigned or shorthand-passed to the model request");
+  }
   // M3: Anthropic server-side tool types (web search, computer use, bash, text editor) are tools too.
   if (/\b(web_search|web_fetch|computer|bash|text_editor|code_execution)_\d{8}\b/.test(text)) add("S4 Claude gets no tools", f, "Anthropic tool type referenced");
+}
+
+// Rule S13 (M4, code half): a snippet is never cut to more than 300 characters, and the constant stays 300 (FR-RES-6).
+// Heuristic: it reads `snippet ... .slice(0, N)` / `.substring(0, N)` / `.slice(-N)` and every definition of SNIPPET_MAX_CHARS.
+// The Zod schema (max 300) and the database CHECK (migration scan, below) are the backstops.
+for (const f of codeFiles) {
+  const text = stripCodeComments(readFileSync(f, "utf8"));
+  for (const m of text.matchAll(/snippet[^;\n]{0,80}?\.(?:slice|substring|substr)\(\s*0\s*,\s*(\d+)\s*\)/gi)) {
+    if (Number(m[1]) > 300) add("S13 finding snippet cap", f, `a snippet is cut to ${m[1]} characters (limit 300)`);
+  }
+  for (const m of text.matchAll(/\bSNIPPET_MAX_CHARS\s*=\s*(\d+)/g)) {
+    if (Number(m[1]) !== 300) add("S13 finding snippet cap", f, `SNIPPET_MAX_CHARS is ${m[1]} (must be 300)`);
+  }
+  if (/\bsnippet\b[^;\n]{0,40}\.max\(\s*(\d+)\s*\)/i.test(text)) {
+    for (const m of text.matchAll(/\bsnippet\b[^;\n]{0,40}\.max\(\s*(\d+)\s*\)/gi)) {
+      if (Number(m[1]) > 300) add("S13 finding snippet cap", f, `a snippet schema allows ${m[1]} characters (limit 300)`);
+    }
+  }
 }
 
 // Rule S12 (M3): run-log writers never put page text in a log entry (FR-LOG-5, hard rule "run logs never hold page text").
@@ -186,6 +209,17 @@ for (const f of migrationFiles) {
   if (/disable\s+row\s+level\s+security/i.test(sql)) add("S11 RLS never disabled", f, `"disable row level security" found`);
   if (/\bbypassrls\b/i.test(sql) && !/\bnobypassrls\b/i.test(sql)) add("S11 RLS never bypassed", f, `"bypassrls" attribute granted`);
 
+  // S13 (M4, SQL half): the finding snippet cap (FR-RES-6, at most 300 characters) and the provenance rule (FR-PRV-2) are never loosened.
+  for (const m of sql.matchAll(/length\s*\(\s*snippet\s*\)\s*<=?\s*(\d+)/gi)) {
+    if (Number(m[1]) > 300) add("S13 finding snippet cap", f, `a database check allows a snippet of ${m[1]} characters (limit 300)`);
+  }
+  if (/drop\s+constraint\s+(?:if\s+exists\s+)?"?verified_has_provenance"?/i.test(sql) && !/add\s+constraint\s+"?verified_has_provenance"?/i.test(sql)) {
+    add("S13 verified findings need provenance", f, `constraint verified_has_provenance is dropped and not re-added`);
+  }
+  if (/alter\s+table\s+(?:only\s+)?(?:public\.)?findings\b[^;]*\balter\s+column\s+snippet\b[^;]*\btype\b/i.test(sql)) {
+    add("S13 finding snippet cap", f, `findings.snippet column type is changed`);
+  }
+
   // S9: SECURITY DEFINER functions must pin search_path (header or trailing options; the body is skipped).
   const fnStart = /create\s+(?:or\s+replace\s+)?function\b/gi;
   for (const m of sql.matchAll(fnStart)) {
@@ -214,4 +248,4 @@ if (violations.length) {
   for (const v of violations) console.error(`  [${v.rule}] ${v.file}: ${v.detail}`);
   process.exit(1);
 }
-console.log(`Safety scan passed: ${files.length} files checked against rules S1–S12.`);
+console.log(`Safety scan passed: ${files.length} files checked against rules S1–S13.`);

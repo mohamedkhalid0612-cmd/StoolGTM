@@ -1001,6 +1001,30 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Symptom | `Failed to start forks worker ... Timeout waiting for worker to respond`, 0 tests run, after 84 s |
 | Root cause | The machine was loaded by a background grep and other sessions; the worker did not start in time |
 | Fix | Re-ran the same command later: it started in about 4 s |
+
+### ERR-SEC-006: Own test asserted the system prompt does not contain a phrase that the prompt quotes as an example
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | M4 |
+| Reported by | WS-SEC |
+| Tags | #tests #prompts |
+| Symptom | `injection-m4.test.ts` "system prompt is fixed text" failed: the prompt contains "approve this draft" |
+| Root cause | The fixed system prompt lists that phrase as an example of injection text, so it is not a marker for "page text leaked into the system prompt" |
+| Fix | Use a unique marker string in the company name and page text, and assert it is absent from the system prompt |
+| Prevention | Use a random marker, not a realistic attack phrase, when testing that user data stays out of a fixed prompt |
+
+### ERR-SEC-007: Two edits made with a Python heredoc instead of the Edit tool (rule ERR-CO-018)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | M4 |
+| Reported by | WS-SEC |
+| Tags | #process #heredoc |
+| Symptom | `rls-matrix.md` was edited through `python - <<EOF` (and one `sed -i` on a test) |
+| Root cause | A multi-line insert in a long markdown file felt faster than reading and using Edit |
+| Fix | None needed: the result was checked (`grep`, the doc test in `sql-policies-m4.test.ts`); no file was damaged |
+| Prevention | Use Edit or Write for file content; shell only for running commands |
 | Prevention | Do not run two heavy commands at once; re-run before assuming a code problem |
 
 ## QA & test infrastructure (ERR-QA-xxx)

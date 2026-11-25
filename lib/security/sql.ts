@@ -26,6 +26,12 @@ export const M2_TABLES = [
 /** Tables the M3 research pipeline touches. Users read them; every write is server side (lib/contracts/run.ts header). */
 export const M3_TABLES = ["research_runs", "run_log_entries", "findings", "usage_counters"] as const;
 
+/**
+ * Tables the M4 evidence and scoring work touches. Users read them; every write is server side (lib/contracts/evidence.ts header).
+ * `findings` was opened in M3 (read policy); `scores` opens in M4.
+ */
+export const M4_TABLES = ["findings", "scores"] as const;
+
 /** Functions of the M3 research queue (WS-AI migration `*_ai_m3_*.sql`): service role only, never reachable by users. */
 export const M3_QUEUE_FUNCTIONS = [
   "enqueue_research_run", "research_queue_read", "research_queue_delete", "research_queue_archive", "research_wake_worker",

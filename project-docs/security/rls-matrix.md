@@ -1,4 +1,4 @@
-# RLS and grants matrix (WS-SEC, Milestones 1 to 3)
+# RLS and grants matrix (WS-SEC, Milestones 1 to 4)
 
 > Owner: WS-SEC. Requirements: NFR-SEC-1, NFR-SEC-2, NFR-SEC-3, FR-REC-1, FR-LOG-1, FR-LOG-4, AC30. Migrations: `supabase/migrations/20261124030000` to `…0300_sec_m1_*.sql`.
 > Offline proof: `tests/security/sql-policies.test.ts`. Live proof (needs credentials, coordinator runs it): `tests/security/rls.test.ts`.
@@ -95,13 +95,30 @@ Database rules proved by direct tests (live, as the server): `unique (org_id, do
 | schemas `pgmq`, `cron`, `net`, `vault` | not exposed by the Data API; grants on `pgmq` revoked from `anon` and `authenticated` | Live test: `schema(...).from(...)` as `anon` and `authenticated` is refused for the queue table, `cron.job`, the pg_net queue and the Vault |
 | Edge Function `research-company` | called by the database with the header `x-worker-secret` (function secret `RESEARCH_WORKER_SECRET`); uses the service role from its environment | Offline review test runs when `supabase/functions/**` exists: no literal keys, no `NEXT_PUBLIC_*`, the secret is checked (401 or 403), nothing secret is logged or returned, no wildcard CORS |
 
+## M4 tables (implemented in Milestone 4, WS-SEC)
+
+> Migrations: `20261127030000_sec_m4_rls_policies.sql`, `…030100_sec_m4_grants.sql`, `…030200_sec_m4_consistency_guard.sql`. Source of "who writes what": the header of `lib/contracts/evidence.ts` (ERR-CO-025). Offline proof: `tests/security/sql-policies-m4.test.ts`, `injection-m4.test.ts`, `safety-scan-m4.test.ts`. Live proof (coordinator runs them): `tests/security/rls-m4.test.ts` (tables, direct SQL rules), `tests/security/routes-m4.test.ts` (routes, needs the running app).
+> Principle: **users read, the server writes.** The extraction (executor) writes findings and the score; the **conflict resolution** route (`POST /api/companies/[id]/resolution`) checks the role (admin or reviewer) in code, takes the organization id from the verified session, and writes with the service role: it marks the chosen finding `CHOSEN`, the other `REJECTED`, saves the new score and writes the audit event. The database therefore needs **no user write grant and no insert, update or delete policy** for the resolution, and `authenticated` holds `SELECT` only on both tables, table-level, so a column WS-BE adds later (`findings.resolution`; `scores.run_id`, `status`, `reason`, `usable_facts`) cannot carry a user write privilege.
+
+| Table | Operation | Admin | Researcher | Reviewer | Anon | Notes |
+|-------|-----------|:-----:|:----------:|:--------:|:----:|-------|
+| `findings` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | Policy from sec M3, restated in sec M4. Includes the `resolution` column. |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Server only (service role). Database CHECKs: `verified_has_provenance` (FR-PRV-2), snippet at most 300 characters (FR-RES-6), six label values, five signal types, `resolution` null, `CHOSEN` or `REJECTED`. Trigger from sec M3 refuses a finding whose organization differs from its company's or run's. |
+| `scores` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | New policy `scores_select_own_org`. |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Server only. One current row per company (`scores_one_per_company`, WS-BE). Trigger `private.m4_check_scores_consistency()` (SECURITY DEFINER, empty `search_path`, not executable by API roles): `org_id` must equal the company's organization, `run_id` (when set) must belong to the same organization and company, criteria at most 20000 characters of JSON, summary 2000, reason 300: a score holds ids and one-sentence explanations, not page text. |
+
+**Functions (WS-BE, reviewed by WS-SEC):** `public.replace_company_findings(uuid, uuid, uuid, jsonb, boolean)` and `public.apply_conflict_resolution(uuid, uuid, uuid, uuid[])` are `SECURITY INVOKER` with an empty `search_path`, revoked from `public`, `anon` and `authenticated`, executable by `service_role` only. Both take the organization id as a parameter and filter by it; the caller (server) passes the verified organization id, never a value from the request body. The first checks that the run belongs to that organization and company before it deletes or inserts.
+
+**Cross-organization routes:** `GET /api/companies/[id]/findings`, `GET /api/companies/[id]/score` and `POST /api/companies/[id]/resolution` answer 404 (the same body as for an id that does not exist) for another organization's company (NFR-SEC-2); proved live by `routes-m4.test.ts`. A researcher gets 403 on the resolution route, an anonymous caller 401.
+
+**Database rules proved by direct tests (live, as the server):** `verified_has_provenance` (each of the three missing fields, and an update that strips one), snippet at most 300 characters (300 accepted, 301 refused), the six labels, the five signal types, `resolution` values, `scores.status` values, `scores.reason` at most 300 characters, `usable_facts` not negative, one score per company, the score consistency trigger.
+
 ## Remaining tables (deny-by-default placeholders until their milestone)
 
 RLS enabled, **no policy, and no privilege for `authenticated`** (revoked in `…030200_sec_m1_grants_review.sql`). Only `service_role` can touch them. Each later milestone adds a `sec` migration with its grants and policies and extends this matrix.
 
 | Table | Planned user access (when its milestone arrives) | Arrives | Now (all roles incl. anon) |
 |-------|--------------------------------------------------|---------|-----|
-| `scores` | All read own org; writes by server only | M3/M4 | 🕓 ⛔ |
 | `drafts` | All read own org; Admin, Reviewer edit/approve/reject/revoke; writes of generated text by server | M5 | 🕓 ⛔ |
 
 ## Rules for every future table
