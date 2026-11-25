@@ -335,6 +335,18 @@ describe("rule: summary, fact IDs, explanations", () => {
   });
 });
 
+describe("rule: a negated exclusion is not a hit (M4-I13)", () => {
+  const exFacts = (claim: string) => [industry(claim), fact({ claim: "Opening a new depot", signal_type: "expansion" })];
+  it('"we do not work with gambling" does not exclude the company', () => {
+    const r = computeScore(input(exFacts("Freight and logistics. We do not work with gambling."), { icp: { exclusions: ["gambling"] } }));
+    expect(r.score!.criteria.find((c) => c.id === "C1_industry")!.result).toBe("MET");
+  });
+  it("a plain mention still excludes", () => {
+    const r = computeScore(input(exFacts("Freight and logistics for gambling operators"), { icp: { exclusions: ["gambling"] } }));
+    expect(r.score!.criteria.find((c) => c.id === "C1_industry")!.result).toBe("NOT_MET");
+  });
+});
+
 describe("rule: industry and exclusion terms match whole words (M4 audit)", () => {
   it('the term "AI" does not match "email" or "maintain"', () => {
     const facts = [industry("We email and maintain accounts"), fact({ claim: "Opening a new depot", signal_type: "expansion" })];

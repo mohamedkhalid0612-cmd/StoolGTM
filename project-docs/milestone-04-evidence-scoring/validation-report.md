@@ -78,3 +78,9 @@ Each exit criterion was re-checked independently on current `main`, not copied f
 ### Gate decision
 
 🟡 PASS WITH NON-BLOCKING ISSUES, unchanged. The audit found and fixed two HIGH defects that the first validation had missed, which is why it was worth doing; nothing HIGH remains open. Moving to 🟢 needs the production path run once and the manual accessibility passes. M4-I11 to M4-I13 should be decided before M5, because drafts will cite these facts. The owner approves the gate.
+
+## Update 2026-11-25 (quality fixes M4-I11 to M4-I13, owner asked for them before M4b)
+
+- Fixed in code with tests: flagged pages no longer produce verified facts (I11); model-proposed dates must be on the page, the nearest date to the quote is used, signal types must be supported by the quote, field names are made canonical (I12); a negated exclusion no longer matches (I13); the freshness cutoff no longer rolls over at month ends (I14 part).
+- Evidence: offline 1,037 passed, safety scan clean; rebuilt server, live run of AC11 to AC14 and the seven M4 files: 66 passed, 0 failed. Two older tests that encoded the previous "flag only" behaviour were updated on purpose (`tests/security/injection-m4.test.ts`); one that expects "Send an email to everyone" to be flagged was kept, so the flag's false alarms (M4-I2) remain open.
+- Deferred with reasons (see `issues.md`): page-versus-page company name conflict; several industries are not a conflict by design.

@@ -48,9 +48,35 @@ export function parseDateNear(text: string): string | null {
   return null;
 }
 
-/** True when `publishedOn` (YYYY-MM-DD) is older than `freshnessMonths` before `now`. */
+/** Every date in a text with where it starts (same formats as parseDateNear), so the one nearest to a quote can be chosen. */
+export function datesIn(text: string): { date: string; at: number }[] {
+  const out: { date: string; at: number }[] = [];
+  const spans: [number, number][] = []; // a shorter form ("May 2024") inside a longer one ("2 May 2024") is the same date, not a second one
+  const add = (re: RegExp, make: (m: RegExpExecArray) => string | null): void => {
+    for (const m of text.matchAll(re)) {
+      const at = m.index ?? 0;
+      const end = at + m[0].length;
+      if (spans.some(([a, b]) => at >= a && end <= b)) continue;
+      const d = make(m as RegExpExecArray);
+      if (d) {
+        out.push({ date: d, at });
+        spans.push([at, end]);
+      }
+    }
+  };
+  add(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (m) => (validDate(+m[1], +m[2] - 1, +m[3]) ? iso(+m[1], +m[2] - 1, +m[3]) : null));
+  add(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+${MONTH_RE}\\.?,?\\s+(\\d{4})\\b`, "gi"), (m) => (validDate(+m[3], monthIndex(m[2]), +m[1]) ? iso(+m[3], monthIndex(m[2]), +m[1]) : null));
+  add(new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})\\b`, "gi"), (m) => (validDate(+m[3], monthIndex(m[1]), +m[2]) ? iso(+m[3], monthIndex(m[1]), +m[2]) : null));
+  add(new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{4})\\b`, "gi"), (m) => (validDate(+m[2], monthIndex(m[1]), 1) ? iso(+m[2], monthIndex(m[1]), lastDay(+m[2], monthIndex(m[1]))) : null));
+  return out;
+}
+
+/** True when `publishedOn` (YYYY-MM-DD) is older than `freshnessMonths` before `now`. The cutoff day is clamped to the month's length (no roll-over). */
 export function isStale(publishedOn: string, now: Date, freshnessMonths: number): boolean {
-  const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - freshnessMonths, now.getUTCDate()));
+  const ty = now.getUTCFullYear();
+  const tm = now.getUTCMonth() - freshnessMonths;
+  const first = new Date(Date.UTC(ty, tm, 1));
+  const cutoff = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(now.getUTCDate(), lastDay(first.getUTCFullYear(), first.getUTCMonth()))));
   const d = new Date(`${publishedOn}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.getTime() < cutoff.getTime();
 }
@@ -116,10 +142,42 @@ type Proposed = ExtractionProposal["findings"][number];
 
 const defaultId = (): string => globalThis.crypto.randomUUID();
 
+const FIELD_ALIASES: Record<string, string> = {
+  headcount: "employee_count",
+  employees: "employee_count",
+  employee_numbers: "employee_count",
+  number_of_employees: "employee_count",
+  staff_count: "employee_count",
+  team_size: "employee_count",
+  company_size: "employee_count",
+  sector: "industry",
+  industry_sector: "industry",
+  vertical: "industry",
+  name: "company_name",
+  legal_name: "company_name",
+  company: "company_name",
+};
+
+/** The model's free-text field name as one of our names: lower case, words joined by "_", known synonyms mapped (so conflict and size checks see it). */
+export function canonicalField(field: string): string {
+  const k = field.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return FIELD_ALIASES[k] ?? k;
+}
+
+const SIGNAL_WORDS: Record<string, RegExp> = {
+  hiring: /\b(hiring|vacanc\w*|open (?:role|position)s?|job openings?|recruit\w*|join our team|careers?)\b/i,
+  expansion: /\b(expan\w*|new (?:office|depot|branch|site|location|plant|facility|factory|warehouse|store|market)s?|opening|opened|launch\w*|growing|growth|scal\w*|acquir\w*|acquisition)\b/i,
+  funding: /\b(fund\w*|raised|series [a-e]|seed round|investment|investors?|venture)\b/i,
+};
+
+/** A signal type counts only when the quote itself is about it; otherwise the fact stays, but without the signal (so it cannot make C3 or C4 MET). */
+const signalSupported = (type: string, text: string): boolean => (SIGNAL_WORDS[type] ? SIGNAL_WORDS[type].test(text) : true);
+
 /** Verify one proposed finding against the fetched page text and return a contract Finding. */
 export function verifyFinding(p: Proposed, ctx: VerifyContext): Finding {
   const newId = ctx.newId ?? defaultId;
-  const base = { id: newId(), claim: p.claim, ...(p.field ? { field: p.field } : {}), ...(p.signal_type ? { signal_type: p.signal_type } : {}) };
+  const field = p.field ? canonicalField(p.field) : undefined;
+  const base = { id: newId(), claim: p.claim, ...(field ? { field } : {}) };
   const page = normalizeText(ctx.pageText);
   const wanted = stripEllipses(normalizeText(p.snippet));
   const at = wanted.length >= 8 ? page.indexOf(wanted) : -1; // case-sensitive, exact after normalization
@@ -127,11 +185,19 @@ export function verifyFinding(p: Proposed, ctx: VerifyContext): Finding {
     return Finding.parse({ ...base, label: "AI_HYPOTHESIS" }); // no snippet, no URL: nothing pretends to be sourced
   }
   const snippet = truncateAroundClaim(wanted, p.claim);
-  const nearby = page.slice(Math.max(0, at - 200), at + wanted.length + 200);
-  const publishedOn = p.published_on ?? parseDateNear(nearby) ?? undefined;
+  const signalType = p.signal_type && signalSupported(p.signal_type, `${p.claim} ${wanted}`) ? p.signal_type : undefined;
+  // The date must be on the page: a date the model proposes is used only when that exact date is written near the quote; otherwise
+  // the date nearest to the quote is used (inside the quote first), never an invented one (M4 audit, M4-I12).
+  const from = Math.max(0, at - 200);
+  const nearby = page.slice(from, at + wanted.length + 200);
+  const found = datesIn(nearby).map((d) => ({ date: d.date, dist: Math.max(0, from + d.at < at ? at - (from + d.at) : from + d.at - (at + wanted.length)) }));
+  const proposed = p.published_on && found.some((d) => d.date === p.published_on) ? p.published_on : undefined;
+  const nearest = [...found].sort((a, b) => a.dist - b.dist)[0]?.date;
+  const publishedOn = proposed ?? nearest ?? undefined;
   const label = publishedOn && isStale(publishedOn, ctx.now, ctx.freshnessMonths) ? "STALE" : "VERIFIED_SOURCE";
   return Finding.parse({
     ...base,
+    ...(signalType ? { signal_type: signalType } : {}),
     label,
     source_url: ctx.sourceUrl,
     retrieved_at: ctx.retrievedAt,

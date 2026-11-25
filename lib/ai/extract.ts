@@ -3,7 +3,7 @@
  * Provider is chosen by AI_PROVIDER (`mock` default). Schema failure: one retry, then ExtractionError("SCHEMA_FAILED")
  * which the pipeline maps to NEEDS_RESOLUTION (integration.md).
  */
-import { ExtractionProposal, type Finding } from "../contracts/research";
+import { ExtractionProposal, Finding } from "../contracts/research";
 import { detectInjection, type ResearchWarning } from "../research/injection";
 import { verifyExtraction } from "../research/verify";
 import { AiError, createAnthropicExtractor, type Extractor } from "./client";
@@ -79,8 +79,9 @@ type VerifyPageInput = Pick<ExtractPageInput, "page" | "icp" | "now" | "newId">;
 /** Code-side checks shared by every provider: injection flag, then every quote must be on the page (else AI_HYPOTHESIS), staleness. */
 function verifyProposal(i: VerifyPageInput, proposal: ExtractionProposal): ExtractPageResult {
   const warnings: ResearchWarning[] = [];
-  if (detectInjection(i.page.markdown).length > 0 || proposal.injection_suspected) warnings.push({ code: "INJECTION_TEXT_DETECTED", url: i.page.url });
-  const findings = verifyExtraction(proposal, {
+  const flagged = detectInjection(i.page.markdown).length > 0 || proposal.injection_suspected;
+  if (flagged) warnings.push({ code: "INJECTION_TEXT_DETECTED", url: i.page.url });
+  const verified = verifyExtraction(proposal, {
     pageText: i.page.markdown,
     sourceUrl: i.page.url,
     retrievedAt: i.page.retrievedAt,
@@ -88,6 +89,10 @@ function verifyProposal(i: VerifyPageInput, proposal: ExtractionProposal): Extra
     freshnessMonths: i.icp.freshness_months,
     newId: i.newId,
   });
+  // M4-I11: nothing from a flagged page is verified. Its facts stay visible as "AI guess, not verified" and never decide a score.
+  const findings = flagged
+    ? verified.map((f) => (f.label === "VERIFIED_SOURCE" || f.label === "STALE" ? Finding.parse({ id: f.id, claim: f.claim, ...(f.field ? { field: f.field } : {}), label: "AI_HYPOTHESIS" }) : f))
+    : verified;
   return { findings, warnings };
 }
 

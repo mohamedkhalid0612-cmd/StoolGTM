@@ -102,10 +102,38 @@ describe("dates and the stale rule", () => {
     expect(f).toMatchObject({ label: "STALE", published_on: "2024-05-02", source_url: expect.any(String), snippet: expect.any(String) });
   });
   it("a proposed published_on wins and shorter freshness windows apply", () => {
-    const page = "We opened the Leeds warehouse in a ceremony.";
+    const page = "Opened 1 June 2026. We opened the Leeds warehouse in a ceremony.";
     const mk = (months: number) => verifyFinding({ claim: "Opened Leeds warehouse", snippet: "We opened the Leeds warehouse in a ceremony.", published_on: "2026-06-01" }, ctx(page, { freshnessMonths: months })).label;
     expect(mk(12)).toBe("VERIFIED_SOURCE");
     expect(mk(3)).toBe("STALE");
+  });
+  it("a date the model proposes is ignored when it is not written near the quote (M4-I12)", () => {
+    const page = "We opened the Leeds warehouse in a ceremony.";
+    const f = verifyFinding({ claim: "Opened Leeds warehouse", snippet: "We opened the Leeds warehouse in a ceremony.", published_on: "2020-01-01" }, ctx(page));
+    expect(f.label).toBe("VERIFIED_SOURCE");
+    expect(f.published_on).toBeUndefined();
+  });
+  it("the date nearest to the quote is used, not the first one on the page", () => {
+    const page = "Archive: Posted Jan 2019. Unrelated notes. ".repeat(1) + "x ".repeat(150) + "Updated 10 November 2026. We opened the Leeds warehouse.";
+    const f = verifyFinding({ claim: "Opened Leeds warehouse", snippet: "We opened the Leeds warehouse." }, ctx(page));
+    expect(f.published_on).toBe("2026-11-10");
+    expect(f.label).toBe("VERIFIED_SOURCE");
+  });
+  it("a signal type is kept only when the quote is about it", () => {
+    const hiring = verifyFinding({ claim: "Is hiring engineers", snippet: "We are hiring engineers in Leeds.", signal_type: "hiring" }, ctx("We are hiring engineers in Leeds."));
+    expect(hiring.signal_type).toBe("hiring");
+    const wrong = verifyFinding({ claim: "Has 120 employees", snippet: "We employ 120 people across three depots.", signal_type: "hiring" }, ctx("We employ 120 people across three depots."));
+    expect(wrong.label).toBe("VERIFIED_SOURCE");
+    expect(wrong.signal_type).toBeUndefined();
+  });
+  it("field names are made canonical so conflict and size checks see them", () => {
+    const f = verifyFinding({ claim: "Has 120 employees", field: "Headcount", snippet: "We employ 120 people across three depots." }, ctx("We employ 120 people across three depots."));
+    expect(f.field).toBe("employee_count");
+  });
+  it("the freshness cutoff does not roll over at a month end", () => {
+    // 31 March 2026 minus 1 month is 28 February 2026, not 3 March
+    expect(isStale("2026-03-01", new Date("2026-03-31T00:00:00Z"), 1)).toBe(false);
+    expect(isStale("2026-02-27", new Date("2026-03-31T00:00:00Z"), 1)).toBe(true);
   });
   it("undated findings stay VERIFIED_SOURCE", () => {
     expect(verifyFinding({ claim: "Has 120 employees", snippet: "We employ 120 people across three depots." }, ctx("We employ 120 people across three depots.")).label).toBe("VERIFIED_SOURCE");

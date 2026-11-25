@@ -44,6 +44,21 @@ const mentions = (text: string, term: string): boolean => {
   return new RegExp(`(?<![a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`).test(lower(text));
 };
 
+const NEGATION = /\b(not|no|never|don't|doesn't|do not|does not|without|except|excluding|exclude|avoid|avoids|unlike|non)\b[^.;\n]{0,40}$/;
+
+/** Like `mentions`, but a mention that comes after a negation in the same sentence ("we do not work with gambling") does not count (M4 audit, M4-I13). */
+function mentionsAffirmed(text: string, term: string): boolean {
+  const t = lower(term.trim());
+  if (t === "") return false;
+  const re = new RegExp(`(?<![a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "g");
+  const l = lower(text);
+  for (const m of l.matchAll(re)) {
+    const before = l.slice(Math.max(0, (m.index ?? 0) - 60), m.index ?? 0);
+    if (!NEGATION.test(before)) return true;
+  }
+  return false;
+}
+
 /** Applies the freshness rule: a dated VERIFIED_SOURCE or REGISTRY fact older than the limit is STALE. */
 function applyFreshness(findings: Finding[], today: Date, months: number): Finding[] {
   return findings.map((f) =>
@@ -64,9 +79,9 @@ function industryCriterion(input: ScoringInput, usable: Finding[]): Criterion {
   const websiteFacts = usable.filter((f) => f.signal_type === "website" && f.field !== "industry");
   const text = (f: Finding): string => `${f.claim} ${f.snippet ?? ""}`;
 
-  const excluded = [...industryFacts, ...websiteFacts].filter((f) => exclusions.some((x) => mentions(text(f), x)));
+  const excluded = [...industryFacts, ...websiteFacts].filter((f) => exclusions.some((x) => mentionsAffirmed(text(f), x)));
   if (excluded.length > 0) {
-    const term = exclusions.find((x) => excluded.some((f) => mentions(text(f), x))) ?? "";
+    const term = exclusions.find((x) => excluded.some((f) => mentionsAffirmed(text(f), x))) ?? "";
     return {
       id: "C1_industry",
       result: "NOT_MET",
