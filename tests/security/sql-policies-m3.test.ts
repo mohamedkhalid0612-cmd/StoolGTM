@@ -20,7 +20,8 @@ const allM3Policies = [...m3Policies, ...m1Policies.filter((p) => p.table === "u
 
 describe("sec M3 migrations: files", () => {
   it("use the WS-SEC block 20261126030000-20261126039999, policies before grants before guard", () => {
-    expect(secM3.length).toBe(3);
+    // Three WS-SEC migrations plus the coordinator's follow-up that moves pg_net to the extensions schema (20261126030300, owner approved 2026-11-25).
+    expect(secM3.length).toBe(4);
     for (const m of secM3) {
       const ts = Number(m.name.slice(0, 14));
       expect(ts).toBeGreaterThanOrEqual(20261126030000);
