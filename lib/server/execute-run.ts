@@ -7,7 +7,9 @@
  * otherwise real Firecrawl (basic proxy, own wrapper) when FIRECRAWL_API_KEY is set.
  */
 import type { RunStorePort } from "@/lib/contracts";
-import { createAnthropicExtractor, type Extractor } from "@/lib/ai/client";
+import { createAnthropicExtractor, type BatchExtractor, type Extractor } from "@/lib/ai/client";
+import { createFileExtractionQueue } from "@/lib/ai/dev-queue-fs";
+import { createQueueBatchExtractor } from "@/lib/ai/queue-extractor";
 import { createMockExtractor, FIXTURE_PROPOSALS } from "@/lib/ai/mock";
 import { createFirecrawlFetcher, type PageFetcher } from "@/lib/research/fetch/firecrawl";
 import { createMockPageFetcher, createMockRobotsFetch } from "@/lib/research/fetch/mock";
@@ -26,6 +28,8 @@ export interface ExecuteRunDeps {
    * it is given one (WS-AI, `lib/research/run-executor.ts`), so adding it here changes nothing until both PRs are merged.
    */
   extractor?: Extractor;
+  /** M4 development queue (`AI_PROVIDER=claude-code`): ONE task for all pages of a run, answered by Claude Code. Wins over `extractor`. */
+  batchExtractor?: BatchExtractor;
 }
 
 export type ExtractorFactory = (env: Record<string, string | undefined>) => Extractor | null;
@@ -53,6 +57,18 @@ export function resolveExtractor(env: Record<string, string | undefined> = proce
   const provider = (env.AI_PROVIDER ?? "").trim().toLowerCase();
   if (provider === "mock" && env.NODE_ENV === "production" && env.STOOL_ALLOW_DEV_PROVIDERS !== "1") return null; // same switch as the mock page readers
   return extractorFactories[provider]?.(env) ?? null;
+}
+
+/**
+ * The development queue extractor (CR-004): only for `AI_PROVIDER=claude-code` in development, or in a live-test server that sets
+ * STOOL_ALLOW_DEV_PROVIDERS=1. A plain production build never gets it (the queue refuses production).
+ */
+export function resolveBatchExtractor(env: Record<string, string | undefined> = process.env): BatchExtractor | null {
+  const provider = (env.AI_PROVIDER ?? "").trim().toLowerCase();
+  if (provider !== "claude-code") return null;
+  const allowed = env.NODE_ENV !== "production" || env.STOOL_ALLOW_DEV_PROVIDERS === "1";
+  if (!allowed) return null;
+  return createQueueBatchExtractor(createFileExtractionQueue({ ...env, NODE_ENV: "development" }));
 }
 
 export type ExecuteRun = (runId: string, store: RunStorePort, deps: ExecuteRunDeps) => Promise<void>;
@@ -91,10 +107,12 @@ export function resolveRunDeps(env: Record<string, string | undefined> = process
   const key = env.FIRECRAWL_API_KEY;
   if (!key) throw new ApiError("AI_NOT_CONFIGURED", "Reading websites is not set up on this server yet. The administrator needs to add the website reader key.");
   const extractor = resolveExtractor(env);
+  const batch = resolveBatchExtractor(env);
   return {
     fetchPage: createFirecrawlFetcher({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit) }),
     fetchRobots: ((input, init) => fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(10_000) })) as FetchLike,
     clock: systemClock,
     ...(extractor ? { extractor } : {}),
+    ...(batch ? { batchExtractor: batch } : {}),
   };
 }

@@ -55,7 +55,7 @@ export class DevQueueDisabledError extends Error {
 }
 
 export function queueRoot(env: Record<string, string | undefined> = process.env): string {
-  if (env.NODE_ENV === "production") throw new DevQueueDisabledError();
+  if (env.NODE_ENV === "production" && env.STOOL_ALLOW_DEV_PROVIDERS !== "1") throw new DevQueueDisabledError();
   return env.DEV_AI_DIR ? path.resolve(env.DEV_AI_DIR) : path.join(process.cwd(), ".dev-ai");
 }
 
