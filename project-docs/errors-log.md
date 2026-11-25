@@ -41,6 +41,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-031 | AC33 mid-run test timed out; page counter 0 during a run | No progress source | #progress |
 | ERR-CO-032 | AC16 no `STALE_EVIDENCE` log event; sub-domain company got no facts | PRD events and mock matching | #logging |
 | ERR-CO-033 | `lib/ai/dev-queue-fs.ts imports node:fs` (security static review) | Two briefs collided | #security-review |
+| ERR-CO-034 | `Intl.DisplayNames` returned "UK" and "ZZ"; broad service words outranked core services | CR-005 narrowing | #intl #ranking |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -553,6 +554,18 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | WS-SEC's static review forbade any file system import in `lib/ai`; WS-AI's development queue needs a Node-only file adapter, which the AI brief asked for behind an interface. Both followed their briefs |
 | Fix | The adapter is now the single, explicit exception, checked tightly: refuses production, validates task ids, no network or database, never loaded by `lib/research` or the Edge Function |
 | Prevention | When two briefs can collide, name the exception in the kickoff pack |
+
+### ERR-CO-034: Country names and service ranking misbehaved in the verified ICP (CR-005)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | CR-005 |
+| Reported by | Coordinator |
+| Tags | #intl #ranking |
+| Symptom | (1) `Intl.DisplayNames` returned "UK" and "ZZ" ("Unknown Region") as if they were countries. (2) Counting the full phrase of a service name made broad words ("Enterprise solutions") outrank core services, because the model rewords names. |
+| Root cause | (1) Intl accepts non-country region codes. (2) Phrase counting is too strict for reworded names. |
+| Fix | (1) A fixed list of non-country codes is excluded, "Unknown Region" is rejected, UK maps to GB. (2) A name is counted by its key words: the lowest total among them, so a common word cannot inflate it. |
+| Prevention | Test code lists with the odd cases (UK, EU, ZZ); show the counts on the page so a wrong ranking is visible |
 
 ## Frontend (ERR-FE-xxx)
 

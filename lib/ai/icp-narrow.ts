@@ -9,7 +9,7 @@ export const ICP_TOP_INDUSTRIES = 3;
 export const ICP_TOP_COUNTRIES = 3;
 
 export interface Counted {
-  /** How many times the pages mention the value (the full phrase), or, when the exact phrase never appears, on how many pages all of its key words appear. */
+  /** How many times the pages mention the value: the lowest total among its key words (see countMentions). */
   mentions: number;
   /** On how many pages the value appears. */
   pages: number;
@@ -29,25 +29,20 @@ function occurrences(text: string, phrase: string): number {
 
 const keyWords = (name: string): string[] => (norm(name).match(/[a-z0-9]{2,}/g) ?? []).filter((w) => !STOP.has(w));
 
-/** Mentions of a service or industry name across the pages read. */
+/**
+ * Mentions of a service or industry across the pages read: how often ALL of its key words appear on the site, counted as the
+ * lowest total among its key words (so "SEO and content marketing" counts as often as its rarest key word is written, and a common word
+ * like "AI" cannot inflate it). A one-word name is simply its own count. `pages` = pages where every key word appears.
+ * Pure counting: the same pages always give the same numbers.
+ */
 export function countMentions(name: string, pageTexts: readonly string[]): Counted {
-  const phrase = norm(name).trim();
-  const texts = pageTexts.map(norm);
-  let mentions = 0;
-  let pages = 0;
-  for (const t of texts) {
-    const n = occurrences(t, phrase);
-    if (n > 0) {
-      mentions += n;
-      pages += 1;
-    }
-  }
-  if (mentions > 0) return { mentions, pages };
-  // The exact phrase never appears (the model shortened or reworded it): count the pages where every key word appears.
   const words = keyWords(name);
   if (words.length === 0) return { mentions: 0, pages: 0 };
-  const together = texts.filter((t) => words.every((w) => occurrences(t, w) > 0)).length;
-  return { mentions: together, pages: together };
+  const texts = pageTexts.map(norm);
+  const totals = words.map((w) => texts.reduce((sum, t) => sum + occurrences(t, w), 0));
+  const mentions = Math.min(...totals);
+  const pages = texts.filter((t) => words.every((w) => occurrences(t, w) > 0)).length;
+  return { mentions, pages };
 }
 
 // ---------- countries ----------
