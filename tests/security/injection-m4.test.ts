@@ -264,11 +264,25 @@ const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[\s
 describe("static review: the AI library cannot reach a status, a role, a draft or the database", () => {
   const files = sourceFiles("lib/ai").map((f) => ({ f, text: strip(readFileSync(f, "utf8")) }));
   it("lib/ai exists and is non-empty", () => expect(files.length).toBeGreaterThan(0));
+  // The ONE documented exception (coordinator, M4 merge): the development queue's file adapter, checked tightly in the next test.
+  const FS_EXCEPTION = /[\\/]dev-queue-fs\.ts$/;
   it("imports no database client, no file system, no process spawning and nothing from the server layer", () => {
     for (const { f, text } of files) {
-      expect(text, f).not.toMatch(/from\s+["'](@supabase\/|node:fs|node:child_process|fs|child_process)/);
+      if (!FS_EXCEPTION.test(f)) expect(text, f).not.toMatch(/from\s+["'](@supabase\/|node:fs|node:child_process|fs|child_process)/);
+      expect(text, f).not.toMatch(/from\s+["'](@supabase\/|node:child_process|child_process)/);
       expect(text, f).not.toMatch(/from\s+["'](@\/lib\/server|\.\.\/server|\.\.\/domain|@\/lib\/domain)/);
       expect(text, f).not.toMatch(/\b(eval|new Function)\s*\(/);
+    }
+  });
+  it("the development queue file adapter is the only file system user: development only, ids validated, never loaded by the research library or the Edge Function", () => {
+    const fsUsers = files.filter(({ text }) => /from\s+["'](node:fs|fs)["']/.test(text)).map(({ f }) => f.replace(/\\/g, "/").split("/").pop());
+    expect(fsUsers).toEqual(["dev-queue-fs.ts"]);
+    const adapter = files.find(({ f }) => FS_EXCEPTION.test(f))!.text;
+    expect(adapter, "refuses production").toMatch(/NODE_ENV\s*===\s*["']production["']/);
+    expect(adapter, "validates task ids (no path traversal)").toMatch(/UUID\.test\(/);
+    expect(adapter, "no network and no database").not.toMatch(/\bfetch\s*\(|supabase/i);
+    for (const root of ["lib/research", "supabase/functions"]) {
+      for (const f of sourceFiles(root)) expect(readFileSync(f, "utf8"), f).not.toMatch(/dev-queue-fs/);
     }
   });
   it("never names the tables or fields it must not touch (drafts, memberships, roles, company or run status writers)", () => {
