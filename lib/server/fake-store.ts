@@ -1,8 +1,9 @@
 /** In-memory Store for offline unit tests (no network, no Supabase). Test support only; never imported by app code. */
-import type { CompanyStatus, HoldReason, IcpEvidence, IcpInput, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role, RunLogInput, RunStatus } from "@/lib/contracts";
+import type { CompanyStatus, Finding, HoldReason, IcpEvidence, IcpInput, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
+import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
 import type { IcpRow } from "@/lib/domain/icp";
 import { isActiveRunStatus, readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
-import type { AuditEvent, AuthUser, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
+import type { AuditEvent, AuthUser, CompanyEvidence, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
 import type { Deps } from "./deps";
 
 interface Mem extends MemberRow {
@@ -255,7 +256,7 @@ export class FakeStore implements Store {
   }
   async getRunCompany(orgId: string, companyId: string): Promise<RunCompany | null> {
     const c = this.companies.find((x) => x.org_id === orgId && x.id === companyId);
-    return c ? { id: c.id, name: c.name, domain: c.domain, country: c.country, status: c.status } : null;
+    return c ? { id: c.id, name: c.name, domain: c.domain, country: c.country, employees: c.employees, status: c.status } : null;
   }
   async getOrgCaps(orgId: string) {
     return readCaps(this.caps.get(orgId) ?? {});
@@ -346,6 +347,59 @@ export class FakeStore implements Store {
   async enqueueRun(orgId: string, runId: string) {
     if (this.enqueueError) throw this.enqueueError;
     this.enqueued.push({ orgId, runId });
+  }
+
+  // ---------- Milestone 4 ----------
+  findings: (StoredFinding & { org_id: string; company_id: string; run_id: string })[] = [];
+  scores: (StoredScore & { org_id: string; company_id: string })[] = [];
+  injectionRuns = new Set<string>();
+
+  async loadEvidence(orgId: string, companyId: string): Promise<CompanyEvidence> {
+    const mine = this.findings.filter((f) => f.org_id === orgId && f.company_id === companyId);
+    const runId = mine[0]?.run_id ?? null;
+    return {
+      runId,
+      injectionFlagged: runId !== null && this.injectionRuns.has(runId),
+      rows: mine.map(({ org_id: _o, company_id: _c, run_id: _r, ...f }) => (void _o, void _c, void _r, { ...f })),
+    };
+  }
+  async replaceFindings(orgId: string, companyId: string, runId: string, findings: Finding[], injectionFlagged: boolean) {
+    const run = this.run(orgId, runId);
+    if (!run || run.company_id !== companyId) throw new Error("run does not belong to this organization and company");
+    this.findings = this.findings.filter((f) => !(f.org_id === orgId && f.company_id === companyId));
+    for (const f of findings) this.findings.push({ ...f, resolution: null, org_id: orgId, company_id: companyId, run_id: runId });
+    if (injectionFlagged) this.injectionRuns.add(runId);
+    else this.injectionRuns.delete(runId);
+  }
+  async getScore(orgId: string, companyId: string): Promise<StoredScore | null> {
+    const s = this.scores.find((x) => x.org_id === orgId && x.company_id === companyId);
+    if (!s) return null;
+    const { org_id: _o, company_id: _c, ...rest } = s;
+    void _o;
+    void _c;
+    return rest;
+  }
+  async saveScore(orgId: string, companyId: string, runId: string | null, outcome: ScoringOutcome, icpVersion: number) {
+    const cols = scoreColumnsFor(outcome, icpVersion);
+    this.scores = this.scores.filter((x) => !(x.org_id === orgId && x.company_id === companyId));
+    this.scores.push({ org_id: orgId, company_id: companyId, run_id: runId, ...cols, created_at: new Date().toISOString() });
+  }
+  async applyResolution(orgId: string, companyId: string, chosenId: string, rejectedIds: string[]) {
+    let n = 0;
+    for (const f of this.findings) {
+      if (f.org_id !== orgId || f.company_id !== companyId || f.label !== "CONFLICTING" || f.resolution !== null) continue;
+      if (f.id === chosenId) f.resolution = "CHOSEN";
+      else if (rejectedIds.includes(f.id)) f.resolution = "REJECTED";
+      else continue;
+      n += 1;
+    }
+    return n;
+  }
+  async setResolvedRunStatus(orgId: string, runId: string, status: RunStatus, message: string) {
+    const r = this.run(orgId, runId);
+    if (!r || r.status !== "NEEDS_RESOLUTION") return false;
+    Object.assign(r, { status, message });
+    return true;
   }
 }
 

@@ -762,6 +762,20 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Use the Edit tool for every change to a source file |
 | Related | ERR-BE-001, ERR-CO-018 |
 
+### ERR-BE-004: `npx tsc` fails in a path that contains `&`
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | M4 |
+| Reported by | WS-BE |
+| Tags | #tooling #windows #npx |
+| Symptom | `npx --no-install tsc` printed `'Lead' is not recognized as an internal or external command` and then `Cannot find module 'D:\typescript\bin\tsc'` |
+| Where | Typecheck of the M4 backend, worktree path `D:\AI GTM Research & Lead Generation Agent\...` |
+| Root cause | `npx` runs through cmd.exe, which splits the path at `&` (the kickoff already says: use the npm scripts, never `npx`) |
+| Fix | `npm run typecheck`; tests with `node node_modules/vitest/vitest.mjs run <path>` |
+| Prevention | Only `npm run <script>` or `node node_modules/<pkg>/...` in this repository |
+| Related | ERR-CO-024 |
+
 ## Research & AI pipeline (ERR-AI-xxx)
 
 ### ERR-AI-001: `npm ci` exceeds the 2-minute tool timeout in a fresh worktree

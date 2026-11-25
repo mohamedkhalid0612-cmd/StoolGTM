@@ -3,7 +3,8 @@
  * unit tests use an in-memory fake. Every method that takes `orgId` must filter by it (NFR-SEC-1).
  */
 import type { CompanyStatus, EmailStatus, HoldReason, IcpEvidence, IcpInput, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role } from "@/lib/contracts";
-import type { RunLogInput, RunStatus } from "@/lib/contracts";
+import type { Finding, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
+import type { StoredFinding, StoredScore } from "@/lib/domain/evidence";
 import type { IcpRow } from "@/lib/domain/icp";
 import type { RunLogRow, RunRow } from "@/lib/domain/run";
 
@@ -142,6 +143,8 @@ export interface RunCompany {
   name: string;
   domain: string;
   country: string;
+  /** The figure from the user's import (USER_SUPPLIED), null when the file had none (M4 scoring). */
+  employees: number | null;
   status: CompanyStatus;
 }
 
@@ -185,7 +188,35 @@ export interface M3Store {
   enqueueRun(orgId: string, runId: string): Promise<void>;
 }
 
-export interface Store extends M2Store, M3Store {
+// ---------- Milestone 4 (evidence and scoring) ----------
+
+/** The findings of a company (those of its latest researched run), with the injection flag of that run. */
+export interface CompanyEvidence {
+  runId: string | null;
+  injectionFlagged: boolean;
+  rows: StoredFinding[];
+}
+
+/**
+ * Findings and scores. Users only READ these tables; EVERY method uses the service role and filters by the verified organization id
+ * (ERR-CO-025, rls-matrix.md). The exact SQL signatures are in `20261127010000_be_m4_evidence_support.sql` (ERR-CO-028).
+ */
+export interface M4Store {
+  /** The company's current findings (a new run replaces them), in the order they were saved. */
+  loadEvidence(orgId: string, companyId: string): Promise<CompanyEvidence>;
+  /** Atomic: replaces the company's findings with those of this run and records the injection flag on the run. SQL `replace_company_findings`. */
+  replaceFindings(orgId: string, companyId: string, runId: string, findings: Finding[], injectionFlagged: boolean): Promise<void>;
+  /** The company's one current score row, or null. */
+  getScore(orgId: string, companyId: string): Promise<StoredScore | null>;
+  /** Upsert on company_id: a new score replaces the old one. */
+  saveScore(orgId: string, companyId: string, runId: string | null, outcome: ScoringOutcome, icpVersion: number): Promise<void>;
+  /** Atomic: chosen -> CHOSEN, rejected -> REJECTED (unresolved CONFLICTING findings of this company only). SQL `apply_conflict_resolution`. Returns how many findings changed. */
+  applyResolution(orgId: string, companyId: string, chosenId: string, rejectedIds: string[]): Promise<number>;
+  /** NEEDS_RESOLUTION -> a final status after a resolution (False when the run had another status). */
+  setResolvedRunStatus(orgId: string, runId: string, status: RunStatus, message: string): Promise<boolean>;
+}
+
+export interface Store extends M2Store, M3Store, M4Store {
   /** The user's OWN membership that is not removed, including `invited` (service role scoped to the verified user id: RLS hides invited rows). Null: no organization. */
   findOwnMembership(userId: string): Promise<MembershipInfo | null>;
   /** Invited -> active on first sign-in (service role: the user cannot yet pass RLS). */

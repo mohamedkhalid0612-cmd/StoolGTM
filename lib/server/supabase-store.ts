@@ -11,10 +11,11 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { IcpInput, ImportCounts, type CompanyStatus, type HoldReason, type ImportRow, type ImportSummary, type ListEntry, type Role, type RowFlag } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
+import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
 import { readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { Deps } from "./deps";
 import { ApiError } from "./errors";
-import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
+import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
   const v = process.env[name];
@@ -404,9 +405,9 @@ function createM3Methods(): M3Store {
     },
 
     async getRunCompany(orgId, companyId) {
-      const { data, error } = await db().from("companies").select("id, name, domain_normalized, country, status").eq("org_id", orgId).eq("id", companyId).maybeSingle();
+      const { data, error } = await db().from("companies").select("id, name, domain_normalized, country, employees, status").eq("org_id", orgId).eq("id", companyId).maybeSingle();
       if (error) fail("getRunCompany", error);
-      return data ? { id: data.id, name: data.name, domain: data.domain_normalized, country: data.country, status: data.status as CompanyStatus } : null;
+      return data ? { id: data.id, name: data.name, domain: data.domain_normalized, country: data.country, employees: (data.employees as number | null) ?? null, status: data.status as CompanyStatus } : null;
     },
 
     async getOrgCaps(orgId) {
@@ -542,6 +543,73 @@ function createM3Methods(): M3Store {
     async enqueueRun(orgId, runId) {
       const { error } = await db().rpc(ENQUEUE_RESEARCH_FUNCTION, enqueueArgs(orgId, runId));
       if (error) fail("enqueueRun", error);
+    },
+  };
+}
+
+const FINDING_COLUMNS = "id, claim, field, label, source_url, retrieved_at, published_on, snippet, signal_type, resolution, run_id";
+
+/**
+ * Milestone 4: findings and scores. Users only READ these tables; every write is made with the SERVICE role scoped by the verified
+ * organization id. The multi-row writes are single SQL functions (atomic): `replace_company_findings` and `apply_conflict_resolution`
+ * (migration `20261127010000_be_m4_evidence_support.sql`).
+ */
+function createM4Methods(): M4Store {
+  const db = serviceClient;
+  return {
+    async loadEvidence(orgId, companyId) {
+      const { data, error } = await db().from("findings").select(FINDING_COLUMNS).eq("org_id", orgId).eq("company_id", companyId).order("created_at", { ascending: true }).order("id", { ascending: true }).limit(500);
+      if (error) fail("loadEvidence", error);
+      const rows: StoredFinding[] = (data ?? []).map((r) => ({
+        id: r.id as string,
+        claim: r.claim as string,
+        label: r.label as StoredFinding["label"],
+        ...(r.field ? { field: r.field as string } : {}),
+        ...(r.source_url ? { source_url: r.source_url as string } : {}),
+        ...(r.retrieved_at ? { retrieved_at: r.retrieved_at as string } : {}),
+        ...(r.published_on ? { published_on: r.published_on as string } : {}),
+        ...(r.snippet ? { snippet: r.snippet as string } : {}),
+        ...(r.signal_type ? { signal_type: r.signal_type as StoredFinding["signal_type"] } : {}),
+        resolution: (r.resolution as StoredFinding["resolution"]) ?? null,
+      }));
+      const runId = ((data ?? [])[0]?.run_id as string | null | undefined) ?? null;
+      let injectionFlagged = false;
+      if (runId) {
+        const { data: run, error: e2 } = await db().from("research_runs").select("injection_flagged").eq("org_id", orgId).eq("id", runId).maybeSingle();
+        if (e2) fail("loadEvidence.run", e2);
+        injectionFlagged = run?.injection_flagged === true;
+      }
+      return { runId, injectionFlagged, rows };
+    },
+
+    async replaceFindings(orgId, companyId, runId, findings, injectionFlagged) {
+      const { error } = await db().rpc("replace_company_findings", { p_org_id: orgId, p_company_id: companyId, p_run_id: runId, p_findings: findings, p_injection: injectionFlagged });
+      if (error) fail("replaceFindings", error);
+    },
+
+    async getScore(orgId, companyId) {
+      const { data, error } = await db().from("scores").select("run_id, icp_version, status, reason, usable_facts, criteria, summary, created_at").eq("org_id", orgId).eq("company_id", companyId).maybeSingle();
+      if (error) fail("getScore", error);
+      return (data as StoredScore | null) ?? null;
+    },
+
+    async saveScore(orgId, companyId, runId, outcome, icpVersion) {
+      const { error } = await db()
+        .from("scores")
+        .upsert({ org_id: orgId, company_id: companyId, run_id: runId, ...scoreColumnsFor(outcome, icpVersion), created_at: new Date().toISOString() }, { onConflict: "company_id" });
+      if (error) fail("saveScore", error);
+    },
+
+    async applyResolution(orgId, companyId, chosenId, rejectedIds) {
+      const { data, error } = await db().rpc("apply_conflict_resolution", { p_org_id: orgId, p_company_id: companyId, p_chosen: chosenId, p_rejected: rejectedIds });
+      if (error) fail("applyResolution", error);
+      return (data as number | null) ?? 0;
+    },
+
+    async setResolvedRunStatus(orgId, runId, status, message) {
+      const { data, error } = await db().from("research_runs").update({ status, message: message.slice(0, 300) }).eq("org_id", orgId).eq("id", runId).eq("status", "NEEDS_RESOLUTION").select("id");
+      if (error) fail("setResolvedRunStatus", error);
+      return (data ?? []).length > 0;
     },
   };
 }
@@ -718,6 +786,7 @@ export function createStore(): Store {
 
     ...createM2Methods(),
     ...createM3Methods(),
+    ...createM4Methods(),
 
     async audit(event: AuditEvent) {
       try {

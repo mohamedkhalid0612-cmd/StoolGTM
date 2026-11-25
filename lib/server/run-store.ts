@@ -4,8 +4,9 @@
  * id, so a run id that belongs to another organization is never read or changed (NFR-SEC-1). All writes go through the
  * service-role `M3Store` methods (users only read research tables, ERR-CO-025).
  */
-import type { ClaimedRun, FinishRunInput, RunBlockedStatus, RunLogInput, RunStorePort } from "@/lib/contracts";
+import type { ClaimedRun, FinishRunInput, Finding, RunBlockedStatus, RunLogInput, RunStorePort, ScoringOutcome } from "@/lib/contracts";
 import { MAX_RUN_ATTEMPTS } from "@/lib/contracts";
+import { labelCounts } from "@/lib/domain/evidence";
 import { blockedStatusOf, boundedDetails, icpCriteriaStrings } from "@/lib/domain/run";
 import type { Store } from "./store";
 
@@ -51,8 +52,21 @@ export function createRunStorePort(store: Store, orgId: string, options: RunStor
         runId,
         orgId,
         attempt: claimed.attempts,
-        company: { id: company.id, name: company.name, domain: company.domain, country: company.country },
-        icp: { version: icp.version, criteria: icpCriteriaStrings(icp.criteria), freshness_months: icp.criteria.freshness_months },
+        company: { id: company.id, name: company.name, domain: company.domain, country: company.country, employees: company.employees },
+        icp: {
+          version: icp.version,
+          criteria: icpCriteriaStrings(icp.criteria),
+          freshness_months: icp.criteria.freshness_months,
+          input: {
+            industries: icp.criteria.industries,
+            countries: icp.criteria.countries,
+            employees_min: icp.criteria.employees_min,
+            employees_max: icp.criteria.employees_max,
+            signals: icp.criteria.signals,
+            exclusions: icp.criteria.exclusions,
+            freshness_months: icp.criteria.freshness_months,
+          },
+        },
         limits: { max_pages: Math.min(10, caps.pages_per_company), max_rps: 1, allowed_domain: company.domain },
         blocked,
       };
@@ -86,6 +100,25 @@ export function createRunStorePort(store: Store, orgId: string, options: RunStor
       if (!done) return; // already finished or requeued by someone else: never overwrite
       await setCompanyUnlessBlocked(run.company_id, r.companyStatus);
       await store.audit({ orgId, actor: null, action: "RUN_FINISHED", targetType: "research_run", targetId: runId, details: { status: r.status, pages_fetched: r.pagesFetched, partial: r.partial } });
+    },
+
+    /** M4: replaces the company's findings with this run's (atomic). Only a run that is still working may write findings. */
+    async saveFindings(runId, findings: Finding[], injectionFlagged: boolean): Promise<void> {
+      const run = await load(runId);
+      if (run.status !== "RESEARCHING") return;
+      await store.replaceFindings(orgId, run.company_id, runId, findings, injectionFlagged);
+      await store.audit({ orgId, actor: null, action: "FINDINGS_SAVED", targetType: "research_run", targetId: runId, details: { company_id: run.company_id, count: findings.length, labels: labelCounts(findings) } });
+      if (injectionFlagged) await store.audit({ orgId, actor: null, action: "INJECTION_FLAGGED", targetType: "research_run", targetId: runId, details: { company_id: run.company_id } });
+    },
+
+    /** M4: stores the score, or the reason there is none, for the company of this run (one current score per company). */
+    async saveScore(runId, outcome: ScoringOutcome): Promise<void> {
+      const run = await load(runId);
+      if (run.status !== "RESEARCHING") return;
+      const icp = await store.latestIcp(orgId);
+      await store.saveScore(orgId, run.company_id, runId, outcome, outcome.score?.icp_version ?? icp?.version ?? 1);
+      await store.audit({ orgId, actor: null, action: "SCORE_SAVED", targetType: "research_run", targetId: runId, details: { company_id: run.company_id, status: outcome.status, usable_facts: outcome.usable_facts } });
+      if (outcome.status === "NO_EVIDENCE") await store.audit({ orgId, actor: null, action: "NO_EVIDENCE_RECORDED", targetType: "research_run", targetId: runId, details: { company_id: run.company_id, usable_facts: outcome.usable_facts } });
     },
 
     async requeueOrFail(runId, reason): Promise<boolean> {

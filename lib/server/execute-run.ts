@@ -7,6 +7,8 @@
  * otherwise real Firecrawl (basic proxy, own wrapper) when FIRECRAWL_API_KEY is set.
  */
 import type { RunStorePort } from "@/lib/contracts";
+import { createAnthropicExtractor, type Extractor } from "@/lib/ai/client";
+import { createMockExtractor, FIXTURE_PROPOSALS } from "@/lib/ai/mock";
 import { createFirecrawlFetcher, type PageFetcher } from "@/lib/research/fetch/firecrawl";
 import { createMockPageFetcher, createMockRobotsFetch } from "@/lib/research/fetch/mock";
 import { systemClock, type Clock } from "@/lib/research/rate-limit";
@@ -14,11 +16,43 @@ import type { FetchLike } from "@/lib/research/robots";
 import { executeRun as realExecuteRun } from "@/lib/research/run-executor";
 import { ApiError } from "./errors";
 
-/** What the executor needs besides the store: the page reader, the robots reader and the clock. */
+/** What the executor needs besides the store: the page reader, the robots reader and the clock (and, from M4, an extractor). */
 export interface ExecuteRunDeps {
   fetchPage: PageFetcher;
   fetchRobots: FetchLike;
   clock: Clock;
+  /**
+   * M4: the page extractor chosen by AI_PROVIDER. Absent means "no extraction" (the M3 behaviour): the executor only enables extraction when
+   * it is given one (WS-AI, `lib/research/run-executor.ts`), so adding it here changes nothing until both PRs are merged.
+   */
+  extractor?: Extractor;
+}
+
+export type ExtractorFactory = (env: Record<string, string | undefined>) => Extractor | null;
+
+/**
+ * Extractor per AI_PROVIDER, behind one interface:
+ *  - `mock`: the fixture extractor (offline, free), development and live-test servers only;
+ *  - `claude-code`: the queue-backed extractor of WS-AI (one task per run, answered by Claude Code in development). Registered with
+ *    `registerExtractorFactory("claude-code", ...)` once WS-AI's piece exists; until then there is none;
+ *  - `anthropic`: the paid API extractor (`createAnthropicExtractor`); needs ANTHROPIC_API_KEY. Built and tested with fakes only.
+ * Anything else, or a provider without its piece or key, gives no extractor: no extraction, as in M3.
+ */
+const extractorFactories: Record<string, ExtractorFactory | undefined> = {
+  mock: () => createMockExtractor(FIXTURE_PROPOSALS),
+  anthropic: (env) => (env.ANTHROPIC_API_KEY ? createAnthropicExtractor({ apiKey: env.ANTHROPIC_API_KEY }) : null),
+  "claude-code": undefined,
+};
+
+/** The coordinator (or a test) plugs a provider's extractor in. Pass null to remove it. */
+export function registerExtractorFactory(provider: string, factory: ExtractorFactory | null): void {
+  extractorFactories[provider] = factory ?? undefined;
+}
+
+export function resolveExtractor(env: Record<string, string | undefined> = process.env): Extractor | null {
+  const provider = (env.AI_PROVIDER ?? "").trim().toLowerCase();
+  if (provider === "mock" && env.NODE_ENV === "production" && env.STOOL_ALLOW_DEV_PROVIDERS !== "1") return null; // same switch as the mock page readers
+  return extractorFactories[provider]?.(env) ?? null;
 }
 
 export type ExecuteRun = (runId: string, store: RunStorePort, deps: ExecuteRunDeps) => Promise<void>;
@@ -51,13 +85,16 @@ export function resolveRunDeps(env: Record<string, string | undefined> = process
     // MOCK_RUN_SLEEP_MS slows the mock clock (real waiting, capped per call) so a live test can cancel a run in the middle (AC33).
     const slow = Number(env.MOCK_RUN_SLEEP_MS ?? 0);
     const clock: Clock = slow > 0 ? { now: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, slow))) } : instantClock;
-    return { fetchPage: createMockPageFetcher().fetchPage, fetchRobots: createMockRobotsFetch(), clock };
+    const extractor = resolveExtractor(env);
+    return { fetchPage: createMockPageFetcher().fetchPage, fetchRobots: createMockRobotsFetch(), clock, ...(extractor ? { extractor } : {}) };
   }
   const key = env.FIRECRAWL_API_KEY;
   if (!key) throw new ApiError("AI_NOT_CONFIGURED", "Reading websites is not set up on this server yet. The administrator needs to add the website reader key.");
+  const extractor = resolveExtractor(env);
   return {
     fetchPage: createFirecrawlFetcher({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit) }),
     fetchRobots: ((input, init) => fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(10_000) })) as FetchLike,
     clock: systemClock,
+    ...(extractor ? { extractor } : {}),
   };
 }
