@@ -234,6 +234,9 @@ async function runClaimed(
     const injectionFlagged = hasWarning("INJECTION_TEXT_DETECTED");
     await store.saveFindings?.(runId, findings, injectionFlagged);
     log({ event: "findings", details: { outcome: "ok", count: findings.length, injection_flagged: injectionFlagged, message: STEP_TEXT.findings } });
+    const staleCount = findings.filter((f) => f.label === "STALE").length;
+    // PRD log event STALE_EVIDENCE (AC16): findings older than the freshness limit are kept visible but are not used.
+    if (staleCount > 0) log({ event: "evidence", details: { outcome: "stopped", code: "STALE_EVIDENCE", count: staleCount, message: "Findings older than your freshness limit were set aside" } });
 
     const note = injectionFlagged ? RUN_MESSAGES.injectionNote : "";
     const icpInput = claimed.icp.input;
@@ -266,6 +269,8 @@ async function runClaimed(
       return finish("RESEARCHED", "RESEARCHED", pages, `${RUN_MESSAGES.scored(outcome.usable_facts, s.met, s.not_met, s.unknown)}${note}`.slice(0, 300), false);
     }
     if (outcome.status === "NEEDS_RESOLUTION") return finish("NEEDS_RESOLUTION", "NEEDS_RESOLUTION", pages, RUN_MESSAGES.needsResolution, false);
+    // PRD log event INSUFFICIENT_EVIDENCE (AC15, AC16): fewer than 2 usable verified facts, so no score and no draft.
+    log({ event: "evidence", details: { outcome: "stopped", code: "INSUFFICIENT_EVIDENCE", usable_facts: outcome.usable_facts, message: "Fewer than 2 usable verified facts" } });
     const text = pagesRead === 0 ? RUN_MESSAGES.nothingReadable : RUN_MESSAGES.noEvidence(outcome.usable_facts);
     return finish("NO_EVIDENCE", "NO_EVIDENCE", pages, `${text}${note}`.slice(0, 300), false);
   };

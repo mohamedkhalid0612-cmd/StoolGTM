@@ -3,6 +3,7 @@
  * Fixtures are keyed by page URL; unknown pages return an empty proposal. A fixture may also be a function, or
  * a list of answers consumed in order (to simulate a bad answer followed by a good one).
  */
+import { getRegistrableDomain } from "../research/domain";
 import type { ExtractionPromptInput } from "./prompts";
 import type { Extractor } from "./client";
 
@@ -15,6 +16,28 @@ export interface MockExtractor extends Extractor {
   readonly calls: ExtractionPromptInput[];
 }
 
+/**
+ * A fixture site also answers for its sub-domains (`c2.conflict.example` is the same site as `conflict.example`): the first fixture key
+ * with the same registrable domain and the same path. Lets acceptance tests create several companies on one fixture site (a different
+ * normalized domain each time, so no DUPLICATE gate) and still get the fixture facts.
+ */
+export function sameSiteKey(pageUrl: string, keys: readonly string[]): string | undefined {
+  const parts = (u: string): { site: string | null; path: string } | null => {
+    try {
+      const x = new URL(u);
+      return { site: getRegistrableDomain(x.hostname), path: x.pathname.replace(/\/+$/, "") || "/" };
+    } catch {
+      return null;
+    }
+  };
+  const want = parts(pageUrl);
+  if (!want || !want.site) return undefined;
+  return keys.find((k) => {
+    const have = parts(k);
+    return have !== null && have.site === want.site && have.path === want.path;
+  });
+}
+
 export function createMockExtractor(fixtures: Record<string, MockFixture> = {}): MockExtractor {
   const calls: ExtractionPromptInput[] = [];
   const cursor = new Map<string, number>();
@@ -22,7 +45,7 @@ export function createMockExtractor(fixtures: Record<string, MockFixture> = {}):
     calls,
     async extract(input) {
       calls.push(input);
-      const f = fixtures[input.pageUrl];
+      const f = fixtures[input.pageUrl] ?? fixtures[sameSiteKey(input.pageUrl, Object.keys(fixtures)) ?? ""];
       if (f === undefined) return EMPTY_PROPOSAL;
       if (typeof f === "function") return (f as (i: ExtractionPromptInput) => Answer)(input);
       if (Array.isArray(f)) {

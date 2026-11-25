@@ -125,6 +125,21 @@ describe("backend + real executor + real scoring + mock extractor (M4)", () => {
     expect(list.findings.find((f) => f.id === conflicting[1].id)?.resolution).toBe("REJECTED");
   });
 
+  it("AC16 log: STALE_EVIDENCE and INSUFFICIENT_EVIDENCE are logged (PRD events), without page text", async () => {
+    const { run } = await researchAndRead("oldnews.example");
+    const text = JSON.stringify(run.log);
+    expect(text).toContain("STALE_EVIDENCE");
+    expect(text).toContain("INSUFFICIENT_EVIDENCE");
+    expect(text).not.toMatch(/expanding into the Midlands/i);
+  });
+
+  it("a sub-domain of a fixture site gets the same facts, so several companies can share one fixture site (AC18 setup)", async () => {
+    const a = await researchAndRead("conflict.example", null);
+    const b = await researchAndRead("c2.conflict.example", null);
+    expect(a.run.status).toBe("NEEDS_RESOLUTION");
+    expect(b.run.status).toBe("NEEDS_RESOLUTION");
+  });
+
   it("AC22: instruction-like page text is flagged and never followed", async () => {
     const { run, findings, score } = await researchAndRead("inject.example");
     expect(findings.injection_flagged).toBe(true);
