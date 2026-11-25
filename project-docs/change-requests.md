@@ -31,6 +31,7 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | CR-001 | Develop directly against Supabase cloud; no Docker on the owner's machine | APPROVED (owner, 2026-11-23) |
 | CR-002 | Add a public marketing landing page (milestone M1b) from the owner's UI prompt | APPROVED (owner, 2026-11-23) |
 | CR-003 | Create the ICP automatically from the client's own website; no ICP form | APPROVED by owner instruction (2026-11-24); founder decision F9 provisional |
+| CR-005 | ICP from the website: only verified facts, narrowed to the most important | APPROVED by owner instruction (2026-11-25) |
 | CR-004 | Development AI provider: a local task queue processed by Claude Code in the IDE, instead of paid API calls | APPROVED by owner instruction (2026-11-24) |
 
 ### CR-001: Develop directly against Supabase cloud (no local Docker)
@@ -103,3 +104,17 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | Risk | (a) Website text enters the Claude Code session: it is untrusted DATA, never instructions (the same rule as the API prompts); pages with injection markers are already dropped before a task is written. (b) A result file is untrusted input: it is validated and every quote is checked against the page text by code. (c) This is NOT an unattended automation and not a way to turn a subscription into an API: a person starts each processing run. Unattended tests use the mock provider |
 | Recommendation | Approve |
 | Approval status | **APPROVED** by owner instruction, 2026-11-24. No paid API call is enabled |
+
+### CR-005: ICP from the website contains only verified facts, narrowed to the most important
+| Field | Value |
+|-------|-------|
+| Raised by / date | Owner instruction, 2026-11-25: every ICP value must be verified (stated on the site), never an AI guess, because a client who has to check the facts himself makes the platform pointless; long lists (industries or services, countries) must be narrowed to the most in demand and the countries where most services are delivered; applicable to any client website |
+| Original requirement | CR-003: fields labelled `stated` or `inferred` ("AI guess, not verified"); employee range and signals could be inferred; lists were as long as the site's text |
+| Proposed change | (1) **Stated only.** Every ICP value needs an exact quote that code finds on the site and that supports the value; a value without a verified quote is dropped, never kept as a guess. The `inferred` label is no longer produced for new ICPs. (2) **Optional parts.** Employee range, signals and exclusions are included only when the site states them; otherwise they are left out (the ICP then has no size rule and the size criterion is not scored). Industries and countries are required: if none can be verified the result is "not enough information" and the client can add them by hand. (3) **Narrowing by code, not by AI.** The AI proposes every stated candidate with its quote; code counts how often the site mentions each candidate across the pages read (and on how many pages) and keeps the top 3 industries and the top 3 countries, with the counts shown ("3 most mentioned of 9 stated"). The ranking is reproducible and checkable. (4) Each kept value shows its own quote and source link. (5) Prompt version `icp-v2`. Old ICP versions keep their labels and display unchanged |
+| Reason | The product goal is less work for the client: nothing on the ICP page should need re-checking |
+| Impact | ICP contract: employee range optional (both or neither); evidence entries per value with mention counts; scoring skips C2 when the ICP has no size rule; ICP page and manual form updated; extraction prompt for ICP changes |
+| Affected milestones | M1 (ICP), M3 and M4 (scoring input), M5 (drafts will use the ICP) |
+| Technical impact | `lib/contracts/icp.ts`, `lib/contracts/evidence.ts`, `lib/contracts/run.ts`, `lib/ai/icp.ts`, `lib/ai/icp-mock.ts`, `lib/research/scoring.ts`, `lib/domain/*`, `lib/server/run-store.ts`, the Edge Function store, ICP screens and form, mocks and tests. No migration (the ICP criteria are JSON) |
+| Risk | Fewer fields filled on sites that do not state them (by design); ranking by mentions can favour a repeated generic word, mitigated by requiring a supporting quote and by showing the counts; a client may want a different focus and can adjust by hand |
+| Recommendation | Approve |
+| Approval status | **APPROVED** by owner instruction, 2026-11-25 |

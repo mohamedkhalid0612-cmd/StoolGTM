@@ -81,8 +81,9 @@ export const ScoringInput = z.object({
   icp: z.object({
     industries: z.array(z.string()),
     countries: z.array(z.string()),
-    employees_min: z.number().int(),
-    employees_max: z.number().int(),
+    /** Absent when the ICP has no size rule (CR-005): C2_size is then not scored. */
+    employees_min: z.number().int().optional(),
+    employees_max: z.number().int().optional(),
     signals: z.array(z.enum(["expansion", "hiring"])),
     exclusions: z.array(z.string()),
     freshness_months: z.number().int().min(1),

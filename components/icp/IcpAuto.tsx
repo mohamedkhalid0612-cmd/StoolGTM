@@ -64,12 +64,29 @@ export function WaitingForAi({ info }: { info: WaitingInfo }) {
 }
 
 const FIELD_LABEL: Record<IcpEvidence["field"], string> = {
-  industries: "Industries",
-  countries: "Countries",
+  industries: "Industries and services",
+  countries: "Customer countries",
   employees: "Company size",
   signals: "Signals",
   exclusions: "Exclusions",
 };
+
+const NOT_STATED: Record<IcpEvidence["field"], string> = {
+  industries: "Not stated on your website.",
+  countries: "Not stated on your website.",
+  employees: "Your website does not state a customer size, so size is not used.",
+  signals: "Your website does not state this, so it is not used.",
+  exclusions: "Your website does not say what you do not serve.",
+};
+
+function countryLabel(code: string): string {
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "region" }).of(code);
+    return name && name !== code ? `${name} (${code})` : code;
+  } catch {
+    return code;
+  }
+}
 
 function valueOf(v: IcpVersion, field: IcpEvidence["field"]): string {
   const c = v.criteria;
@@ -77,9 +94,9 @@ function valueOf(v: IcpVersion, field: IcpEvidence["field"]): string {
     case "industries":
       return c.industries.join(", ");
     case "countries":
-      return c.countries.join(", ");
+      return c.countries.map(countryLabel).join(", ");
     case "employees":
-      return `${c.employees_min} to ${c.employees_max} employees`;
+      return c.employees_min !== undefined && c.employees_max !== undefined ? `${c.employees_min} to ${c.employees_max} employees` : "Not set";
     case "signals":
       return c.signals.length ? c.signals.join(", ") : "None";
     case "exclusions":
@@ -87,10 +104,104 @@ function valueOf(v: IcpVersion, field: IcpEvidence["field"]): string {
   }
 }
 
-/** The current ICP with, for each answer, what backs it: a verified quote from the client's site, or an AI guess. */
+function Quote({ ev }: { ev: IcpEvidence }) {
+  if (!ev.snippet) return null;
+  return (
+    <blockquote className="mt-2 border-l-4 border-line pl-3 text-sm text-muted-aa">
+      &ldquo;{ev.snippet}&rdquo;
+      {ev.source_url ? (
+        <>
+          {" "}
+          <a href={ev.source_url} target="_blank" rel="noopener noreferrer">
+            View source<span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        </>
+      ) : null}
+    </blockquote>
+  );
+}
+
+/** CR-005 layout: every kept value with its own quote and how often your site mentions it. Nothing here is a guess. */
+function VerifiedFields({ version }: { version: IcpVersion }) {
+  const fields = Object.keys(FIELD_LABEL) as IcpEvidence["field"][];
+  return (
+    <dl className="space-y-4">
+      {fields.map((f) => {
+        const entries = version.evidence.filter((e) => e.field === f);
+        const candidates = Math.max(0, ...entries.map((e) => e.candidates ?? 0));
+        return (
+          <div key={f} className="rounded-control border border-line bg-background p-3">
+            <dt className="flex flex-wrap items-center gap-2 text-sm text-muted-aa">
+              {FIELD_LABEL[f]}
+              {entries.length > 0 ? <Badge tone="success" icon={Globe} label="Verified on your website" description="Every item below has a quote on your website that code has checked." /> : null}
+            </dt>
+            {entries.length === 0 ? (
+              <dd className="mt-1 text-sm text-muted-aa">{NOT_STATED[f]}</dd>
+            ) : (
+              <>
+                {candidates > entries.length ? (
+                  <p className="mt-1 text-sm text-muted-aa">
+                    The {entries.length} most mentioned of {candidates} that your website states.
+                  </p>
+                ) : null}
+                <dd className="mt-2 space-y-3">
+                  {entries.map((e) => (
+                    <div key={`${e.field}-${e.value}`}>
+                      <p className="text-base text-ink">
+                        {f === "countries" && e.value ? countryLabel(e.value) : (e.value ?? "")}
+                        {e.mentions !== undefined && e.mentions > 0 ? (
+                          <span className="ml-2 text-sm text-muted-aa">
+                            mentioned {e.mentions} time{e.mentions === 1 ? "" : "s"}
+                            {e.pages ? ` on ${e.pages} page${e.pages === 1 ? "" : "s"}` : ""}
+                          </span>
+                        ) : null}
+                      </p>
+                      <Quote ev={e} />
+                    </div>
+                  ))}
+                </dd>
+              </>
+            )}
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+/** Older website ICPs (before CR-005) have one entry per field and may carry "AI guess" labels: shown as they were saved. */
+function LegacyFields({ version, fromWebsite }: { version: IcpVersion; fromWebsite: boolean }) {
+  const fields = Object.keys(FIELD_LABEL) as IcpEvidence["field"][];
+  return (
+    <dl className="space-y-4">
+      {fields.map((f) => {
+        const ev = version.evidence.find((e) => e.field === f);
+        return (
+          <div key={f} className="rounded-control border border-line bg-background p-3">
+            <dt className="flex flex-wrap items-center gap-2 text-sm text-muted-aa">
+              {FIELD_LABEL[f]}
+              {fromWebsite && ev ? (
+                ev.basis === "stated" ? (
+                  <Badge tone="success" icon={Globe} label="From your website" description="A quote on your website supports this." />
+                ) : (
+                  <Badge tone="warning" icon={Lightbulb} label="AI guess, not verified" description="No quote on your website says this. Check it." />
+                )
+              ) : null}
+            </dt>
+            <dd className="mt-1 text-base text-ink">{valueOf(version, f)}</dd>
+            {ev?.basis === "stated" ? <Quote ev={ev} /> : null}
+            {ev?.basis === "inferred" && ev.note ? <p className="mt-2 text-sm text-muted-aa">{ev.note}</p> : null}
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+/** The current ICP. A website ICP shows only verified values, each with its quote; a hand-entered one shows its values. */
 export function IcpSummaryCard({ version }: { version: IcpVersion }) {
   const fromWebsite = version.source === "website";
-  const fields = Object.keys(FIELD_LABEL) as IcpEvidence["field"][];
+  const verifiedLayout = fromWebsite && version.evidence.some((e) => e.value !== undefined);
   return (
     <Card aria-labelledby="icp-summary-heading">
       <div className="mb-1 flex flex-wrap items-center gap-3">
@@ -100,44 +211,26 @@ export function IcpSummaryCard({ version }: { version: IcpVersion }) {
         <Badge tone="success" icon={CircleCheck} label={`Version ${version.version}`} description="Research and scoring use this version." />
       </div>
       <p className="mb-4 text-sm text-muted-aa">
-        {fromWebsite
-          ? "Created automatically from your website. Research already uses it. Check it and adjust only what looks wrong."
-          : "Entered by hand. Research uses it."}
+        {verifiedLayout
+          ? "Created automatically from your website. Every item is stated on your site and backed by a quote that was checked, so there is nothing to verify yourself. Research already uses it."
+          : fromWebsite
+            ? "Created automatically from your website (an earlier version of the method: items marked as AI guesses were not verified). Read your website again for a fully verified version."
+            : "Entered by hand. Research uses it."}
       </p>
-      <dl className="space-y-4">
-        {fields.map((f) => {
-          const ev = version.evidence.find((e) => e.field === f);
-          return (
+      {verifiedLayout ? (
+        <VerifiedFields version={version} />
+      ) : fromWebsite ? (
+        <LegacyFields version={version} fromWebsite />
+      ) : (
+        <dl className="space-y-4">
+          {(Object.keys(FIELD_LABEL) as IcpEvidence["field"][]).map((f) => (
             <div key={f} className="rounded-control border border-line bg-background p-3">
-              <dt className="flex flex-wrap items-center gap-2 text-sm text-muted-aa">
-                {FIELD_LABEL[f]}
-                {fromWebsite && ev ? (
-                  ev.basis === "stated" ? (
-                    <Badge tone="success" icon={Globe} label="From your website" description="A quote on your website supports this." />
-                  ) : (
-                    <Badge tone="warning" icon={Lightbulb} label="AI guess, not verified" description="No quote on your website says this. Check it." />
-                  )
-                ) : null}
-              </dt>
+              <dt className="text-sm text-muted-aa">{FIELD_LABEL[f]}</dt>
               <dd className="mt-1 text-base text-ink">{valueOf(version, f)}</dd>
-              {ev?.basis === "stated" && ev.snippet ? (
-                <blockquote className="mt-2 border-l-4 border-line pl-3 text-sm text-muted-aa">
-                  &ldquo;{ev.snippet}&rdquo;
-                  {ev.source_url ? (
-                    <>
-                      {" "}
-                      <a href={ev.source_url} target="_blank" rel="noopener noreferrer">
-                        View source<span className="sr-only"> (opens in a new tab)</span>
-                      </a>
-                    </>
-                  ) : null}
-                </blockquote>
-              ) : null}
-              {ev?.basis === "inferred" && ev.note ? <p className="mt-2 text-sm text-muted-aa">{ev.note}</p> : null}
             </div>
-          );
-        })}
-      </dl>
+          ))}
+        </dl>
+      )}
     </Card>
   );
 }

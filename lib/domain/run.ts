@@ -42,7 +42,8 @@ export function readCaps(raw: unknown): { research_runs_per_month: number; pages
 
 /** The ICP as short plain-text criteria for the executor (no secrets, no page text). */
 export function icpCriteriaStrings(c: IcpInput): string[] {
-  const out = [`Industries: ${c.industries.join(", ")}`, `Countries: ${c.countries.join(", ")}`, `Employees: ${c.employees_min} to ${c.employees_max}`];
+  const out = [`Industries: ${c.industries.join(", ")}`, `Countries: ${c.countries.join(", ")}`];
+  if (c.employees_min !== undefined && c.employees_max !== undefined) out.push(`Employees: ${c.employees_min} to ${c.employees_max}`);
   if (c.signals.length > 0) out.push(`Signals: ${c.signals.join(", ")}`);
   if (c.exclusions.length > 0) out.push(`Exclusions: ${c.exclusions.join(", ")}`);
   return out;

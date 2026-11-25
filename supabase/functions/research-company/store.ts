@@ -28,12 +28,13 @@ function icpInput(criteria: Record<string, unknown>, freshnessMonths: number): N
   const industries = list(criteria.industries);
   const min = criteria.employees_min;
   const max = criteria.employees_max;
-  if (industries.length === 0 || typeof min !== "number" || typeof max !== "number") return undefined;
+  // CR-005: the size range is optional; both numbers or neither.
+  const hasSize = typeof min === "number" && typeof max === "number";
+  if (industries.length === 0) return undefined;
   return {
     industries,
     countries: list(criteria.countries),
-    employees_min: min,
-    employees_max: max,
+    ...(hasSize ? { employees_min: min as number, employees_max: max as number } : {}),
     signals: list(criteria.signals).filter((x): x is "expansion" | "hiring" => x === "expansion" || x === "hiring"),
     exclusions: list(criteria.exclusions),
     freshness_months: freshnessMonths,

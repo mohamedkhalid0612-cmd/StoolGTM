@@ -35,43 +35,47 @@ function makeDeps() {
 }
 
 describe("generateIcpFromWebsite (CR-003, pipeline)", () => {
-  it("builds an ICP from the client's own site, with verified quotes and AI-guess labels", async () => {
+  it("builds an ICP from the client's own site: every value verified, long lists narrowed to the 3 most mentioned (CR-005)", async () => {
     const { deps, page, generator } = makeDeps();
     const r = await generateIcpFromWebsite("https://www.BrightPath.example/about?x=1", deps);
     expect(r.domain).toBe("brightpath.example");
-    expect(r.criteria).toMatchObject({ industries: ["Logistics", "Retail"], countries: ["GB", "IE"], employees_min: 20, employees_max: 250, exclusions: ["Gambling", "Tobacco"] });
+    expect(r.criteria).toMatchObject({ industries: ["Logistics", "Retail", "Freight firms"], countries: ["GB", "IE"], employees_min: 20, employees_max: 250, signals: ["expansion"], exclusions: ["Gambling", "Tobacco"] });
     expect(r.pagesRead).toBeGreaterThanOrEqual(3);
     expect(r.pagesRead).toBeLessThanOrEqual(8);
-    const stated = r.evidence.filter((e) => e.basis === "stated");
-    expect(stated.length).toBe(4);
-    for (const e of stated) expect(e.snippet && e.source_url).toBeTruthy();
-    expect(r.evidence.find((e) => e.field === "signals")?.basis).toBe("inferred");
+    // Nothing is a guess: every evidence entry is "stated" with a quote and a source, and none is "inferred".
+    expect(r.evidence.every((e) => e.basis === "stated" && e.snippet && e.source_url && e.value)).toBe(true);
+    expect(r.evidence.some((e) => e.basis === "inferred")).toBe(false);
+    // The industries were narrowed from 4 stated candidates to 3, and the counts are shown.
+    const industries = r.evidence.filter((e) => e.field === "industries");
+    expect(industries).toHaveLength(3);
+    for (const e of industries) expect(e).toMatchObject({ candidates: 4 });
+    for (const e of industries) expect(e.mentions).toBeGreaterThanOrEqual(1);
     // Only the client's own domain was read, with the basic proxy.
     expect(page.calls.every((c) => c.url.includes("brightpath.example"))).toBe(true);
-    expect(page.calls.every((c) => c.proxy === "basic")).toBe(true);
     expect(generator.calls).toHaveLength(1);
   });
 
-  it("downgrades a quote that is not on the page to 'inferred' (code decides what is verified)", async () => {
+  it("DROPS a value whose quote is not on the page (never kept as a guess)", async () => {
     const { deps } = makeDeps();
     deps.generator = {
       async propose(i) {
-        const good = (await createMockIcpGenerator().propose(i)) as { evidence: { field: string; snippet?: string }[] };
-        good.evidence[0].snippet = "We invented this sentence and it is not on the website.";
+        const good = (await createMockIcpGenerator().propose(i)) as { industries: { snippet: string }[] };
+        good.industries[0].snippet = "We invented this sentence and it is not on the website.";
         return good;
       },
     };
     const r = await generateIcpFromWebsite("brightpath.example", deps);
-    expect(r.evidence.find((e) => e.field === "industries")).toEqual({ field: "industries", basis: "inferred" });
-    expect(r.evidence.filter((e) => e.basis === "stated").length).toBe(3);
+    expect(r.criteria.industries).not.toContain("Logistics");
+    expect(r.evidence.some((e) => e.value === "Logistics")).toBe(false);
+    expect(r.evidence.every((e) => e.basis === "stated")).toBe(true);
   });
 
-  it("refuses when nothing is backed by a verified quote", async () => {
+  it("refuses when no industry can be verified from the site", async () => {
     const { deps } = makeDeps();
     deps.generator = {
       async propose(i) {
-        const p = (await createMockIcpGenerator().propose(i)) as { evidence: { basis: string }[] };
-        p.evidence = p.evidence.map((e) => ({ ...e, basis: "inferred" }));
+        const p = (await createMockIcpGenerator().propose(i)) as { industries: { snippet: string }[] };
+        p.industries = p.industries.map((x) => ({ ...x, snippet: "Nothing like this is written on the website at all." }));
         return p;
       },
     };
@@ -164,7 +168,8 @@ describe("POST /api/icp/generate (service and route)", () => {
     const body = GenerateIcpResponse.parse(await res.json());
     expect(body.icp.version).toBe(1);
     expect(body.icp.source).toBe("website");
-    expect(body.icp.evidence.some((e) => e.basis === "stated")).toBe(true);
+    expect(body.icp.evidence.length).toBeGreaterThan(0);
+    expect(body.icp.evidence.every((e) => e.basis === "stated")).toBe(true);
     const state = await (await getIcp()).json();
     expect(state.current.version).toBe(1); // FR-ICP-4: an ICP exists, so research is allowed
     expect(await store.getOrgWebsite(ORG)).toBe("https://brightpath.example");

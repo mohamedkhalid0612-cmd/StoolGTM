@@ -110,8 +110,7 @@ function sizeResult(r: { lo: number; hi: number }, min: number, max: number): Cr
 
 const describeCount = (r: { lo: number; hi: number }): string => (r.lo === r.hi ? `${r.lo}` : `${r.lo} to ${r.hi}`);
 
-function sizeCriterion(input: ScoringInput, usable: Finding[], all: Finding[]): Criterion {
-  const { employees_min: min, employees_max: max } = input.icp;
+function sizeCriterion(input: ScoringInput, usable: Finding[], all: Finding[], min: number, max: number): Criterion {
   const verified = usable
     .filter((f) => f.field === "employee_count")
     .map((f) => ({ f, r: parseEmployeeRange(f.claim) }))
@@ -174,7 +173,9 @@ export function computeScore(input: ScoringInput): ScoringOutcome {
   const findings = markConflicts(applyFreshness(input.findings, today, input.icp.freshness_months), factValue);
   const usable = findings.filter(isUsable);
 
-  const conflicts = openConflicts(findings);
+  // CR-005: an ICP without a size rule has no C2_size criterion, so a disagreement about employee counts cannot block scoring.
+  const hasSize = input.icp.employees_min !== undefined && input.icp.employees_max !== undefined;
+  const conflicts = openConflicts(findings).filter((f) => f !== "employee_count" || hasSize);
   if (conflicts.length > 0) {
     const what = conflicts.map((f) => FIELD_WORDS[f] ?? f).join(" and ");
     return {
@@ -197,7 +198,8 @@ export function computeScore(input: ScoringInput): ScoringOutcome {
     };
   }
 
-  const criteria: Criterion[] = [industryCriterion(input, usable), sizeCriterion(input, usable, findings)];
+  const criteria: Criterion[] = [industryCriterion(input, usable)];
+  if (hasSize) criteria.push(sizeCriterion(input, usable, findings, input.icp.employees_min as number, input.icp.employees_max as number));
   if (input.icp.signals.includes("expansion")) criteria.push(signalCriterion("C3_expansion", "expansion", usable, findings, input.icp.freshness_months));
   if (input.icp.signals.includes("hiring")) criteria.push(signalCriterion("C4_hiring", "hiring", usable, findings, input.icp.freshness_months));
 

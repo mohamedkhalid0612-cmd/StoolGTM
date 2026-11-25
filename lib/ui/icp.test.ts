@@ -38,10 +38,26 @@ describe("ICP form validation (FR-ICP-1, T-M1-05)", () => {
     if (!r.ok) {
       expect(r.errors.industries).toBe("Add at least one industry");
       expect(r.errors.countries).toBe("Add at least one country");
-      expect(r.errors.employeesMin).toBe("Enter the minimum number of employees");
-      expect(r.errors.employeesMax).toBe("Enter the maximum number of employees");
+      expect(r.errors.employeesMin).toBeUndefined(); // CR-005: the size range is optional
+      expect(r.errors.employeesMax).toBeUndefined();
       expect(r.errors.freshnessMonths).toBeUndefined();
     }
+  });
+
+  it("the size range is optional: both blank is valid and the ICP has no size rule (CR-005)", () => {
+    const r = validateIcpForm({ ...valid, employeesMin: "", employeesMax: "" });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.input.employees_min).toBeUndefined();
+      expect(r.input.employees_max).toBeUndefined();
+    }
+  });
+
+  it("only one of minimum and maximum is an error on the missing one", () => {
+    const a = validateIcpForm({ ...valid, employeesMin: "", employeesMax: "500" });
+    expect(!a.ok && a.errors.employeesMin).toBe("Enter the minimum too, or clear the maximum");
+    const b = validateIcpForm({ ...valid, employeesMin: "20", employeesMax: "" });
+    expect(!b.ok && b.errors.employeesMax).toBe("Enter the maximum too, or clear the minimum");
   });
 
   it("rejects a minimum above the maximum on the minimum field", () => {

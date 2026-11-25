@@ -104,8 +104,8 @@ export interface ClaimedRun {
     input?: {
       industries: string[];
       countries: string[];
-      employees_min: number;
-      employees_max: number;
+      employees_min?: number;
+      employees_max?: number;
       signals: ("expansion" | "hiring")[];
       exclusions: string[];
       freshness_months: number;

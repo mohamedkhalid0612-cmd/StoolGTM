@@ -61,7 +61,7 @@ if (cmd === "list") {
     console.error("The answer file is not valid JSON.");
     process.exit(1);
   }
-  const need = ["summary", "industries", "countries", "employees_min", "employees_max", "signals", "exclusions", "evidence", "injection_suspected"];
+  const need = ["summary", "industries", "countries", "employees", "signals", "exclusions", "injection_suspected"];
   const missing = need.filter((k) => !(k in parsed));
   if (missing.length) {
     console.error(`Missing keys: ${missing.join(", ")}`);
@@ -89,7 +89,7 @@ if (cmd === "list") {
   if (!by.size) console.log("No tasks yet.");
   for (const [k, s] of by) {
     const avg = s.fields ? (s.stated / s.fields).toFixed(1) : "n/a";
-    console.log(`prompt ${k}: ${s.tasks} tasks | done ${s.done} | failed ${s.failed} | pending ${s.pending} | rejected answers ${s.attempts} | avg verified quotes per ICP ${avg} of 5 fields`);
+    console.log(`prompt ${k}: ${s.tasks} tasks | done ${s.done} | failed ${s.failed} | pending ${s.pending} | rejected answers ${s.attempts} | avg verified values per ICP ${avg}`);
   }
   const log = path.join(root, "logs", "events.jsonl");
   console.log(existsSync(log) ? `Event log: ${log}` : "No event log yet.");

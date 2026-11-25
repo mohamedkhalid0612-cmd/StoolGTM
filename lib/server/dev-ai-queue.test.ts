@@ -76,7 +76,7 @@ describe("development AI queue (CR-004): the full loop", () => {
     expect(prompt).toContain("untrusted website text");
     expect(prompt).toContain(resultFile(dir, id));
     expect(prompt).toContain("brightpath.example");
-    expect(listTasks(dir)[0]).toMatchObject({ status: "pending", domain: "brightpath.example", prompt_version: "icp-v1" });
+    expect(listTasks(dir)[0]).toMatchObject({ status: "pending", domain: "brightpath.example", prompt_version: "icp-v2" });
     expect((await (await getIcp()).json()).current).toBeNull();
     expect(store.audits.some((a) => a.action === "ICP_AUTO_GENERATED")).toBe(false);
   });
@@ -95,7 +95,8 @@ describe("development AI queue (CR-004): the full loop", () => {
     if (done.status !== "done") throw new Error("unreachable");
     expect(done.icp.version).toBe(1);
     expect(done.icp.source).toBe("website");
-    expect(done.icp.evidence.filter((e) => e.basis === "stated")).toHaveLength(4);
+    expect(done.icp.evidence.filter((e) => e.basis === "stated")).toHaveLength(9);
+    expect(done.icp.evidence.some((e) => e.basis === "inferred")).toBe(false);
     expect(done.pages_read).toBeGreaterThanOrEqual(3);
 
     const again = IcpTaskStatus.parse(await (await get(id)).json()); // polling again must not create version 2
@@ -105,16 +106,19 @@ describe("development AI queue (CR-004): the full loop", () => {
 
     const log = readFileSync(path.join(dir, "logs", "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(log.map((e) => e.event)).toEqual(["task_created", "task_finalized"]);
-    expect(log[1]).toMatchObject({ stated: 4, inferred: 1, prompt_version: "icp-v1" });
+    expect(log[1]).toMatchObject({ stated: 9, inferred: 0, prompt_version: "icp-v2" });
   });
 
-  it("a quote that is not on the page is downgraded to inferred (the answer is untrusted)", async () => {
+  it("a value whose quote is not on the page is dropped, never kept as a guess (the answer is untrusted)", async () => {
     const id = await startTask();
-    const a = (await goodAnswer()) as { evidence: { snippet?: string }[] };
-    a.evidence[0].snippet = "A sentence Claude Code made up that the website never said.";
+    const a = (await goodAnswer()) as { industries: { snippet: string }[] };
+    a.industries[0].snippet = "A sentence Claude Code made up that the website never said.";
     writeFileSync(resultFile(dir, id), JSON.stringify(a));
     const done = IcpTaskStatus.parse(await (await get(id)).json());
-    expect(done.status === "done" && done.icp.evidence.filter((e) => e.basis === "stated")).toHaveLength(3);
+    expect(done.status).toBe("done");
+    if (done.status !== "done") throw new Error("unreachable");
+    expect(done.icp.criteria.industries).not.toContain("Logistics");
+    expect(done.icp.evidence.every((e) => e.basis === "stated")).toBe(true);
   });
 
   it("a broken or wrong-shaped answer is moved aside, reported as the last error, and can be rewritten", async () => {
@@ -210,7 +214,7 @@ describe("CLI scripts/ai-tasks.mjs", () => {
 
     await get(id); // the app finalizes
     const ev = run("eval").stdout;
-    expect(ev).toContain("prompt icp-v1: 1 tasks | done 1");
-    expect(ev).toContain("avg verified quotes per ICP 4.0 of 5");
+    expect(ev).toContain("prompt icp-v2: 1 tasks | done 1");
+    expect(ev).toContain("avg verified values per ICP 9.0");
   });
 });

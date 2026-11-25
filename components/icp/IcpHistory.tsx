@@ -18,7 +18,7 @@ function Summary({ v }: { v: IcpVersion }) {
   const rows: [string, string][] = [
     ["Industries", c.industries.join(", ")],
     ["Countries", c.countries.join(", ")],
-    ["Employees", `${c.employees_min} to ${c.employees_max}`],
+    ["Employees", c.employees_min !== undefined && c.employees_max !== undefined ? `${c.employees_min} to ${c.employees_max}` : "Not stated"],
     ["Signals", c.signals.length ? c.signals.join(", ") : "None"],
     ["Exclusions", c.exclusions.length ? c.exclusions.join(", ") : "None"],
     ["Freshness", `${c.freshness_months} months`],

@@ -47,8 +47,8 @@ export function icpToForm(criteria: IcpInput): IcpFormValues {
   return {
     industries: [...criteria.industries],
     countries: [...criteria.countries],
-    employeesMin: String(criteria.employees_min),
-    employeesMax: String(criteria.employees_max),
+    employeesMin: criteria.employees_min === undefined ? "" : String(criteria.employees_min),
+    employeesMax: criteria.employees_max === undefined ? "" : String(criteria.employees_max),
     signals: [...criteria.signals],
     exclusions: [...criteria.exclusions],
     freshnessMonths: String(criteria.freshness_months),
@@ -75,15 +75,24 @@ export function validateIcpForm(values: IcpFormValues): IcpValidation {
     return Number(text);
   };
 
-  const employeesMin = parseCount(values.employeesMin, "employeesMin", "Enter the minimum number of employees", "Use a whole number of 1 or more");
-  const employeesMax = parseCount(values.employeesMax, "employeesMax", "Enter the maximum number of employees", "Use a whole number of 1 or more");
+  // CR-005: the size range is optional. Both numbers, or neither (then the ICP has no size rule and size is not scored).
+  const minBlank = values.employeesMin.trim() === "";
+  const maxBlank = values.employeesMax.trim() === "";
+  let employeesMin: number | undefined;
+  let employeesMax: number | undefined;
+  if (minBlank !== maxBlank) {
+    if (minBlank) errors.employeesMin = "Enter the minimum too, or clear the maximum";
+    else errors.employeesMax = "Enter the maximum too, or clear the minimum";
+  } else if (!minBlank) {
+    employeesMin = parseCount(values.employeesMin, "employeesMin", "Enter the minimum number of employees", "Use a whole number of 1 or more");
+    employeesMax = parseCount(values.employeesMax, "employeesMax", "Enter the maximum number of employees", "Use a whole number of 1 or more");
+  }
   const freshness = parseCount(values.freshnessMonths, "freshnessMonths", "Enter how many months of evidence to accept", "Use a whole number of months, 1 to 60");
 
   const parsed = IcpInput.safeParse({
     industries: values.industries,
     countries: values.countries,
-    employees_min: employeesMin ?? 1,
-    employees_max: employeesMax ?? 1,
+    ...(employeesMin !== undefined && employeesMax !== undefined ? { employees_min: employeesMin, employees_max: employeesMax } : {}),
     signals: values.signals,
     exclusions: values.exclusions,
     freshness_months: freshness ?? 12,
@@ -113,10 +122,10 @@ export interface IcpRule {
  * Countries and exclusions are gates and filters, not scored criteria, so they are listed separately.
  */
 export function icpRules(input: IcpInput): IcpRule[] {
-  const rules: IcpRule[] = [
-    { criterionId: "C1_industry", title: "Industry", rule: `Industry is one of: ${input.industries.join(", ")}` },
-    { criterionId: "C2_size", title: "Company size", rule: `Employees between ${input.employees_min} and ${input.employees_max}` },
-  ];
+  const rules: IcpRule[] = [{ criterionId: "C1_industry", title: "Industry", rule: `Industry is one of: ${input.industries.join(", ")}` }];
+  if (input.employees_min !== undefined && input.employees_max !== undefined) {
+    rules.push({ criterionId: "C2_size", title: "Company size", rule: `Employees between ${input.employees_min} and ${input.employees_max}` });
+  }
   if (input.signals.includes("expansion")) {
     rules.push({ criterionId: "C3_expansion", title: "Expansion signal", rule: `Cited expansion evidence from the last ${input.freshness_months} months` });
   }

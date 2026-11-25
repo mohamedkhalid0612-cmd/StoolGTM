@@ -334,3 +334,23 @@ describe("rule: summary, fact IDs, explanations", () => {
     }
   });
 });
+
+describe("rule: an ICP without a size rule (CR-005)", () => {
+  const noSize = { employees_min: undefined, employees_max: undefined };
+  const facts = [industry("Freight and logistics company"), fact({ claim: "Opening a new depot", signal_type: "expansion" })];
+
+  it("has no C2_size criterion, and nothing about size is scored or counted", () => {
+    const r = computeScore(input(facts, { icp: noSize, employees: 120 }));
+    expect(r.status).toBe("SCORED");
+    expect(r.score!.criteria.map((c) => c.id)).toEqual(["C1_industry", "C3_expansion", "C4_hiring"]);
+    expect(r.score!.summary.met + r.score!.summary.not_met + r.score!.summary.unknown).toBe(3);
+  });
+
+  it("a disagreement about employee counts does not block scoring when size is not a rule", () => {
+    const conflicting = [...facts, staff(120), staff(300)];
+    const without = computeScore(input(conflicting, { icp: noSize }));
+    expect(without.status).toBe("SCORED");
+    const withSize = computeScore(input(conflicting));
+    expect(withSize.status).toBe("NEEDS_RESOLUTION"); // with a size rule the same facts still need a reviewer (AC17, AC18)
+  });
+});
