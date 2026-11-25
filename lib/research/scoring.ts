@@ -37,7 +37,12 @@ type Criterion = NonNullable<ScoringOutcome["score"]>["criteria"][number];
 
 const isUsable = (f: Finding): boolean => f.label === "VERIFIED_SOURCE" || f.label === "REGISTRY";
 const lower = (s: string): string => s.toLowerCase();
-const mentions = (text: string, term: string): boolean => term.trim() !== "" && lower(text).includes(lower(term.trim()));
+/** Whole-word match, so a short term such as "AI" does not match "email" or "maintain" (M4 audit 2026-11-25). */
+const mentions = (text: string, term: string): boolean => {
+  const t = lower(term.trim());
+  if (t === "") return false;
+  return new RegExp(`(?<![a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`).test(lower(text));
+};
 
 /** Applies the freshness rule: a dated VERIFIED_SOURCE or REGISTRY fact older than the limit is STALE. */
 function applyFreshness(findings: Finding[], today: Date, months: number): Finding[] {

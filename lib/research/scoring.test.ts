@@ -335,6 +335,19 @@ describe("rule: summary, fact IDs, explanations", () => {
   });
 });
 
+describe("rule: industry and exclusion terms match whole words (M4 audit)", () => {
+  it('the term "AI" does not match "email" or "maintain"', () => {
+    const facts = [industry("We email and maintain accounts"), fact({ claim: "Opening a new depot", signal_type: "expansion" })];
+    const r = computeScore(input(facts, { icp: { industries: ["AI"], exclusions: [] } }));
+    expect(r.score!.criteria.find((c) => c.id === "C1_industry")!.result).not.toBe("MET");
+  });
+  it("a real whole-word mention still matches", () => {
+    const facts = [industry("Freight and logistics company"), fact({ claim: "Opening a new depot", signal_type: "expansion" })];
+    const r = computeScore(input(facts));
+    expect(r.score!.criteria.find((c) => c.id === "C1_industry")!.result).toBe("MET");
+  });
+});
+
 describe("rule: an ICP without a size rule (CR-005)", () => {
   const noSize = { employees_min: undefined, employees_max: undefined };
   const facts = [industry("Freight and logistics company"), fact({ claim: "Opening a new depot", signal_type: "expansion" })];

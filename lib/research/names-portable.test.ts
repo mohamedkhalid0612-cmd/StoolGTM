@@ -37,8 +37,12 @@ describe("employee counts in claims", () => {
     ["Between 50 and 100 employees", 50, 100],
     ["Team of 50-100 people", 50, 100],
     ["Founded 2009, now 80 colleagues", 80, 80],
+    ["Over 1.2k employees worldwide", 1200, 1200],
+    ["5K staff", 5000, 5000],
+    ["Between 2k and 3k people", 2000, 3000],
   ])("%s", (text, lo, hi) => expect(parseEmployeeRange(text)).toEqual({ lo, hi }));
   it("no number, no guess", () => expect(parseEmployeeRange("A large team")).toBeNull());
+  it("a decimal is never read as its integer part", () => expect(parseEmployeeRange("Rated 4.8 stars")).toBeNull());
   it("the conflict value of employee_count ignores other numbers in the claim", () => {
     const f = (claim: string): Finding => ({ id: claim, claim, field: "employee_count", label: "VERIFIED_SOURCE", source_url: "https://x.example/", retrieved_at: "2026-11-25T10:00:00.000Z", snippet: "s" });
     expect(factValue(f("Employs 120 people across 3 depots"))).toBe(factValue(f("Has 120 employees")));

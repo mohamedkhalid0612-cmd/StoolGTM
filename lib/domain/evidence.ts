@@ -27,9 +27,14 @@ export interface StoredScore {
 
 const iso = (s: string): string => new Date(s).toISOString();
 
-/** The label a reader should see: a fact a reviewer chose is no longer in conflict. */
+/**
+ * The label a reader should see: a fact a reviewer chose is no longer in conflict. A chosen fact that has a source and a quote
+ * is VERIFIED_SOURCE; one without (the "Name in your file" fact) is the user's own data, so it is USER_SUPPLIED and never counts
+ * as a verified fact (FR-PRV-2, M4 audit 2026-11-25).
+ */
 export function effectiveLabel(f: StoredFinding): Finding["label"] {
-  return f.label === "CONFLICTING" && f.resolution === "CHOSEN" ? "VERIFIED_SOURCE" : f.label;
+  if (f.label === "CONFLICTING" && f.resolution === "CHOSEN") return f.source_url && f.snippet ? "VERIFIED_SOURCE" : "USER_SUPPLIED";
+  return f.label;
 }
 
 /** Findings that disagree with each other and have not been resolved: unresolved CONFLICTING facts, at least two on the same field. */

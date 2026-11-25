@@ -162,7 +162,11 @@ const EMPLOYEE_WORDS = "(?:full[- ]time\\s+|permanent\\s+)?(?:employees?|staff|p
  * Null when the text has no usable number. Pure; never guesses.
  */
 export function parseEmployeeRange(text: string): { lo: number; hi: number } | null {
-  const t = text.replace(/(\d),(\d{3})/g, "$1$2");
+  // "1.2k" and "5K" are thousands; a decimal that is not a thousands form is never read as its integer part (M4 audit 2026-11-25).
+  const t = text
+    .replace(/(\d),(\d{3})/g, "$1$2")
+    .replace(/(\d+(?:\.\d+)?)\s*k\b/gi, (_m, n: string) => String(Math.round(parseFloat(n) * 1000)))
+    .replace(/\d+\.\d+/g, " ");
   const range = new RegExp(`(\\d+)\\s*(?:-|to|and)\\s*(\\d+)\\s*\\+?\\s*${EMPLOYEE_WORDS}`, "i").exec(t);
   if (range) {
     const a = +range[1];
