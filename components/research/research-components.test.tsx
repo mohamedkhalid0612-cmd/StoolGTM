@@ -20,9 +20,9 @@ describe("ResearchBadge (status never by colour alone)", () => {
       expect(out).toContain('tabindex="0"');
     }
   });
-  it("says Pages read, not findings, for RESEARCHED", () => {
-    expect(RESEARCH_INFO.RESEARCHED.label).toBe("Pages read");
-    expect(RESEARCH_INFO.RESEARCHED.description).toMatch(/later update/);
+  it("says Researched and points to the company page for RESEARCHED", () => {
+    expect(RESEARCH_INFO.RESEARCHED.label).toBe("Researched");
+    expect(RESEARCH_INFO.RESEARCHED.description).toMatch(/score are on the company page/);
   });
 });
 

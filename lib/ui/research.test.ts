@@ -62,10 +62,10 @@ describe("plain-English wording for every run status", () => {
       expect(`${d.title} ${d.body}`).not.toMatch(/[A-Z]{4,}_[A-Z]+|DOMAIN_REDIRECT|HTTP 4|exception|stack/);
     }
   });
-  it("says honestly that RESEARCHED means pages were read and findings come later", () => {
+  it("points a RESEARCHED run to the Evidence and score section", () => {
     const d = describeRun(summary({ status: "RESEARCHED", pages_fetched: 8 }), "acme.example");
     expect(d.body).toContain("8 pages");
-    expect(d.body).toMatch(/later update/);
+    expect(d.body).toMatch(/Evidence and score section/);
     expect(d.body).not.toMatch(/missing|failed|error|no findings found/i);
     expect(d.tone).toBe("success");
   });
@@ -119,7 +119,7 @@ describe("M3 api client against the contract (mock handlers for every route)", (
     expect((await api.getLatestRun(byDomain("flaky").id)).run).toBeNull();
   });
 
-  it("a run advances QUEUED -> RESEARCHING -> RESEARCHED over several polls, with a page counter, a log and 0 findings wording", async () => {
+  it("a run advances QUEUED -> RESEARCHING -> RESEARCHED over several polls, with a page counter, a log and the facts-saved line", async () => {
     const c = byDomain("summitfab");
     const run = await api.startResearch(c.id);
     const seen: string[] = [];
@@ -128,7 +128,7 @@ describe("M3 api client against the contract (mock handlers for every route)", (
     expect(seen.some((s) => /RESEARCHING:[1-9]/.test(s))).toBe(true);
     expect(final?.status).toBe("RESEARCHED");
     expect(final?.pages_fetched).toBe(8);
-    expect(final?.log.some((l) => l.event === "Extraction not enabled yet")).toBe(true);
+    expect(final?.log.some((l) => l.event === "Facts saved")).toBe(true);
     expect(final?.log.every((l) => l.url === null || l.url.startsWith(`https://${c.domain}`))).toBe(true);
     expect(db.companies.find((x) => x.id === c.id)?.status).toBe("RESEARCHED");
   });

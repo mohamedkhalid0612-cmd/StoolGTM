@@ -2,8 +2,8 @@
  * Research screen logic that does not depend on React (M3): when the start button is available and why not, the plain-English
  * wording for every run status, how a run-log line is shown, and the polling loop. Owner: WS-FE.
  *
- * Honesty rule for this milestone: RESEARCHED means pages were read. Findings and scores arrive in a later milestone, so the
- * wording says so and never presents "no findings" as something missing.
+ * Honesty rule (M4): RESEARCHED means pages were read and scored; the facts and the score are shown in the Evidence section.
+ * NO_EVIDENCE and NEEDS_RESOLUTION say plainly why there is no score.
  */
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type RunDetail, type RunLogEntryView, type RunStatus, type RunSummary } from "@/lib/contracts/run";
 import { MAX_RUN_ATTEMPTS } from "@/lib/contracts/run";
@@ -76,8 +76,8 @@ export function describeRun(run: RunSummary, domain: string): RunDescription {
       };
     case "RESEARCHED":
       return {
-        title: "Pages were read",
-        body: `We read ${pagesText(n)} from ${domain}. Findings and scores come in a later update, so nothing is listed here yet. That is expected, not a problem.`,
+        title: "Research finished",
+        body: `We read ${pagesText(n)} from ${domain}. The facts we found and the score against your ICP are in the Evidence and score section below.`,
         tone: "success",
       };
     case "NO_EVIDENCE":
@@ -91,7 +91,7 @@ export function describeRun(run: RunSummary, domain: string): RunDescription {
     case "UNREACHABLE":
       return { title: "The website could not be reached", body: `We could not connect to ${domain}. The domain may be mistyped, or the site may be offline. Check the domain, then try again.`, tone: "danger" };
     case "NEEDS_RESOLUTION":
-      return { title: "Needs a person", body: "Something does not add up, for example the website seems to belong to a different company. Please look at it yourself.", tone: "warning" };
+      return { title: "Needs a person", body: "Something does not add up, for example two pages disagree on a fact. A reviewer or admin can choose the right one in the Evidence and score section below.", tone: "warning" };
     case "CANCELLED":
       return {
         title: "Research was cancelled",

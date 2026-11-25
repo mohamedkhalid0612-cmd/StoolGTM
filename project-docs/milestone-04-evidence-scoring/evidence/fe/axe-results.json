@@ -1,0 +1,290 @@
+[
+  {
+    "screen": "evidence-empty (not researched)",
+    "width": 1280,
+    "violations": 0,
+    "passes": 40,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "evidence-empty (not researched)",
+    "width": 768,
+    "violations": 0,
+    "passes": 40,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "evidence-empty (not researched)",
+    "width": 375,
+    "violations": 0,
+    "passes": 41,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "scored AC24",
+    "width": 1280,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "scored AC24",
+    "width": 768,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "scored AC24",
+    "width": 375,
+    "violations": 0,
+    "passes": 44,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "NO_EVIDENCE (AC15)",
+    "width": 1280,
+    "violations": 0,
+    "passes": 41,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "NO_EVIDENCE (AC15)",
+    "width": 768,
+    "violations": 0,
+    "passes": 41,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "NO_EVIDENCE (AC15)",
+    "width": 375,
+    "violations": 0,
+    "passes": 42,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "stale finding + NO_EVIDENCE (AC16)",
+    "width": 1280,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "stale finding + NO_EVIDENCE (AC16)",
+    "width": 768,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "stale finding + NO_EVIDENCE (AC16)",
+    "width": 375,
+    "violations": 0,
+    "passes": 44,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "AI guess and from your file",
+    "width": 1280,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "AI guess and from your file",
+    "width": 768,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "AI guess and from your file",
+    "width": 375,
+    "violations": 0,
+    "passes": 44,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "injection warning",
+    "width": 1280,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "injection warning",
+    "width": 768,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "injection warning",
+    "width": 375,
+    "violations": 0,
+    "passes": 44,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "waiting for Claude Code",
+    "width": 1280,
+    "violations": 0,
+    "passes": 41,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "waiting for Claude Code",
+    "width": 768,
+    "violations": 0,
+    "passes": 41,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "waiting for Claude Code",
+    "width": 375,
+    "violations": 0,
+    "passes": 42,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "conflict, researcher read-only",
+    "width": 1280,
+    "violations": 0,
+    "passes": 39,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "conflict, researcher read-only",
+    "width": 768,
+    "violations": 0,
+    "passes": 39,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "conflict, researcher read-only",
+    "width": 375,
+    "violations": 0,
+    "passes": 40,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "conflict, admin",
+    "width": 1280,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "conflict, admin",
+    "width": 768,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "conflict, admin",
+    "width": 375,
+    "violations": 0,
+    "passes": 44,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "conflict, fact chosen",
+    "width": 1280,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "conflict, confirm dialog open",
+    "width": 1280,
+    "violations": 0,
+    "passes": 17,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "conflict resolved, new score",
+    "width": 1280,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "conflict resolved, new score",
+    "width": 768,
+    "violations": 0,
+    "passes": 43,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  },
+  {
+    "screen": "conflict resolved, new score",
+    "width": 375,
+    "violations": 0,
+    "passes": 44,
+    "incomplete": [],
+    "noHorizontalScroll": true,
+    "details": []
+  }
+]

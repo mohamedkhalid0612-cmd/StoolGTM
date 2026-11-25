@@ -16,7 +16,7 @@ export const RESEARCH_INFO: Record<CompanyStatus, ResearchInfo> = {
   IMPORTED: { label: "Not started", description: "Research has not been started for this company yet.", tone: "neutral", icon: CircleDashed },
   QUEUED: { label: "Waiting to start", description: "A research run is queued and will start on its own.", tone: "neutral", icon: Clock },
   RESEARCHING: { label: "Reading website", description: "Research is running now. You can leave this page.", tone: "info", icon: LoaderCircle },
-  RESEARCHED: { label: "Pages read", description: "Pages on the company's own website were read. Findings and scores come in a later update.", tone: "success", icon: CircleCheck },
+  RESEARCHED: { label: "Researched", description: "Pages on the company's own website were read. The facts we found and the score are on the company page.", tone: "success", icon: CircleCheck },
   NO_EVIDENCE: { label: "Nothing to cite", description: "Pages were read but fewer than two facts could be cited.", tone: "warning", icon: TriangleAlert },
   RESTRICTED: { label: "Site blocks reading", description: "The website blocks automated reading or its robots.txt asks us to stay out. We did not try to get around it.", tone: "warning", icon: Lock },
   UNREACHABLE: { label: "Site not reachable", description: "The domain does not exist or the site is offline.", tone: "danger", icon: CircleX },

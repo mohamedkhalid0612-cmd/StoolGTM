@@ -715,6 +715,45 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Check the server with `curl` first, then retry the navigation once |
 | Related | ERR-FE-002 |
 
+### ERR-FE-013: M3 wording and tests said "findings come in a later update"; untrue once M4 lands
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | M4 |
+| Reported by | WS-FE |
+| Tags | #frontend #wording #tests |
+| Symptom | `describeRun`, `StatusBadge`, `ResearchBadge` and the mock run log still said findings and scores arrive later; tests pinned that text |
+| Root cause | M3 wording was deliberately honest for M3 (see ERR-FE-011) and had to change with M4 |
+| Fix | Reworded to point at the Evidence and score section; updated the four tests that pinned the old text |
+| Prevention | When a milestone changes what a status means, grep tests and mocks for the old wording in the same PR |
+| Related | ERR-FE-011 |
+
+### ERR-FE-014: In-app browser pane hidden, so navigation to localhost was refused twice
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | M4 |
+| Reported by | WS-FE |
+| Tags | #frontend #tooling |
+| Symptom | `navigation ... was denied or failed` on both tries; `curl` returned 200 |
+| Root cause | The Browser pane was hidden, so the site permission could not be asked (ERR-FE-012 retry did not help) |
+| Fix | Drove headless Edge over the DevTools protocol with a scratch script (outside the repo) for screenshots and axe-core |
+| Prevention | If the pane is hidden, use headless Edge/Chrome instead of waiting |
+| Related | ERR-FE-012 |
+
+### ERR-FE-015: axe "incomplete: aria-prohibited-attr" on the score summary
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | M4 |
+| Reported by | WS-FE |
+| Tags | #frontend #a11y |
+| Symptom | axe could not decide `aria-prohibited-attr` for the score summary line |
+| Root cause | `aria-label` on a plain `<p>` is not allowed |
+| Fix | Visible text is `aria-hidden`; a visually hidden span carries the spoken version |
+| Verified by | Re-run of axe at three widths |
+| Prevention | Do not put `aria-label` on non-interactive text elements |
+
 ## Backend API + DB (ERR-BE-xxx)
 
 ### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote

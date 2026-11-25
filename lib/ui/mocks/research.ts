@@ -16,6 +16,7 @@ import type { CompanyDetail } from "@/lib/contracts/company";
 import { ACTIVE_RUN_STATUSES, MAX_RUN_ATTEMPTS, type RunDetail, type RunLogEntryView, type RunSummary } from "@/lib/contracts/run";
 import { FINAL_BLOCKING_STATUSES, type Role } from "@/lib/contracts/status";
 import { seedM2, runImport } from "./intake";
+import { buildEvidence, finalStatusFor, M4_CSV, scenarioFor } from "./evidence";
 import { saveMockDb, type MockDb, type MockRun } from "./state";
 
 function fail(status: number, code: ApiErrorCode, message: string) {
@@ -121,8 +122,23 @@ export function advanceRun(db: MockDb, run: MockRun): void {
     run.message = `Reading the company's website. ${next} pages read so far.`;
     return;
   }
-  run.log.push(entry("Extraction not enabled yet", { details: { note: "Findings and scores arrive in a later milestone" } }));
-  finish(db, run, "RESEARCHED", `We read ${next} pages from ${domain}. Findings and scores arrive in a later update.`, next);
+  if (scenarioFor(domain) === "awaiting_ai") {
+    // Development (CR-004): extraction is a task for Claude Code. The run stays RESEARCHING until the answer is saved.
+    if (!run.log.some((l) => l.event === "awaiting_ai")) run.log.push(entry("awaiting_ai", { details: { task: "extract" } }));
+    run.message = "Pages read. Waiting for the AI step.";
+    return;
+  }
+  const final = finalStatusFor(domain);
+  const ev = company ? buildEvidence(company) : null;
+  const usable = ev?.score.usable_facts ?? 0;
+  run.log.push(entry("Facts saved", { details: { findings: ev?.findings.length ?? 0 } }));
+  const message =
+    final === "NO_EVIDENCE"
+      ? `We read ${next} pages from ${domain} but found fewer than 2 facts we can cite, so there is no score.`
+      : final === "NEEDS_RESOLUTION"
+        ? `We read ${next} pages from ${domain}. Two pages disagree on a fact, so a reviewer needs to choose the right one.`
+        : `We read ${next} pages from ${domain} and found ${usable} facts we can cite. The score is below.`;
+  finish(db, run, final, message, next);
 }
 
 const toDetail = (r: MockRun): RunDetail => ({ ...r, polls: undefined } as RunDetail);
@@ -242,4 +258,12 @@ export function seedM3(db: MockDb): void {
     db.icpVersions = [{ id: "icp_1", version: 1, criteria, source: "manual" as const, evidence: [], created_by: db.user.email, created_at: "2026-11-20T09:30:00.000Z" }];
   }
   runImport(db, "research-samples.csv", M3_CSV);
+}
+
+/** `?mock-seed=m4`: the M2 sample data, an ICP that lists both signals, and seven companies for the M4 evidence scenarios. */
+export function seedM4(db: MockDb): void {
+  seedM2(db);
+  const criteria = { industries: ["Logistics", "Food manufacturing"], countries: ["GB", "IE"], employees_min: 20, employees_max: 500, signals: ["expansion" as const, "hiring" as const], exclusions: ["Recruitment agencies"], freshness_months: 12 };
+  db.icpVersions = [{ id: "icp_1", version: 1, criteria, source: "manual" as const, evidence: [], created_by: db.user.email, created_at: "2026-11-20T09:30:00.000Z" }];
+  runImport(db, "evidence-samples.csv", M4_CSV);
 }

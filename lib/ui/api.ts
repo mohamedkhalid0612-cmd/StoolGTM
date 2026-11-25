@@ -21,6 +21,7 @@ import {
   UploadListInput,
 } from "@/lib/contracts/company";
 import { LatestRun, RunDetail, RunSummary } from "@/lib/contracts/run";
+import { FindingList, ScoreResult, type ResolutionInput } from "@/lib/contracts/evidence";
 import type { CompanyStatus } from "@/lib/contracts/status";
 
 export type ClientErrorCode = ApiError["error"]["code"] | "NETWORK" | "INVALID_RESPONSE";
@@ -143,4 +144,11 @@ export const api = {
   getRun: (runId: string) => request("GET", `/api/runs/${encodeURIComponent(runId)}`, RunDetail),
   cancelRun: (runId: string) => request("POST", `/api/runs/${encodeURIComponent(runId)}/cancel`, RunSummary),
   retryRun: (runId: string) => request("POST", `/api/runs/${encodeURIComponent(runId)}/retry`, RunSummary),
+
+  // ---- Milestone 4: findings, score, conflict resolution (route table: lib/contracts/evidence.ts) ----
+  /** Findings of the latest finished run. Another organization's company is a 404. */
+  getFindings: (companyId: string) => request("GET", `/api/companies/${encodeURIComponent(companyId)}/findings`, FindingList),
+  getScore: (companyId: string) => request("GET", `/api/companies/${encodeURIComponent(companyId)}/score`, ScoreResult),
+  /** Admin and reviewer only. 409 when nothing is left to resolve. Returns the new score. */
+  resolveConflict: (companyId: string, input: ResolutionInput) => request("POST", `/api/companies/${encodeURIComponent(companyId)}/resolution`, ScoreResult, input),
 };

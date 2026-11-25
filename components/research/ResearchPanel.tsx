@@ -6,6 +6,7 @@ import { ChevronDown, ChevronRight, LoaderCircle, Search } from "lucide-react";
 import type { CompanyDetail } from "@/lib/contracts/company";
 import type { RunDetail, RunSummary } from "@/lib/contracts/run";
 import { api, ApiClientError } from "@/lib/ui/api";
+import { isAwaitingAi } from "@/lib/ui/evidence";
 import { canRetry, describeRun, isActive, isFinished, MAX_PAGES, startBlockReason, watchRun } from "@/lib/ui/research";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -31,6 +32,21 @@ function PageCounter({ pages, active }: { pages: number; active: boolean }) {
   );
 }
 
+/**
+ * Development only (CR-004): the pages are read and the AI step is a task for Claude Code in the IDE. The run stays RESEARCHING,
+ * and this page keeps polling and updates by itself when the answer is saved. In production this is never shown.
+ */
+export function WaitingForClaudeCode() {
+  return (
+    <div className="space-y-1 rounded-control border border-secondary/30 bg-card p-3">
+      <p className="text-sm font-medium text-ink">Pages read. Waiting for Claude Code to find the facts.</p>
+      <p className="text-sm text-muted-aa">
+        Development mode: the AI step is handled by Claude Code in your IDE. Tell Claude Code: <code>process the pending AI tasks</code>. This page updates by itself when the answer is saved. It can take a few minutes.
+      </p>
+    </div>
+  );
+}
+
 /** What the latest run is doing or how it ended, in plain English. */
 function RunStatusBlock({ run, domain }: { run: RunDetail; domain: string }) {
   const d = describeRun(run, domain);
@@ -45,6 +61,7 @@ function RunStatusBlock({ run, domain }: { run: RunDetail; domain: string }) {
           </div>
           <p className="text-sm text-muted-aa">{d.body}</p>
           {run.status === "RESEARCHING" ? <PageCounter pages={run.pages_fetched} active /> : null}
+          {isAwaitingAi(run) ? <WaitingForClaudeCode /> : null}
         </div>
       </div>
     );

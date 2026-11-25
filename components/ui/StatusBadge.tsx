@@ -36,7 +36,7 @@ export const STATUS_INFO = {
   IMPORTED: { label: "Imported", description: "Passed import checks. Research can start.", tone: "neutral", icon: Inbox },
   QUEUED: { label: "Queued", description: "Waiting for a worker to start the research run.", tone: "neutral", icon: Clock },
   RESEARCHING: { label: "Researching", description: "Research is running now. You can leave this page.", tone: "info", icon: LoaderCircle },
-  RESEARCHED: { label: "Researched", description: "Pages on the company's own website were read. Findings and scores come in a later update.", tone: "success", icon: CircleCheck },
+  RESEARCHED: { label: "Researched", description: "Pages on the company's own website were read. The facts we found and the score are on this page.", tone: "success", icon: CircleCheck },
   NO_EVIDENCE: { label: "No evidence", description: "We found fewer than two facts we can cite, so we didn't write a draft.", tone: "warning", icon: CircleHelp },
   RESTRICTED: {
     label: "Restricted",
