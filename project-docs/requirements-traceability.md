@@ -180,3 +180,16 @@
 |----|----------|-------------|-----------|------------|-------|--------|
 | FR-P2-1 (moved into MVP) | P0 (by CR-003) | ICP is created automatically from the client's own website; every field labelled stated (verified quote) or inferred (AI guess); no form required | M1 | Coordinator + WS-BE + WS-FE + WS-AI | lib/ai/icp.test.ts, lib/server/icp-generation.test.ts (41 tests) | PASS offline with mocks; live generation BLOCKED (needs ANTHROPIC_API_KEY, FIRECRAWL_API_KEY) and the migration is not yet applied to the dev project |
 | NFR-SEC-7 (new) | P0 | Website reading is safe: public hosts only (SSRF guard), robots.txt first, own domain only, at most 8 pages, 1 request per second, basic proxy, injection pages dropped, AI has no tools, 5 reads per organization per day | M1 | Coordinator | same tests | PASS offline |
+
+## Added by change request CR-006 (2026-11-25, flow approved; source decision D-15 open)
+
+| ID | Priority | Requirement | Milestone | Workstream | Tests | Status |
+|----|----------|-------------|-----------|------------|-------|--------|
+| FR-DSC-1 | P0 (CR-006) | Discovery runs from the active ICP only; the query comes from its verified industries and countries and is recorded | M4b | BE, AI | AC38 | Planned |
+| FR-DSC-2 | P0 (CR-006) | Every candidate has a source URL and a quote; without both it is dropped | M4b | AI, SEC | AC38, AC39 | Planned |
+| FR-DSC-3 | P0 (CR-006) | Company-only filter: directories, marketplaces, social, news, job sites and the client's own domain never reach the shortlist | M4b | BE | AC40 | Planned |
+| FR-DSC-4 | P0 (CR-006) | Best-match ranking in code with per-criterion fit and quote; top N shortlisted | M4b | AI, BE | AC41 | Planned |
+| FR-DSC-5 | P0 (CR-006) | Client confirms the shortlist before research; removed companies are never researched | M4b | FE, BE | AC42 | Planned |
+| FR-DSC-6 | P0 (CR-006) | Daily discovery cap per organization, visible usage | M4b | BE | AC44 | Planned |
+| FR-DSC-7 | P0 (CR-006) | Discovered companies labelled `source = discovery`; all gates apply (suppression, client, duplicate) | M4b | BE, SEC | AC43 | Planned |
+| FR-DSC-8 | P0 (CR-006) | Run log and audit entries for discovery and filter, no page text; cross-organization = 404 | M4b | SEC, BE | AC45 | Planned |

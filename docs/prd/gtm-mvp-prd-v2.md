@@ -1331,7 +1331,7 @@ State SENT; SendRecord written; audit event MESSAGE_SENT
 | FR-P2-3 | **Several drafts per company + persona scoring + highest-score selection**, followed by human approval | Scoring method undefined; no minimum score decided | F9; defined rubric (W7); minimum score decision (W8) |
 | FR-P2-4 | **LAYA filter** for ICP fit and "allowed to contact" decisions | Vendor facts partly unverified; labels and cut-offs undefined | Benchmark on synthetic data (W6) |
 | FR-P2-5 | **Business contact gathering** from the company's own site (role emails, company page URLs) | Brief excludes harvesting personal contact data | Written founder approval; LIA; never guess addresses (R14) |
-| FR-P2-6 | **Automated lead generation** | Source undecided | Permitted source decided (D7) |
+| FR-P2-6 | **Automated lead generation** (moved to P0 by CR-006, requirements FR-DSC-1 to FR-DSC-8, see `project-docs/change-requests.md`) | Source still to decide: D-15 | Permitted source decided (D7 / D-15) |
 | FR-P2-7 | **Outcome learning** (rank facts by reply rates) | Needs outcome data and volume | FR-OUT-1/2 data across many messages; privacy review for pooling |
 
 ## 5.6 Not planned
@@ -1439,9 +1439,9 @@ This is the product's **main workflow**: the developer's flowchart, with human a
 START
 W1  Register / login (organization + client website)                      [P0]
 W2  AI agent creates the ICP from the client's website                    [P2]  MVP: ICP form
-W3  Generate leads (automation)                                           [P2]  MVP: CSV / manual import
+W3  Generate leads (automation)                                           [P0 by CR-006]  also: CSV / manual import
       → normalize, validate, gate checks (suppression, client, duplicate) [P0]
-W4  Filter leads: LAYA model, pass 1 (ICP fit)                            [P2]  MVP: ICP scoring in W8
+W4  Filter leads to the best ICP matches (code; LAYA stays P2)            [P0 by CR-006]  client confirms shortlist
 W5  Gather business contact info                                          [P2]  MVP: user's contact only
 W6  Filter leads again: LAYA model, pass 2 (contactable + allowed)        [P2]  MVP: holds and checks
 W7  Web research of lead websites (Firecrawl, robots.txt, ≤10 pages)      [P0]
@@ -1464,9 +1464,9 @@ END
 |------|-------------|---------|----------|------------------------|
 | W1 | Organization signs up; members and roles | Human + Supabase Auth | P0 | — |
 | W2 | AI reads the client's website and proposes an ICP for the Admin to confirm | Claude + Admin | P2 | Uses the ICP form |
-| W3 | Candidate companies are found automatically | Automation | P2 | Uses CSV upload and manual entry |
+| W3 | Candidate companies are found automatically from the verified ICP (company level only, each with a source URL and quote). **Changed by CR-006 (2026-11-25): now P0, new milestone M4b; source decision D-15 pending** | Automation | P0 (CR-006) | CSV upload and manual entry remain a second way in |
 | W3 gates | Normalize, validate, suppression, client and duplicate checks | Code + database | P0 | — |
-| W4 | LAYA yes/no + probability: does the lead fit the ICP? | LAYA | P2 | Scores fit in W8 instead |
+| W4 | Rank candidates against the ICP in plain code, keep the best N, the client confirms the shortlist before research. **Changed by CR-006.** The LAYA model stays P2 | Code + client | P0 (CR-006) | Scoring in W8 still scores every researched company |
 | W5 | Collect business contact points published on the company's own site | Code | P2 | Uses only the contact role/email the user supplied |
 | W6 | LAYA yes/no: is there a usable, allowed contact? | LAYA | P2 | Uses holds (free-mail, sole trader, unknown region) |
 | W7 | Read ≤10 public pages of the company's own site | Code + Firecrawl | P0 | — |

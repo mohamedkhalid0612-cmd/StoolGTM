@@ -48,3 +48,4 @@
 | RK23 | Approval feels like friction | M | H | Fast approval view, keyboard shortcuts | WS-FE | Open |
 | RK25 | Users want automated LinkedIn | M | M | Explain account risk; fast copy | Owner | Open |
 | RK27 | Third-party processor terms not reviewed | M | M | Processor register before pilot | WS-SEC | Open |
+| RK28 | Lead discovery source (D-15) is unsuitable: terms of use, cost, personal data or thin results (CR-006) | M | H | Company-level data only; provider terms checked before the real provider; mock-backed build first; client confirms the shortlist; daily cap | Coordinator / Owner | Open |
