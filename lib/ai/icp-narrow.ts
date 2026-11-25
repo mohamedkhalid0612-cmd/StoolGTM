@@ -27,7 +27,20 @@ function occurrences(text: string, phrase: string): number {
   return text.match(re)?.length ?? 0;
 }
 
-const keyWords = (name: string): string[] => (norm(name).match(/[a-z0-9]{2,}/g) ?? []).filter((w) => !STOP.has(w));
+/** Words every company writes about itself; they say nothing about WHICH service or customer it is, so they must not decide the ranking. */
+const GENERIC = new Set(["solutions", "solution", "services", "service", "products", "product", "custom", "digital", "business", "businesses", "software", "enterprise", "enterprises", "global", "modern", "quality", "premium", "customer", "customers", "client", "clients", "company", "companies", "team", "teams"]);
+
+const keyWords = (name: string): string[] => {
+  const all = (norm(name).match(/[a-z0-9]{2,}/g) ?? []).filter((w) => !STOP.has(w));
+  const distinctive = all.filter((w) => !GENERIC.has(w));
+  return distinctive.length > 0 ? distinctive : all;
+};
+
+/** True when a name is made only of generic words ("Enterprise solutions"): it can still be kept, but only when nothing more specific is stated. */
+const onlyGeneric = (name: string): boolean => {
+  const all = (norm(name).match(/[a-z0-9]{2,}/g) ?? []).filter((w) => !STOP.has(w));
+  return all.length > 0 && all.every((w) => GENERIC.has(w));
+};
 
 /**
  * Mentions of a service or industry across the pages read: how often ALL of its key words appear on the site, counted as the
@@ -40,7 +53,7 @@ export function countMentions(name: string, pageTexts: readonly string[]): Count
   if (words.length === 0) return { mentions: 0, pages: 0 };
   const texts = pageTexts.map(norm);
   const totals = words.map((w) => texts.reduce((sum, t) => sum + occurrences(t, w), 0));
-  const mentions = Math.min(...totals);
+  const mentions = onlyGeneric(name) ? 0 : Math.min(...totals);
   const pages = texts.filter((t) => words.every((w) => occurrences(t, w) > 0)).length;
   return { mentions, pages };
 }

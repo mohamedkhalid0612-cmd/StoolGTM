@@ -16,6 +16,9 @@ describe("narrowing is pure code and reproducible (CR-005)", () => {
 
   it("does not count part of a longer word", () => {
     expect(countMentions("Retail", ["retailers and retail companies"]).mentions).toBe(1);
+    // generic words ("solutions", "enterprise") do not decide the ranking; the distinctive word does
+    expect(countMentions("Enterprise solutions", ["enterprise solutions, enterprise solutions, enterprise"]).mentions).toBe(0); // only generic words: ranked last
+    expect(countMentions("Logistics solutions", ["solutions solutions solutions", "logistics"]).mentions).toBe(1);
   });
 
   it("falls back to pages where every key word appears when the exact phrase never does", () => {
