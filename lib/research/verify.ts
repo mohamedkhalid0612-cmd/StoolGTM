@@ -154,15 +154,45 @@ export function numericValue(f: Finding): string | null {
   return n.length ? [...new Set(n)].sort().join("|") : null;
 }
 
+const EMPLOYEE_WORDS = "(?:full[- ]time\\s+|permanent\\s+)?(?:employees?|staff|people|colleagues|team members|workers)";
+
 /**
- * Detect conflicting values for the same `field` across VERIFIED_SOURCE findings (possibly from several pages).
+ * Employee count stated in a claim, as a range (a single number has lo === hi). "Has 120 employees" -> 120..120,
+ * "between 50 and 100 staff" -> 50..100, "1,200 people" -> 1200..1200. Falls back to the first number that is not a year.
+ * Null when the text has no usable number. Pure; never guesses.
+ */
+export function parseEmployeeRange(text: string): { lo: number; hi: number } | null {
+  const t = text.replace(/(\d),(\d{3})/g, "$1$2");
+  const range = new RegExp(`(\\d+)\\s*(?:-|to|and)\\s*(\\d+)\\s*\\+?\\s*${EMPLOYEE_WORDS}`, "i").exec(t);
+  if (range) {
+    const a = +range[1];
+    const b = +range[2];
+    return { lo: Math.min(a, b), hi: Math.max(a, b) };
+  }
+  const single = new RegExp(`(\\d+)\\s*\\+?\\s*${EMPLOYEE_WORDS}`, "i").exec(t);
+  if (single) return { lo: +single[1], hi: +single[1] };
+  const loose = (t.match(/\d+/g) ?? []).map(Number).find((n) => !(n >= 1900 && n <= 2100));
+  return loose === undefined ? null : { lo: loose, hi: loose };
+}
+
+/** Value used to compare findings of the same field: the employee range for `employee_count`, else the numbers in the claim. */
+export function factValue(f: Finding): string | null {
+  if (f.field === "employee_count") {
+    const r = parseEmployeeRange(f.claim);
+    return r ? `${r.lo}-${r.hi}` : null;
+  }
+  return numericValue(f);
+}
+
+/**
+ * Detect conflicting values for the same `field` across VERIFIED_SOURCE and REGISTRY findings (possibly from several pages).
  * All findings in a conflicting group become CONFLICTING (both sides kept, never silently picked).
  * STALE and AI_HYPOTHESIS findings never take part: an old value differing from a fresh one is expected.
  */
-export function markConflicts(findings: Finding[], valueOf: (f: Finding) => string | null = numericValue): Finding[] {
+export function markConflicts(findings: Finding[], valueOf: (f: Finding) => string | null = factValue): Finding[] {
   const groups = new Map<string, { f: Finding; v: string }[]>();
   for (const f of findings) {
-    if (f.label !== "VERIFIED_SOURCE" || !f.field) continue;
+    if ((f.label !== "VERIFIED_SOURCE" && f.label !== "REGISTRY") || !f.field) continue;
     const v = valueOf(f);
     if (v === null) continue;
     const g = groups.get(f.field) ?? [];

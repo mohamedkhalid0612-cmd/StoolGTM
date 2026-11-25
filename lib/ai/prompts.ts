@@ -19,6 +19,7 @@ TASK:
 - Propose findings: concrete, checkable statements about the company that help judge the ideal-customer criteria given in the user message (what it does, size, locations, expansion, hiring, funding, news).
 - Every finding needs "claim" (one short sentence) and "snippet": text copied EXACTLY, character for character, from the page data, at most 300 characters, that directly supports the claim. Never paraphrase the snippet. If you cannot copy an exact supporting snippet, do not make a finding.
 - Use "field" for a stable snake_case attribute name when the claim states a value of a known attribute (for example employee_count, founded_year, headquarters); omit it otherwise. Use the same field name for the same attribute on every page.
+- Use these exact field names when the page states the value: employee_count (the number of employees, claim like "Has 120 employees"), industry (what the company does or the sector it is in), company_name (the name the company calls itself on the page).
 - Use "published_on" (YYYY-MM-DD) only when the page states a date for the item. Never guess a date.
 - Use "signal_type" from: expansion, hiring, funding, website, other.
 - Guesses and inferences are not findings. Put them in "hypotheses" as short claims; they are stored as unverified.

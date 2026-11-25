@@ -7,7 +7,7 @@ import { ExtractionProposal, type Finding } from "../contracts/research";
 import { detectInjection, type ResearchWarning } from "../research/injection";
 import { verifyExtraction } from "../research/verify";
 import { AiError, createAnthropicExtractor, type Extractor } from "./client";
-import { createMockExtractor, FIXTURE_PROPOSALS } from "./mock";
+import { createMockExtractor, EMPTY_PROPOSAL, FIXTURE_PROPOSALS } from "./mock";
 
 export type AiProvider = "mock" | "anthropic";
 
@@ -27,7 +27,7 @@ export function createExtractor(env: Record<string, string | undefined>): Extrac
 
 export class ExtractionError extends Error {
   constructor(
-    readonly code: "SCHEMA_FAILED" | "AI_UNAVAILABLE",
+    readonly code: "SCHEMA_FAILED" | "AI_UNAVAILABLE" | "CANCELLED",
     message: string,
   ) {
     super(message);
@@ -50,9 +50,6 @@ export interface ExtractPageResult {
 }
 
 export async function extractPage(i: ExtractPageInput): Promise<ExtractPageResult> {
-  const warnings: ResearchWarning[] = [];
-  const codeHits = detectInjection(i.page.markdown);
-
   const promptInput = {
     pageUrl: i.page.url,
     pageText: i.page.markdown,
@@ -74,9 +71,15 @@ export async function extractPage(i: ExtractPageInput): Promise<ExtractPageResul
     if (parsed.success) proposal = parsed.data;
   }
   if (!proposal) throw new ExtractionError("SCHEMA_FAILED", "Model output did not match the extraction schema after one retry");
+  return verifyProposal(i, proposal);
+}
 
-  if (codeHits.length > 0 || proposal.injection_suspected) warnings.push({ code: "INJECTION_TEXT_DETECTED", url: i.page.url });
+type VerifyPageInput = Pick<ExtractPageInput, "page" | "icp" | "now" | "newId">;
 
+/** Code-side checks shared by every provider: injection flag, then every quote must be on the page (else AI_HYPOTHESIS), staleness. */
+function verifyProposal(i: VerifyPageInput, proposal: ExtractionProposal): ExtractPageResult {
+  const warnings: ResearchWarning[] = [];
+  if (detectInjection(i.page.markdown).length > 0 || proposal.injection_suspected) warnings.push({ code: "INJECTION_TEXT_DETECTED", url: i.page.url });
   const findings = verifyExtraction(proposal, {
     pageText: i.page.markdown,
     sourceUrl: i.page.url,
@@ -86,4 +89,15 @@ export async function extractPage(i: ExtractPageInput): Promise<ExtractPageResul
     newId: i.newId,
   });
   return { findings, warnings };
+}
+
+/**
+ * Verifies ONE raw per-page answer from a batch extractor (development queue). The answer is untrusted: it is validated against the
+ * schema and every quote is checked against the page text, exactly as for a single-page call. An invalid answer throws SCHEMA_FAILED.
+ * A missing answer (undefined) means the model found nothing on that page.
+ */
+export function verifyPageAnswer(i: VerifyPageInput, raw: unknown): ExtractPageResult {
+  const parsed = ExtractionProposal.safeParse(raw === undefined ? EMPTY_PROPOSAL : raw);
+  if (!parsed.success) throw new ExtractionError("SCHEMA_FAILED", "Model answer for a page did not match the extraction schema");
+  return verifyProposal(i, parsed.data);
 }

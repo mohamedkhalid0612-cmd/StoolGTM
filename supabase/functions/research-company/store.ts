@@ -3,6 +3,8 @@
 // The service key is never logged, returned or written anywhere. Error messages are not copied into the run log.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ClaimedRun, FinishRunInput, RunBlockedStatus, RunLogInput, RunStorePort } from "../../../lib/contracts/run";
+import type { Finding } from "../../../lib/contracts/research";
+import { SNIPPET_MAX_CHARS } from "../../../lib/contracts/research";
 import { MAX_RUN_ATTEMPTS } from "../../../lib/contracts/run";
 import { matchDomainList } from "../../../lib/research/lists";
 
@@ -15,6 +17,27 @@ interface RunRow {
   status: string;
   attempts: number;
   cancel_requested: boolean;
+}
+
+/**
+ * The saved ICP rules in the shape computeScore needs (ClaimedRun.icp.input). Undefined when the stored criteria are incomplete:
+ * the run is still researched and its findings are kept, it just is not scored (the executor says so in plain words).
+ */
+function icpInput(criteria: Record<string, unknown>, freshnessMonths: number): NonNullable<ClaimedRun["icp"]["input"]> | undefined {
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0) : []);
+  const industries = list(criteria.industries);
+  const min = criteria.employees_min;
+  const max = criteria.employees_max;
+  if (industries.length === 0 || typeof min !== "number" || typeof max !== "number") return undefined;
+  return {
+    industries,
+    countries: list(criteria.countries),
+    employees_min: min,
+    employees_max: max,
+    signals: list(criteria.signals).filter((x): x is "expansion" | "hiring" => x === "expansion" || x === "hiring"),
+    exclusions: list(criteria.exclusions),
+    freshness_months: freshnessMonths,
+  };
 }
 
 /** Plain-English criteria lines for the pipeline input (the pipeline needs at least one; M3 does not use them, M4 extraction will). */
@@ -85,11 +108,11 @@ export function createSupabaseRunStore(db: SupabaseClient): RunStorePort {
       await setCompanyStatus(run, "RESEARCHING");
 
       const [companyRes, orgRes] = await Promise.all([
-        db.from("companies").select("id, name, domain_normalized, country, icp_version").eq("id", run.company_id).eq("org_id", run.org_id).maybeSingle(),
+        db.from("companies").select("id, name, domain_normalized, country, icp_version, employees").eq("id", run.company_id).eq("org_id", run.org_id).maybeSingle(),
         db.from("organizations").select("caps").eq("id", run.org_id).maybeSingle(),
       ]);
       if (companyRes.error || orgRes.error || !companyRes.data) throw new Error("DB_READ_FAILED");
-      const company = companyRes.data as { id: string; name: string; domain_normalized: string; country: string; icp_version: number | null };
+      const company = companyRes.data as { id: string; name: string; domain_normalized: string; country: string; icp_version: number | null; employees: number | null };
 
       let icpQuery = db.from("icp_versions").select("version, criteria, freshness_months").eq("org_id", run.org_id);
       icpQuery = company.icp_version ? icpQuery.eq("version", company.icp_version) : icpQuery.order("version", { ascending: false }).limit(1);
@@ -104,9 +127,14 @@ export function createSupabaseRunStore(db: SupabaseClient): RunStorePort {
         runId,
         orgId: run.org_id,
         attempt,
-        company: { id: company.id, name: company.name, domain: company.domain_normalized, country: String(company.country).trim() },
+        company: { id: company.id, name: company.name, domain: company.domain_normalized, country: String(company.country).trim(), employees: company.employees ?? null },
         icp: icpRow
-          ? { version: icpRow.version, criteria: criteriaLines(icpRow.criteria ?? {}), freshness_months: icpRow.freshness_months }
+          ? {
+              version: icpRow.version,
+              criteria: criteriaLines(icpRow.criteria ?? {}),
+              freshness_months: icpRow.freshness_months,
+              input: icpInput(icpRow.criteria ?? {}, icpRow.freshness_months),
+            }
           : { version: 1, criteria: [], freshness_months: 12 },
         limits: { max_pages: Math.max(1, Math.min(10, Math.floor(capPages))), max_rps: 1, allowed_domain: company.domain_normalized },
         blocked: null,
@@ -158,6 +186,62 @@ export function createSupabaseRunStore(db: SupabaseClient): RunStorePort {
         details: { status: result.status, company_status: result.companyStatus, message: result.message, partial: result.partial, pages_fetched: result.pagesFetched },
       });
       await setCompanyStatus(run, result.companyStatus);
+    },
+
+    /**
+     * M4. Replaces the company's findings with this run's findings (the latest finished run is the one the screens show).
+     * Idempotent for a redelivered run: this run's rows are upserted by id first, then every older row of the company is deleted,
+     * so a failure half-way never loses the new facts. Snippets are cut to 300 characters again here (the database CHECK is the last guard).
+     * Finding ids are kept: the score cites them. The injection flag is recorded in the run log by the executor ("findings" line).
+     */
+    async saveFindings(runId, findings: Finding[], _injectionFlagged) {
+      const run = await getRun(runId);
+      if (!run) return;
+      if (findings.length > 0) {
+        const rows = findings.map((f) => ({
+          id: f.id,
+          org_id: run.org_id,
+          company_id: run.company_id,
+          run_id: runId,
+          claim: f.claim,
+          field: f.field ?? null,
+          label: f.label,
+          source_url: f.source_url ?? null,
+          retrieved_at: f.retrieved_at ?? null,
+          published_on: f.published_on ?? null,
+          snippet: f.snippet === undefined ? null : f.snippet.slice(0, SNIPPET_MAX_CHARS),
+          signal_type: f.signal_type ?? null,
+        }));
+        const { error } = await db.from("findings").upsert(rows, { onConflict: "id" });
+        if (error) throw new Error("DB_WRITE_FAILED");
+      }
+      let del = db.from("findings").delete().eq("company_id", run.company_id).eq("org_id", run.org_id);
+      del = del.or(`run_id.is.null,run_id.neq.${runId}`);
+      const { error: delError } = await del;
+      if (delError) throw new Error("DB_WRITE_FAILED");
+    },
+
+    /**
+     * M4. Stores the score of this run for the company. Only a SCORED outcome has a row (criteria with fact ids, summary, ICP version);
+     * NO_EVIDENCE and NEEDS_RESOLUTION have none, and any older score of the company is removed so no stale score is shown.
+     * The plain reason is in the run's final message and its "score" log line.
+     */
+    async saveScore(runId, outcome) {
+      const run = await getRun(runId);
+      if (!run) return;
+      let keep: string | null = null;
+      if (outcome.status === "SCORED" && outcome.score) {
+        const { data, error } = await db
+          .from("scores")
+          .insert({ org_id: run.org_id, company_id: run.company_id, icp_version: outcome.score.icp_version, criteria: outcome.score.criteria, summary: outcome.score.summary })
+          .select("id");
+        if (error || !data || data.length === 0) throw new Error("DB_WRITE_FAILED");
+        keep = (data[0] as { id: string }).id;
+      }
+      let del = db.from("scores").delete().eq("company_id", run.company_id).eq("org_id", run.org_id);
+      if (keep) del = del.neq("id", keep);
+      const { error: delError } = await del;
+      if (delError) throw new Error("DB_WRITE_FAILED");
     },
 
     async requeueOrFail(runId, reason) {
