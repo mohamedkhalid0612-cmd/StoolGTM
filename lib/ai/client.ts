@@ -31,6 +31,33 @@ export interface Extractor {
   extract(input: ExtractionPromptInput): Promise<unknown>;
 }
 
+/** Everything the model may see about a company's pages in ONE request (development queue, kickoff decision 3). */
+export interface BatchExtractionRequest {
+  companyName: string;
+  criteria: readonly string[];
+  /** YYYY-MM-DD */
+  today: string;
+  pages: { pageUrl: string; pageText: string }[];
+  /** Labels for the development task file only (never sent to a model). */
+  meta?: { orgId: string; runId: string; domain: string };
+}
+
+export interface BatchExtractionControl {
+  /** Checked while the extractor waits; true stops the wait (the run was cancelled). */
+  isCancelled?: () => boolean | Promise<boolean>;
+  /** Called once when the extractor starts waiting for an answer from a person or Claude Code (the run log shows `awaiting_ai`). */
+  onAwaiting?: () => void;
+}
+
+/**
+ * One request for all pages of a run. Returns RAW answers keyed by page URL (a page missing from the answer had nothing to extract).
+ * Nothing here is trusted: the pipeline validates every answer and verifies every quote against the page text in code.
+ * Throws ExtractionError("CANCELLED" | "AI_UNAVAILABLE" | "SCHEMA_FAILED").
+ */
+export interface BatchExtractor {
+  extractBatch(req: BatchExtractionRequest, ctl?: BatchExtractionControl): Promise<Record<string, unknown>>;
+}
+
 /** Minimal SDK surface we use; lets tests inject a fake without a network. */
 export interface MessagesClientLike {
   messages: { create(params: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message> };

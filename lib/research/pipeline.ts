@@ -27,7 +27,7 @@
 import { ResearchJobInput, type Finding, type ResearchJobOutput } from "../contracts/research";
 import type { CompanyStatus } from "../contracts/status";
 // ../ai/extract is loaded lazily (below) so an M3 run with extraction skipped never loads the Anthropic SDK (Edge Function start-up).
-import type { Extractor } from "../ai/client";
+import type { BatchExtractor, Extractor } from "../ai/client";
 import { isSameSite, normalizeDomain } from "./domain";
 import { ResearchFetchError, type PageFetcher } from "./fetch/firecrawl";
 import { createPoliteFetcher } from "./fetch/polite";
@@ -35,12 +35,13 @@ import { injectionWarning, type ResearchWarning } from "./injection";
 import { selectCandidatePages } from "./pages";
 import { DomainRateLimiter, PageBudget, MAX_PAGES_PER_COMPANY, type Clock } from "./rate-limit";
 import { fetchRobotsPolicy, type FetchLike } from "./robots";
+import { markNameConflict } from "./names";
 import { markConflicts } from "./verify";
 
 /** Statuses a caller may pass in `blocked` (the gate check itself is the caller's job). */
 export type BlockedStatus = "SUPPRESSED" | "BLOCKED_EXISTING_CLIENT" | "DUPLICATE" | "ON_HOLD";
 
-export type RunLogStep = "start" | "blocked" | "cancel_check" | "robots" | "page_choice" | "fetch" | "scan" | "extract" | "conflicts" | "finish";
+export type RunLogStep = "start" | "blocked" | "cancel_check" | "robots" | "page_choice" | "fetch" | "scan" | "extract" | "awaiting_ai" | "conflicts" | "finish";
 
 /** One run-log line. Contains no page text, no secrets, no query strings. */
 export interface RunLogEntry {
@@ -75,6 +76,11 @@ export interface PipelineDeps {
   isCancelled?: () => boolean | Promise<boolean>;
   /** Required unless `options.skipExtraction` is set (M3: Claude extraction arrives in M4). */
   extractor?: Extractor;
+  /**
+   * M4 development queue: ONE request for all pages of the run (kickoff decision 3). When set it is used instead of `extractor`:
+   * pages are read first, then the batch is asked once (the run log shows `awaiting_ai` while it waits), then every answer is verified in code.
+   */
+  batchExtractor?: BatchExtractor;
   logger?: (entry: RunLogEntry) => void;
   newId?: () => string;
 }
@@ -239,8 +245,19 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
     let fetchFailures = 0;
     let consecutiveFailures = 0;
     const maxFailures = options.maxConsecutiveFetchFailures ?? 2;
-    let stop: { status: CompanyStatus; retryable: boolean } | null = null;
+    let stop = null as { status: CompanyStatus; retryable: boolean } | null; // also set from closures below
     const ai = options.skipExtraction ? null : await import("../ai/extract");
+    const batchPages: { url: string; label: string; markdown: string; retrievedAt: string }[] = [];
+    const noteExtraction = (label: string, r: { findings: Finding[]; warnings: ResearchWarning[] }, url: string): void => {
+      for (const w of r.warnings) addWarning(w.url ? { ...w, url } : w);
+      findings.push(...r.findings);
+      emit({ step: "extract", outcome: "ok", page: label, count: r.findings.length });
+    };
+    const extractionFailed = (label: string, e: unknown): void => {
+      if (!ai || !(e instanceof ai.ExtractionError)) throw e;
+      emit({ step: "extract", outcome: "error", ...(label ? { page: label } : {}), code: e.code });
+      stop = e.code === "SCHEMA_FAILED" ? { status: "NEEDS_RESOLUTION", retryable: false } : e.code === "CANCELLED" ? { status: "CANCELLED", retryable: false } : { status: "FAILED", retryable: true };
+    };
 
     for (let i = 0; i < queue.length && !stop; i++) {
       const url = queue[i];
@@ -327,6 +344,10 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
         emit({ step: "extract", outcome: "skipped", page: label, code: "EXTRACTION_NOT_ENABLED" });
         continue;
       }
+      if (deps.batchExtractor) {
+        batchPages.push({ url, label, markdown: page.markdown, retrievedAt: new Date(deps.clock.now()).toISOString() });
+        continue;
+      }
       if (!deps.extractor || !ai) throw new Error("NO_EXTRACTOR");
       const now = new Date(deps.clock.now());
       try {
@@ -338,21 +359,47 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
           now,
           newId: deps.newId,
         });
-        for (const w of r.warnings) addWarning(w.url ? { ...w, url } : w);
-        findings.push(...r.findings);
-        emit({ step: "extract", outcome: "ok", page: label, count: r.findings.length });
+        noteExtraction(label, r, url);
       } catch (e) {
-        if (e instanceof ai.ExtractionError) {
-          emit({ step: "extract", outcome: "error", page: label, code: e.code });
-          stop = e.code === "SCHEMA_FAILED" ? { status: "NEEDS_RESOLUTION", retryable: false } : { status: "FAILED", retryable: true };
-        } else {
-          throw e;
+        extractionFailed(label, e);
+      }
+    }
+
+    // 8b. Batch extraction (development queue): one request for every page read, only when the reading itself ended normally.
+    const readNormally = stop === null || stop.status === "RESEARCHED";
+    if (deps.batchExtractor && ai && batchPages.length > 0 && readNormally) {
+      const now = new Date(deps.clock.now());
+      try {
+        const answers = await deps.batchExtractor.extractBatch(
+          {
+            companyName: input.company.name,
+            criteria: input.icp.criteria,
+            today: now.toISOString().slice(0, 10),
+            pages: batchPages.map((p) => ({ pageUrl: p.url, pageText: p.markdown })),
+            meta: { orgId: input.org_id, runId: input.run_id, domain: host },
+          },
+          { isCancelled: deps.isCancelled, onAwaiting: () => emit({ step: "awaiting_ai", outcome: "ok", code: "awaiting_ai", count: batchPages.length }) },
+        );
+        for (const p of batchPages) {
+          if (stop) break;
+          try {
+            const r = ai.verifyPageAnswer(
+              { page: { url: p.url, markdown: p.markdown, retrievedAt: p.retrievedAt }, icp: { criteria: input.icp.criteria, freshness_months: input.icp.freshness_months }, now, newId: deps.newId },
+              Object.prototype.hasOwnProperty.call(answers, p.url) ? answers[p.url] : undefined,
+            );
+            noteExtraction(p.label, r, p.url);
+          } catch (e) {
+            extractionFailed(p.label, e);
+          }
         }
+      } catch (e) {
+        extractionFailed("", e);
       }
     }
 
     // 9. Cross-page conflicts over ALL findings of the company.
-    const finalFindings = markConflicts(findings);
+    const newId = deps.newId ?? ((): string => globalThis.crypto.randomUUID());
+    const finalFindings = options.skipExtraction ? markConflicts(findings) : markNameConflict(markConflicts(findings), input.company.name, newId);
     findings.length = 0;
     findings.push(...finalFindings);
     emit({ step: "conflicts", outcome: "ok", count: findings.filter((f) => f.label === "CONFLICTING").length });

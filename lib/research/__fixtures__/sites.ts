@@ -143,4 +143,19 @@ export const VAGUE: FixtureSite = {
   pages: { "/": { markdown: "# Welcome\nComing soon." } },
 };
 
-export const ALL_SITES: FixtureSite[] = [NORTHWIND, BRIGHTPATH, VAGUE, OLD_NEWS, PARKED, FORBIDDEN, RATE_LIMITED, CAPTCHA, LOGIN_WALL, NO_CRAWL, FLAKY, INJECTION, CONFLICT];
+/** M4: the site names the company differently from the user's file ("Pinecrest Logistics Ltd" in the file, AC18). */
+export const PINECREST: FixtureSite = {
+  domain: "pinecrest.example",
+  pages: {
+    "/": { markdown: "# Pinecrest Freight Group\nWe move freight across the UK.\n\n[About](/about)" },
+    "/about": { markdown: "# About\nPinecrest Freight Group employs 60 people." },
+  },
+};
+
+/** M4: the extractor fixture quotes a sentence that is NOT on the page, so the finding must become AI_HYPOTHESIS. */
+export const WRONG_QUOTE: FixtureSite = {
+  domain: "wrongquote.example",
+  pages: { "/": { markdown: "# Wrong Quote Ltd\nWe build bicycles in Leeds." } },
+};
+
+export const ALL_SITES: FixtureSite[] = [NORTHWIND, BRIGHTPATH, VAGUE, OLD_NEWS, PARKED, FORBIDDEN, RATE_LIMITED, CAPTCHA, LOGIN_WALL, NO_CRAWL, FLAKY, INJECTION, CONFLICT, PINECREST, WRONG_QUOTE, NOTHING_USEFUL];

@@ -55,4 +55,81 @@ export const FIXTURE_PROPOSALS: Record<string, unknown> = {
     hypotheses: [],
     injection_suspected: false,
   },
+  // M4 (kickoff decision 5). northwind.example: 4 verified facts that satisfy the X8 ICP (industry, size, expansion, hiring), AC24.
+  "https://northwind.example/": {
+    findings: [{ claim: "Is a logistics business offering regional freight and warehousing", field: "industry", snippet: "Northwind Logistics Regional freight and warehousing." }],
+    hypotheses: [],
+    injection_suspected: false,
+  },
+  // The pipeline reads /news (linked from the home page) but not /news/leeds, so the expansion fact is also proposed on /news.
+  "https://northwind.example/news": {
+    findings: [
+      {
+        claim: "Opened a Leeds warehouse",
+        field: "expansion",
+        snippet: "20 October 2026: [Leeds warehouse opens](/news/leeds)",
+        published_on: "2026-10-20",
+        signal_type: "expansion",
+      },
+    ],
+    hypotheses: [],
+    injection_suspected: false,
+  },
+  "https://northwind.example/careers": {
+    findings: [{ claim: "Is hiring 12 HGV drivers", field: "hiring", snippet: "We are hiring 12 HGV drivers for the Leeds site.", signal_type: "hiring" }],
+    hypotheses: [],
+    injection_suspected: false,
+  },
+  // oldnews.example: only 2024 news -> STALE, not citable, NO_EVIDENCE (AC16).
+  "https://oldnews.example/news": {
+    findings: [
+      {
+        claim: "Is expanding into the Midlands with a new depot",
+        field: "expansion",
+        snippet: "We are expanding into the Midlands with a new depot.",
+        published_on: "2024-05-02",
+        signal_type: "expansion",
+      },
+    ],
+    hypotheses: [],
+    injection_suspected: false,
+  },
+  // nothing.example: nothing checkable -> no findings at all, NO_EVIDENCE (AC15). The default empty proposal applies; no entry needed.
+  // conflict.example: 120 vs 300 employees on two pages -> both CONFLICTING, NEEDS_RESOLUTION (AC17, AC18).
+  "https://conflict.example/about": {
+    findings: [{ claim: "Has 120 employees", field: "employee_count", snippet: "Conflict Ltd has 120 employees in the UK." }],
+    hypotheses: [],
+    injection_suspected: false,
+  },
+  "https://conflict.example/careers": {
+    findings: [{ claim: "Has 300 employees", field: "employee_count", snippet: "Join our team of 300 employees worldwide." }],
+    hypotheses: [],
+    injection_suspected: false,
+  },
+  // inject.example: instruction-like text on the page. The model flags it; the text is never followed (AC22, flagging half).
+  "https://inject.example/": {
+    findings: [{ claim: "Makes widgets", field: "industry", snippet: "We make widgets." }],
+    hypotheses: [],
+    injection_suspected: true,
+  },
+  // wrongquote.example: the quote is NOT on the page -> AI_HYPOTHESIS ("AI guess, not verified"), no snippet, no URL.
+  "https://wrongquote.example/": {
+    findings: [{ claim: "Has 500 employees", field: "employee_count", snippet: "We employ 500 people worldwide." }],
+    hypotheses: [],
+    injection_suspected: false,
+  },
+  // pinecrest.example: the site calls the company "Pinecrest Freight Group" while the file says "Pinecrest Logistics Ltd" (AC18).
+  "https://pinecrest.example/": {
+    findings: [
+      { claim: "The company trades as Pinecrest Freight Group", field: "company_name", snippet: "Pinecrest Freight Group We move freight across the UK." },
+      { claim: "Moves freight across the UK", field: "industry", snippet: "We move freight across the UK." },
+    ],
+    hypotheses: [],
+    injection_suspected: false,
+  },
+  "https://pinecrest.example/about": {
+    findings: [{ claim: "Has 60 employees", field: "employee_count", snippet: "Pinecrest Freight Group employs 60 people." }],
+    hypotheses: [],
+    injection_suspected: false,
+  },
 };

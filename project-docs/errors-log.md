@@ -866,6 +866,59 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | run-executor.test.ts, pipeline.test.ts, npm run check |
 | Prevention | Write the log against the PRD log requirement, and make mocks fail like the real thing |
 
+### ERR-AI-009: M4 fixture edits through a shell heredoc and Python wrote real line breaks into string literals
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | M4 |
+| Reported by | WS-AI |
+| Tags | #shell #python #fixtures |
+| Symptom | `lib/research/__fixtures__/sites.ts` contained `markdown: "# Pinecrest Freight Group` followed by a real line break (unterminated string); an earlier patch command also stopped with `unexpected EOF while looking for matching` |
+| Root cause | Same as ERR-CO-018 and ERR-CO-019: `\n` escapes inside a heredoc-fed Python string do not survive the Windows shell |
+| Fix | Repaired with the Edit tool; patch scripts are written with the Write tool into the scratchpad and run with `python <file>` |
+| Verified by | `npm run test -- lib/research` |
+| Prevention | Never put code with `\n` or quotes into a heredoc or an inline Python string; use Write or Edit |
+| Related | ERR-CO-018, ERR-CO-019 |
+
+### ERR-AI-010: the northwind fixture never reads `/news/leeds`, so the expansion fact (AC24) was missing from a real run
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | M4 |
+| Reported by | WS-AI |
+| Tags | #fixtures #mock #AC24 |
+| Symptom | A run on `northwind.example` saved 3 verified facts instead of 4; the C3 expansion criterion would have been UNKNOWN |
+| Root cause | The M2 mock proposal for `/news/leeds` was written for a direct `extractPage` test. The pipeline only refines the page list from the HOME page, so `/news/leeds` (linked from `/news`) is never fetched |
+| Fix | A proposal for `/news` (the page that is read) quotes the dated line there; the `/news/leeds` proposal stays for the unit tests |
+| Verified by | `run-executor-m4.test.ts` AC24 |
+| Prevention | Check which pages a run really fetches (the log lists them) before writing mock proposals for a fixture site |
+
+### ERR-AI-011: `nothing.example` was not served by default, so AC15 ended UNREACHABLE
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | M4 |
+| Reported by | WS-AI |
+| Tags | #fixtures #AC15 #mock |
+| Symptom | A run on `nothing.example` ended `UNREACHABLE` instead of `NO_EVIDENCE` |
+| Root cause | `NOTHING_USEFUL` was not in `ALL_SITES`, and the mock rejects unknown hosts on purpose (ERR-AI-008) |
+| Fix | `NOTHING_USEFUL`, and the new `PINECREST` and `WRONG_QUOTE` sites, are in `ALL_SITES` |
+| Verified by | `run-executor-m4.test.ts` AC15 |
+| Prevention | Every fixture domain named in a kickoff decision gets a test that runs it end to end |
+
+### ERR-AI-012: TypeScript narrowed `stop` to `null` after the pipeline started assigning it from a closure
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | M4 |
+| Reported by | WS-AI |
+| Tags | #typescript #pipeline |
+| Symptom | Typecheck treated `stop.status` as `never` after the page loop |
+| Root cause | `let stop: T \| null = null` is narrowed to `null`; the new batch-extraction helper assigns it from inside a function, which control-flow analysis does not see |
+| Fix | Declared as `let stop = null as T \| null` with a comment |
+| Verified by | `npm run typecheck` |
+| Prevention | Variables assigned from closures are declared with a cast, not a narrowing initialiser |
+
 ## Security & compliance (ERR-SEC-xxx)
 
 ### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing
