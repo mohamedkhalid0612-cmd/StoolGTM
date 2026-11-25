@@ -4,7 +4,7 @@
 |----|------------------------------------------|-------------|----------|-------|--------|------|
 | — | — | No issues recorded yet | — | — | — | — |
 | M3-I1 | not verified | Production path never run: deploy `research-company`, create the two Vault secrets (`research_worker_url`, `research_worker_secret`) and the function secret, then one real run through queue and cron | High (before go-live) | Owner approval, coordinator | Open |
-| M3-I2 | advisor | `pg_net` extension is in the `public` schema (WARN). Proposed fix: move it with a new migration | Low | Coordinator, needs owner yes | Open |
+| M3-I2 | advisor | `pg_net` was in the `public` schema (WARN) | Low | Coordinator | **Resolved 2026-11-25** (migration `20261126030300`, owner approved; advisor clean) |
 | M3-I3 | tech debt | `research-worker-wake` cron job runs every minute while the worker is not deployed (no-op) | Low | Coordinator | Open |
 | M3-I4 | not measured | NFR-PERF-4 throughput and NFR-REL-3 outage behaviour with the real queue | Medium | WS-AI, coordinator | Open |
 | M3-I5 | deferred | Manual keyboard-only and screen-reader pass of the research screens; first manual try of the screens against the real backend | Medium | Owner / WS-FE | Open |

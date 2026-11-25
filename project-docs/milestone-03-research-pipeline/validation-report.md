@@ -6,7 +6,7 @@
 
 | Result | Date | Approved by owner |
 |--------|------|-------------------|
-| 🟡 PASS WITH NON-BLOCKING ISSUES (recommended) | 2026-11-24 | Pending |
+| 🟡 PASS WITH NON-BLOCKING ISSUES | 2026-11-24; audited 2026-11-25 | **APPROVED by the owner, 2026-11-25** ("approve M3") |
 
 ## Checklist
 
@@ -84,3 +84,8 @@ Each exit criterion in `milestone.md` was re-checked independently on current `m
 ### Gate decision
 
 🟡 PASS WITH NON-BLOCKING ISSUES, unchanged. Moving to 🟢 needs the production queue path deployed and run once and the manual accessibility passes. None of that blocks M4, which builds on the same executor. The owner approves the gate.
+
+## Update 2026-11-25 (after approval)
+
+- The security advisor warning for `pg_net` in the `public` schema is fixed with the owner's yes: migration `20261126030300_sec_m3_pg_net_schema.sql` (dry run first) moved the extension to `extensions`; the advisor now reports "No issues found" and the cron job is intact (M3-I2 resolved).
+- Still open and carried forward: production queue path not deployed or run (M3-I1), throughput and outage behaviour unmeasured (M3-I4), manual accessibility passes (M3-I5), CI does not run live suites (M3-I6).

@@ -1,6 +1,6 @@
 # M3: Research Pipeline
 
-> Status: **BUILT AND VERIFIED** · Gate: 🟡 PASS WITH NON-BLOCKING ISSUES (awaiting owner approval); see `validation-report.md`
+> Status: **DONE** · Gate: 🟡 PASS WITH NON-BLOCKING ISSUES, **approved by the owner 2026-11-25**; see `validation-report.md`
 
 ## Goal
 

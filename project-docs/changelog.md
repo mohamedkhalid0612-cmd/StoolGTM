@@ -13,3 +13,7 @@
 
 - M1 Green Gate approved (🟡) by the owner. CR-003 (automatic ICP from the website) and CR-004 (development AI queue) merged. Milestone 2 started.
 - M2 Green Gate approved (🟡) by the owner. M3 contracts (`lib/contracts/run.ts`) and kickoff pack added. Milestone 3 started.
+
+## 2026-11-25
+
+- M3 Green Gate approved (🟡) by the owner. `pg_net` moved to the `extensions` schema (security advisor clean). Node 22 in CI and `engines`.

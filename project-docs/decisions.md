@@ -56,6 +56,7 @@
 | P-15 | Landing copy rewritten to describe what StoolGTM really does; no claims of enrichment, verified emails, automated or LinkedIn outreach, sequences | 2026-11-23 | Owner |
 | P-16 | Stats, testimonials and logos only as clearly labelled placeholders | 2026-11-23 | Owner |
 | P-17 | Frontend stack: Tailwind CSS, Framer Motion, Lucide React, Inter | 2026-11-23 | Owner (UI prompt) |
+| P-26 | Owner approved the M3 Green Gate (🟡) on 2026-11-25, and approved the migration that moves `pg_net` to the `extensions` schema. Deploying the `research-company` Edge Function and creating its Vault secrets still need a separate yes (M3-I1). | Owner | 2026-11-25 |
 | P-25 | Owner approved the M2 Green Gate (🟡) and the start of Milestone 3 on 2026-11-24, same working model (coordinator plus five parallel sessions). M3 has no AI step: extraction and scoring are M4. Applying M3 migrations and deploying the Edge Function need the owner's yes (P-21 does not cover them). | Owner | 2026-11-24 |
 | P-24 | Owner approved the M1 Green Gate (🟡) and the start of Milestone 2 on 2026-11-24, with the same working model: coordinator plus parallel sessions for backend, frontend, security, AI and QA. | Owner | 2026-11-24 |
 | P-23 | Owner instruction 2026-11-24 (CR-004): during development the AI step runs through Claude Code and a local file task queue (`AI_PROVIDER=claude-code`, never in production); production uses the paid API (`anthropic`) only after owner approval. No paid API calls are enabled. | Owner | 2026-11-24 |
