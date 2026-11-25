@@ -21,7 +21,8 @@ export interface StartResult {
   run: RunSummary;
 }
 
-async function loadCompany(ctx: SessionContext, store: Store, id: string) {
+/** The company of the caller's organization, or 404 (another organization's company is audited as CROSS_ORG_ACCESS_DENIED). */
+export async function loadCompany(ctx: SessionContext, store: Store, id: string) {
   if (!UUID.test(id)) throw notFound();
   const company = await store.getRunCompany(ctx.org.id, id);
   if (!company) {
