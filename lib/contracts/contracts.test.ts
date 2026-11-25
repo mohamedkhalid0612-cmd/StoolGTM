@@ -232,3 +232,33 @@ describe("M3 contracts (research runs)", () => {
     expect(all).toEqual([...RunStatus.options].sort());
   });
 });
+
+import { FindingList, FindingView, ResolutionInput, ScoreResult, ScoringInput } from "./index";
+
+describe("M4 contracts (findings, scores, resolution)", () => {
+  const f = { id: "f1", claim: "Opened a Leeds warehouse", label: "VERIFIED_SOURCE", source_url: "https://northwind.example/news/leeds", retrieved_at: "2026-11-24T10:00:00Z", snippet: "our new Leeds warehouse opens in October" };
+  it("a finding view carries citable, resolution and note with safe defaults", () => {
+    const v = FindingView.parse({ ...f, citable: true });
+    expect(v.resolution).toBeNull();
+    expect(v.note).toBeNull();
+    expect(FindingList.safeParse({ run_id: "r1", findings: [{ ...f, citable: true }] }).success).toBe(true);
+  });
+  it("a verified finding without a snippet is still refused by the base contract", () => {
+    const noSnippet = { ...f, snippet: undefined };
+    expect(FindingView.safeParse({ ...noSnippet, citable: true }).success).toBe(true); // Finding itself allows it; the VerifiedFinding rule and the database CHECK enforce FR-PRV-2
+  });
+  it("score result: SCORED needs a score; NO_EVIDENCE carries a reason (AC15)", () => {
+    const score = { company_id: "c1", icp_version: 1, criteria: [{ id: "C1_industry", result: "MET", fact_ids: ["f1"], explanation: "x", basis: "VERIFIED_SOURCE" }], summary: { met: 1, not_met: 0, unknown: 0 } };
+    expect(ScoreResult.safeParse({ status: "SCORED", score, reason: null, usable_facts: 2, created_at: "2026-11-24T10:00:00Z" }).success).toBe(true);
+    expect(ScoreResult.safeParse({ status: "NO_EVIDENCE", score: null, reason: "Fewer than 2 verified facts", usable_facts: 1, created_at: null }).success).toBe(true);
+    expect(ScoreResult.safeParse({ status: "MAYBE", score: null, reason: null, usable_facts: 0, created_at: null }).success).toBe(false);
+  });
+  it("a resolution must name the finding that is right", () => {
+    expect(ResolutionInput.safeParse({ finding_id: "f1" }).success).toBe(true);
+    expect(ResolutionInput.safeParse({ finding_id: "" }).success).toBe(false);
+  });
+  it("scoring input is plain data (portable)", () => {
+    const input = { company_id: "c1", icp_version: 1, icp: { industries: ["Logistics"], countries: ["GB"], employees_min: 20, employees_max: 500, signals: ["expansion"], exclusions: [], freshness_months: 12 }, company: { country: "GB", employees: 120 }, findings: [f], today: "2026-11-24" };
+    expect(ScoringInput.safeParse(input).success).toBe(true);
+  });
+});

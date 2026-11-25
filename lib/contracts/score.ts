@@ -7,6 +7,8 @@ export const CriterionScore = z.object({
   result: CriterionResult,
   fact_ids: z.array(z.string().min(1)),
   explanation: z.string().min(1),
+  /** What decided the result: a verified source fact, the user's own file (shown as "from your file", AC24), or nothing (UNKNOWN). */
+  basis: z.enum(["VERIFIED_SOURCE", "USER_SUPPLIED", "NONE"]).optional(),
 });
 
 export const Score = z.object({

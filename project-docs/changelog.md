@@ -17,3 +17,4 @@
 ## 2026-11-25
 
 - M3 Green Gate approved (🟡) by the owner. `pg_net` moved to the `extensions` schema (security advisor clean). Node 22 in CI and `engines`.
+- M4 contracts (`lib/contracts/evidence.ts`, `RunStorePort.saveFindings` and `saveScore`) and kickoff pack added. Milestone 4 started.

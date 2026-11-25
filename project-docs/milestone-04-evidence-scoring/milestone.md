@@ -1,6 +1,6 @@
 # M4: Evidence & Scoring
 
-> Status: **NOT STARTED** · Gate: waits for M3 🟢
+> Status: **STARTED 2026-11-25** · M3 gate approved (🟡) by the owner; see `../m4-kickoff.md`
 
 ## Goal
 

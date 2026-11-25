@@ -19,6 +19,8 @@
  */
 import { z } from "zod";
 import { CompanyStatus } from "./status";
+import type { Finding } from "./research";
+import type { ScoringOutcome } from "./evidence";
 
 /** Gate result that stops a run before any fetch (FR-RES-1, FR-SUP-2). Same values as `BlockedStatus` in lib/research/pipeline.ts. */
 export type RunBlockedStatus = "SUPPRESSED" | "BLOCKED_EXISTING_CLIENT" | "DUPLICATE" | "ON_HOLD";
@@ -89,8 +91,26 @@ export interface ClaimedRun {
   runId: string;
   orgId: string;
   attempt: number;
-  company: { id: string; name: string; domain: string; country: string };
-  icp: { version: number; criteria: string[]; freshness_months: number };
+  /** `employees` is the user-supplied figure from the import (USER_SUPPLIED), null when the file had none (M4 scoring). */
+  company: { id: string; name: string; domain: string; country: string; employees?: number | null };
+  /**
+   * `input` is the full saved ICP (industries, countries, employee range, signals, exclusions, freshness): M4 scoring needs it.
+   * Optional so M3 implementations keep compiling; M4 implementations of `claimRun` must fill it.
+   */
+  icp: {
+    version: number;
+    criteria: string[];
+    freshness_months: number;
+    input?: {
+      industries: string[];
+      countries: string[];
+      employees_min: number;
+      employees_max: number;
+      signals: ("expansion" | "hiring")[];
+      exclusions: string[];
+      freshness_months: number;
+    };
+  };
   limits: { max_pages: number; max_rps: number; allowed_domain: string };
   blocked: RunBlockedStatus | null;
 }
@@ -131,4 +151,15 @@ export interface RunStorePort {
   finishRun(runId: string, result: FinishRunInput): Promise<void>;
   /** Back to QUEUED for another attempt (a temporary problem, attempts < MAX_RUN_ATTEMPTS). Returns false when the attempts are used up and the run was set to FAILED instead. */
   requeueOrFail(runId: string, reason: string): Promise<boolean>;
+  /**
+   * M4. Replaces the findings of this company with the findings of this run (the latest finished run is the one the screens show).
+   * Findings carry URL, retrieval time and a snippet of at most 300 characters; never page text. `injectionFlagged` records that
+   * instruction-like text was seen (FR-RES-7). Optional until every implementation provides it; the executor calls it only when extraction is enabled.
+   */
+  saveFindings?(runId: string, findings: Finding[], injectionFlagged: boolean): Promise<void>;
+  /**
+   * M4. Stores the score (or the reason there is none) computed by `computeScore`, for the company of this run.
+   * Called after `saveFindings`, before `finishRun`. Optional until every implementation provides it.
+   */
+  saveScore?(runId: string, outcome: ScoringOutcome): Promise<void>;
 }
