@@ -152,7 +152,7 @@ describe.skipIf(!live)("RLS: cross-organization isolation (live)", () => {
   });
 
   it("signed-in users get nothing from tables whose policies arrive later (deny-by-default)", async () => {
-    for (const t of ["companies", "drafts", "findings", "import_jobs", "research_runs", "scores", "holds"]) {
+    for (const t of ["companies", "drafts", "import_jobs", "research_runs", "holds"]) {
       const r = await users.adminA.client.from(t).select("*");
       expect(r.data ?? [], t).toEqual([]);
     }

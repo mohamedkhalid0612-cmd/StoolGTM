@@ -139,6 +139,6 @@ describe("the real repository", () => {
   it("passes the full safety scan", () => {
     const r = spawnSync(process.execPath, [SCAN], { cwd: process.cwd(), encoding: "utf8" });
     expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("S1–S12");
+    expect(r.stdout).toContain("S1–S13");
   });
 });
