@@ -23,6 +23,8 @@ export interface MockDb {
   clients: ListEntry[];
   /** Milestone 3 research runs (the mock keeps a poll counter per run so a run advances over a few polls). */
   runs: MockRun[];
+  /** Milestone 4: the finding a reviewer chose for a company's conflict (company id to finding id). */
+  resolutions: Record<string, string>;
 }
 
 /** A research run in the mock backend: the contract's RunDetail plus what the mock needs to move it along. */
@@ -53,6 +55,7 @@ export function createMockDb(overrides: Partial<MockDb> = {}): MockDb {
     suppression: [],
     clients: [],
     runs: [],
+    resolutions: {},
     ...overrides,
   };
 }
@@ -82,6 +85,13 @@ export async function applyMockQuery(): Promise<void> {
   if (new URLSearchParams(window.location.search).get("mock-seed") === "m3" && mockDb.companies.length === 0) {
     const { seedM3 } = await import("./research");
     seedM3(mockDb);
+    saveMockDb();
+    return;
+  }
+  // `?mock-seed=m4` is m2 plus an ICP with both signals and seven companies whose domains pick the evidence scenario (see mocks/evidence.ts).
+  if (new URLSearchParams(window.location.search).get("mock-seed") === "m4" && mockDb.companies.length === 0) {
+    const { seedM4 } = await import("./research");
+    seedM4(mockDb);
     saveMockDb();
     return;
   }

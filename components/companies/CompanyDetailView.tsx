@@ -16,6 +16,7 @@ import { Alert, ErrorState, Skeleton } from "@/components/ui/States";
 import { STATUS_INFO, StatusBadge } from "@/components/ui/StatusBadge";
 import { useSession } from "@/components/shell/SessionProvider";
 import { ResearchPanel } from "@/components/research/ResearchPanel";
+import { EvidencePanel } from "@/components/evidence/EvidencePanel";
 import { PlainNotes } from "./PlainNotes";
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -159,6 +160,8 @@ export function CompanyDetailView({ id }: { id: string }) {
           </header>
 
           <ResearchPanel company={company} onCompanyChanged={() => void refreshCompany()} />
+
+          <EvidencePanel company={company} onCompanyChanged={() => void refreshCompany()} />
 
           <Card aria-labelledby="facts-heading" className="space-y-4">
             <h2 id="facts-heading" className="text-lg">

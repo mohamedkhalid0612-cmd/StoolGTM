@@ -49,7 +49,7 @@ export const PROVENANCE_INFO: Record<ProvenanceLabel, ProvenanceInfo> = {
   },
 };
 
-function safeHttpUrl(value: string | undefined): string | null {
+export function safeHttpUrl(value: string | undefined): string | null {
   if (!value) return null;
   try {
     const url = new URL(value);

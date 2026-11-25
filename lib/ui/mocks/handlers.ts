@@ -15,6 +15,7 @@ import {
 } from "@/lib/contracts/company";
 import { FINAL_BLOCKING_STATUSES, type Role } from "@/lib/contracts/status";
 import { manualRow, normalizeDomain, processRow, runImport } from "./intake";
+import { evidenceHandlers } from "./evidence";
 import { researchHandlers } from "./research";
 import { mockDb, saveMockDb, type MockDb } from "./state";
 
@@ -127,6 +128,7 @@ export function createHandlers(db: MockDb = mockDb) {
     }),
     ...m2Handlers(db),
     ...researchHandlers(db),
+    ...evidenceHandlers(db),
   ];
 }
 
