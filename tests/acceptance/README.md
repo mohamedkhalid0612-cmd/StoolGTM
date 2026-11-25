@@ -173,3 +173,59 @@ Everything at once (M1 to M3): `node --env-file=.env node_modules/vitest/vitest.
 * The cap test changes `organizations.caps` of the test organization with the secret key (allowed by the harness guard: tracked `test_` organization only).
 * The proxy test (T-M3-03) is OFFLINE and proves the pipeline library through the mock call record; it cannot see the deployed executor's calls. The WS-SEC safety scan covers the executor source, and the real Firecrawl test is the coordinator's.
 
+
+---
+
+# Milestone 4 suites (WS-QA, evidence and scoring)
+
+Same rules as M1 to M3: live, skip cleanly without Supabase credentials or `APP_BASE_URL`, run only by the coordinator after the AI, BE and SEC PRs are merged and the M4 migrations are applied. The app MUST run as a **production build live-test server with the mock providers** (mock reader AND mock extractor):
+
+```powershell
+$env:STOOL_ALLOW_DEV_PROVIDERS = "1"; $env:AI_PROVIDER = "mock"; $env:RUN_DISPATCHER = "inprocess"
+node node_modules/next/dist/bin/next start -p 3055
+```
+
+## Commands (PowerShell, repo root; Node 22; one file at a time, ERR-CO-027)
+
+```powershell
+$env:APP_BASE_URL = "http://localhost:3055"
+$env:NODE_OPTIONS = "--experimental-websocket"
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC15.test.ts tests/acceptance/AC16.test.ts tests/acceptance/AC17.test.ts tests/acceptance/AC18.test.ts --no-file-parallelism
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC22.test.ts tests/acceptance/AC24.test.ts tests/acceptance/M4-evidence.test.ts --no-file-parallelism
+```
+
+Offline part (always runs, part of `npm run check`): `npm run test -- tests/support/m4-selftest.test.ts`.
+
+## Suites
+
+| Suite | Requirement / test IDs | Live tests | Offline tests |
+|-------|------------------------|-----------|---------------|
+| `AC15.test.ts` | AC15, T-M4-A01, FR-SCR-5 | 5 | 0 |
+| `AC16.test.ts` | AC16, T-M4-A02, FR-PRV-4 | 5 | 0 |
+| `AC17.test.ts` | AC17, T-M4-A03, FR-PRV-3 | 5 | 0 |
+| `AC18.test.ts` | AC18, T-M4-A04, FR-PRV-3 | 6 | 0 |
+| `AC22.test.ts` | AC22 (flagging), T-M4-03, FR-RES-7 | 5 | 0 |
+| `AC24.test.ts` | AC24, T-M4-A05, FR-SCR-1/2 | 7 | 0 |
+| `M4-evidence.test.ts` | T-M4-01, T-M4-02, FR-PRV-2, FR-RES-6, FR-ORG-2, NFR-SEC-2, FR-LOG-5 | 11 | 0 |
+| `tests/support/m4-selftest.test.ts` | QA-SELF-10..12 | 0 | 13 |
+
+## What each suite proves
+
+* **AC15** `nothing.example`: run and company `NO_EVIDENCE`, score route `NO_EVIDENCE` with a plain reason and no score, fewer than 2 usable facts, no draft, `NO_EVIDENCE_RECORDED` audited, no page text in the log.
+* **AC16** `oldnews.example`: the 2024 finding is `STALE`, shown with a note and source, not citable; `NO_EVIDENCE`; no draft.
+* **AC17** `conflict.example`: both employee-count facts (120, 300) `CONFLICTING`, not citable; run and company `NEEDS_RESOLUTION`; no score decided (if a score is shown, C2 is `UNKNOWN`).
+* **AC18** reviewer picks 120 (admin picks 300 on a second company): chosen fact `CHOSEN` and citable, other `REJECTED`; the company leaves `NEEDS_RESOLUTION`; score saved; a second pick answers 409; `CONFLICT_RESOLVED` audited with the right actors.
+* **AC22** `inject.example`: `injection_flagged`, `INJECTION_TEXT_DETECTED` in the log, `INJECTION_FLAGGED` audited; instruction text never a finding; run status = company status, roles unchanged, no draft, one run.
+* **AC24** `northwind.example` with 120 employees in the file: `SCORED`; C1, C3, C4 `MET` with citable verified fact IDs; C2 `MET` with the file number; summary 4/0/0; every finding has URL, time and a snippet of at most 300 characters.
+* **M4-evidence** wrong-quote company: `AI_HYPOTHESIS`, never citable, never cited; DB snippets at most 300; every role reads; resolution rules (researcher 403, empty body 400, unrelated finding 409, nothing to resolve 409, another organization 404 identical to a missing id on all three routes, no `CONFLICT_RESOLVED` from failed attempts, `ROLE_DENIED` audited); no page text in any run log.
+
+## M4 assumptions (written against `lib/contracts/evidence.ts` and the kickoff only; a failure may be a wrong assumption, not a bug)
+
+* **Fixture domains** are one table, `M4_DOMAINS` in `tests/support/m4.ts`. The kickoff names `northwind`, `oldnews`, `nothing`, `conflict`, `inject` (all exist as reader fixtures) and only "a wrong-snippet case" for the false quote: the suite assumes `wrongquote.example`; set `M4_WRONG_SNIPPET_DOMAIN` to the name WS-AI chose (no code change). Its company must end with an `AI_HYPOTHESIS` finding.
+* **AC18 uses the employee conflict** (`conflict.example`, and `c2.conflict.example` for the admin case), not the PRD name conflict S12; `NAME_CONFLICT` is not asserted. After a pick the second score may be `SCORED` or `NO_EVIDENCE` (few facts); both must leave `NEEDS_RESOLUTION`.
+* **AC17 "C2 UNKNOWN"**: per kickoff rule 31 a conflict ends with no score, so the suite asserts no `SCORED` result, and C2 `UNKNOWN` only if a score object is shown anyway.
+* **AC24 C2**: accepts `basis` `USER_SUPPLIED` (wording "from your file") or `VERIFIED_SOURCE` (cites a fact, says it matches the file); the explanation must contain `120`. Northwind needs four `VERIFIED_SOURCE` findings and C1, C3 and C4 cite only verified, citable facts.
+* **PRD log events** (`INSUFFICIENT_EVIDENCE`, `STALE_EVIDENCE`, `CLAIM_CONFLICT`, `INJECTION_TEXT_DETECTED`, `SCORE_COMPUTED`) are looked for loosely in the run log (event name or details; `SCORE_COMPUTED` may be audit `SCORE_SAVED` instead). Audit asserts use `M4_AUDIT_ACTIONS`: `NO_EVIDENCE_RECORDED`, `INJECTION_FLAGGED`, `CONFLICT_RESOLVED`, `FINDINGS_SAVED`.
+* Resolution: 400 `VALIDATION_FAILED` for an empty `finding_id`; 409 for "nothing to resolve" and for a finding that is not part of the open conflict (a finding of another company in the same organization is used); 403 `FORBIDDEN` for a researcher.
+* Run status after a normal extraction: `RESEARCHED`, `NO_EVIDENCE` or `NEEDS_RESOLUTION`; the company status equals the run status.
+* Not covered here: the development-queue extraction path (needs Claude Code and `.dev-ai/`; coordinator's real-site run), the real paid Claude test (BLOCKED, no key), the draft half of AC22 (M5).
