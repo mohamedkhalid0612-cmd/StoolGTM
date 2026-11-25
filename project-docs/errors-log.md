@@ -39,6 +39,8 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-029 | Mock app returns RESTRICTED robots for fixture domains in a production build | Mock refused in production | #mock |
 | ERR-CO-030 | Live tests: no `http_status` in run log; UNREACHABLE missing; redirect counted as page | Log fidelity vs FR-LOG-2 | #logging |
 | ERR-CO-031 | AC33 mid-run test timed out; page counter 0 during a run | No progress source | #progress |
+| ERR-CO-032 | AC16 no `STALE_EVIDENCE` log event; sub-domain company got no facts | PRD events and mock matching | #logging |
+| ERR-CO-033 | `lib/ai/dev-queue-fs.ts imports node:fs` (security static review) | Two briefs collided | #security-review |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -526,6 +528,31 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | `lib/domain/run.ts`: for an active run the detail's `pages_fetched` is the number of successful `fetch` log entries (`pagesReadSoFar`); finished runs show the stored number. `MOCK_RUN_SLEEP_MS` slows the mock clock so a live test can cancel mid-run |
 | Verified by | AC33 live: 7 of 7, including the mid-run case; unit tests in `lib/domain/run-progress.test.ts` |
 | Prevention | Any "progress" a screen shows must have a named data source in the contract |
+
+### ERR-CO-032: Two evidence gaps found only by the live run (PRD log events; mock sub-domains)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | M4 (live run) |
+| Reported by | Coordinator |
+| Tags | #logging #mock #cross-session #live-test |
+| Symptom | AC16 failed: the run log had no `STALE_EVIDENCE` (and no `INSUFFICIENT_EVIDENCE`) event; AC18 setup failed: a second company on `c2.conflict.example` ended NO_EVIDENCE instead of NEEDS_RESOLUTION |
+| Root cause | The executor logged outcomes but not the two PRD events for evidence; the mock extractor matched fixtures by exact page URL, so a sub-domain of a fixture site (the trick the suites use to create several companies on one site) got no facts |
+| Fix | `lib/research/run-executor.ts` logs `STALE_EVIDENCE` and `INSUFFICIENT_EVIDENCE` (counts only); `lib/ai/mock.ts` `sameSiteKey` lets a fixture answer for the same registrable domain and path; integration tests in `lib/server/m4-join.test.ts` |
+| Verified by | The seven M4 acceptance files, 44 tests, live |
+| Prevention | Same as ERR-CO-030: read the PRD event names before writing the logger |
+
+### ERR-CO-033: Security static review and the AI queue file adapter disagreed (cross-session)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-25 |
+| Milestone | M4 (merge) |
+| Reported by | Coordinator |
+| Tags | #cross-session #security-review |
+| Symptom | After merging the M4 PRs, `tests/security/injection-m4.test.ts` failed: "lib/ai/dev-queue-fs.ts imports node:fs" |
+| Root cause | WS-SEC's static review forbade any file system import in `lib/ai`; WS-AI's development queue needs a Node-only file adapter, which the AI brief asked for behind an interface. Both followed their briefs |
+| Fix | The adapter is now the single, explicit exception, checked tightly: refuses production, validates task ids, no network or database, never loaded by `lib/research` or the Edge Function |
+| Prevention | When two briefs can collide, name the exception in the kickoff pack |
 
 ## Frontend (ERR-FE-xxx)
 

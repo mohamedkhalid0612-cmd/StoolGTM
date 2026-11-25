@@ -55,11 +55,11 @@
 | FR-LOG-5 | P0 | No full page text or secrets in logs | M6 | WS-BE + WS-SEC | — | Milestone tests | NOT RUN |
 | FR-ORG-1 | P0 | Users sign up, log in and belong to exactly one organization | M1 | WS-BE + WS-FE | — | Milestone tests | PASS (API, live); browser sign-up UNVERIFIED |
 | FR-ORG-2 | P0 | Admins invite members and assign roles (Admin, Researcher, Reviewer; several allowed) | M1 | WS-BE + WS-FE | — | Milestone tests | PASS (API, live); invitation email NOT SENT (D-10) |
-| FR-PRV-1 | P0 | Every value has a label: `USER_SUPPLIED`, `VERIFIED_SOURCE`, `REGISTRY`, `AI_HYPOTHESIS`, `CONFLICTING`, `STALE` | M4 | WS-BE + WS-AI | — | Milestone tests | NOT RUN |
-| FR-PRV-2 | P0 | `VERIFIED_SOURCE` requires URL, retrieval time and a snippet found in the fetched page text | M4 | WS-BE + WS-AI | — | Milestone tests | NOT RUN |
-| FR-PRV-3 | P0 | Disagreeing sources → both `CONFLICTING`; criterion `UNKNOWN` until a reviewer decides | M4 | WS-BE + WS-AI | — | AC17, AC18 | NOT RUN |
-| FR-PRV-4 | P0 | Findings older than the freshness limit are `STALE`: visible, not citable | M4 | WS-BE + WS-AI | — | AC16 | NOT RUN |
-| FR-PRV-5 | P0 | Labels shown as badges; hypotheses read "AI guess, not verified" | M4 | WS-BE + WS-AI | — | Milestone tests | NOT RUN |
+| FR-PRV-1 | P0 | Every value has a label: `USER_SUPPLIED`, `VERIFIED_SOURCE`, `REGISTRY`, `AI_HYPOTHESIS`, `CONFLICTING`, `STALE` | M4 | WS-BE + WS-AI | — | Milestone tests | PASS (live, labels on every finding) |
+| FR-PRV-2 | P0 | `VERIFIED_SOURCE` requires URL, retrieval time and a snippet found in the fetched page text | M4 | WS-BE + WS-AI | — | Milestone tests | PASS (live and DB CHECK; real run) |
+| FR-PRV-3 | P0 | Disagreeing sources → both `CONFLICTING`; criterion `UNKNOWN` until a reviewer decides | M4 | WS-BE + WS-AI | — | AC17, AC18 | PASS (live, AC17, AC18) |
+| FR-PRV-4 | P0 | Findings older than the freshness limit are `STALE`: visible, not citable | M4 | WS-BE + WS-AI | — | AC16 | PASS (live, AC16) |
+| FR-PRV-5 | P0 | Labels shown as badges; hypotheses read "AI guess, not verified" | M4 | WS-BE + WS-AI | — | Milestone tests | PASS (UI badges; manual pass pending) |
 | FR-REC-1 | P0 | Every record belongs to one organization; every read and write is filtered by it | M1 | WS-BE + WS-SEC | — | AC30, AC31 | PASS (AC30, RLS tests) |
 | FR-REC-2 | P0 | An email is never shown as "verified"; the highest status is `UNCHECKED` | M2 | WS-BE + WS-SEC | — | Milestone tests | PASS (live) |
 | FR-REC-3 | P0 | Email format is checked by a Postgres `CHECK` constraint and by Zod `.email()` at import; domain mismatch flagged; free-mail domain puts the company on hold | M2 | WS-BE + WS-SEC | — | AC20, AC21, AC19 | PASS (live, AC19 to AC21) |
@@ -69,13 +69,13 @@
 | FR-RES-4 | P0 | One retry for timeouts/5xx; none for 401/403/429; CAPTCHA or login wall → `RESTRICTED` | M3 | WS-AI | — | AC11 | PASS (live, AC11) |
 | FR-RES-5 | P0 | Redirect to a different registrable domain → `RESTRICTED` (`DOMAIN_REDIRECT`) | M3 | WS-AI | — | AC13 | PASS (live, AC13) |
 | FR-RES-6 | P0 | Store URL, time and ≤300-character snippet per finding; discard the rest of the page markdown | M3 | WS-AI | — | Milestone tests | PASS (log and snippet limits; findings in M4) |
-| FR-RES-7 | P0 | Instruction-like text flagged `INJECTION_TEXT_DETECTED`; never followed | M4 | WS-AI | — | AC22 | NOT RUN |
+| FR-RES-7 | P0 | Instruction-like text flagged `INJECTION_TEXT_DETECTED`; never followed | M4 | WS-AI | — | AC22 | PASS (live, AC22 flagging); heuristic tuning open (M4-I2) |
 | FR-RES-8 | P0 | Research runs as background jobs: one company per Edge Function run, from a Supabase queue | M3 | WS-AI | — | Milestone tests | PARTIAL (in-process runner live; queue and Edge Function not deployed) |
-| FR-SCR-1 | P0 | One result per criterion: `MET`, `NOT_MET`, `UNKNOWN`; UNKNOWN never counted as NOT_MET | M4 | WS-BE + WS-FE | — | AC24 | NOT RUN |
-| FR-SCR-2 | P0 | Each result lists fact IDs and a one-sentence explanation | M4 | WS-BE + WS-FE | — | AC24 | NOT RUN |
-| FR-SCR-3 | P0 | Only verified/registry facts decide; user-supplied labelled "from your file"; hypotheses never change a result | M4 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
-| FR-SCR-4 | P0 | Summary shown as counts ("3 met · 0 not met · 1 unknown") | M4 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
-| FR-SCR-5 | P0 | Fewer than 2 usable verified facts → `NO_EVIDENCE`, no draft | M4 | WS-BE + WS-FE | — | AC15, AC16 | NOT RUN |
+| FR-SCR-1 | P0 | One result per criterion: `MET`, `NOT_MET`, `UNKNOWN`; UNKNOWN never counted as NOT_MET | M4 | WS-BE + WS-FE | — | AC24 | PASS (live, AC24) |
+| FR-SCR-2 | P0 | Each result lists fact IDs and a one-sentence explanation | M4 | WS-BE + WS-FE | — | AC24 | PASS (live, AC24; real run) |
+| FR-SCR-3 | P0 | Only verified/registry facts decide; user-supplied labelled "from your file"; hypotheses never change a result | M4 | WS-BE + WS-FE | — | Milestone tests | PASS (live; hypotheses never decide; real run) |
+| FR-SCR-4 | P0 | Summary shown as counts ("3 met · 0 not met · 1 unknown") | M4 | WS-BE + WS-FE | — | Milestone tests | PASS (live, AC24) |
+| FR-SCR-5 | P0 | Fewer than 2 usable verified facts → `NO_EVIDENCE`, no draft | M4 | WS-BE + WS-FE | — | AC15, AC16 | PASS (live, AC15, AC16) |
 | FR-SUP-1 | P0 | Admin uploads suppression (domains, emails) and existing-client lists; subdomains match | M2 | WS-BE + WS-FE | — | AC09 | PASS (live, AC09 gate) |
 | FR-SUP-2 | P0 | Suppressed company: no research, draft or export | M2 | WS-BE + WS-FE | — | AC09 | PARTIAL (gate PASS; research, draft, export in M3/M5) |
 | FR-SUP-3 | P0 | New suppression cancels queued runs and voids un-exported drafts | M2 | WS-BE + WS-FE | — | AC10 | PARTIAL (company moves to SUPPRESSED; cancel and void in M3/M5) |
@@ -150,16 +150,16 @@
 | AC12 | US07 | **Bad site** | M3 | PASS |
 | AC13 | US07 | **Bad site** | M3 | PASS |
 | AC14 | US07 | **Bad site** | M3 | PASS |
-| AC15 | US08 | **Missing data** | M4 | NOT RUN |
-| AC16 | US08 | **Missing data** | M4 | NOT RUN |
-| AC17 | US09 | **Conflicting claims** | M4 | NOT RUN |
-| AC18 | US09 | **Conflicting claims** | M4 | NOT RUN |
+| AC15 | US08 | **Missing data** | M4 | PASS |
+| AC16 | US08 | **Missing data** | M4 | PASS |
+| AC17 | US09 | **Conflicting claims** | M4 | PASS |
+| AC18 | US09 | **Conflicting claims** | M4 | PASS |
 | AC19 | US10 | **Invalid contact** | M2 | PASS |
 | AC20 | US10 | **Invalid contact** | M2 | PASS |
 | AC21 | US10 | **Invalid contact** | M2 | PASS |
-| AC22 | US11 | **Prompt injection** | M5 | NOT RUN |
+| AC22 | US11 | **Prompt injection** | M5 | PASS (flagging half; draft half in M5) |
 | AC23 | US11 | **Prompt injection** | M5 | NOT RUN |
-| AC24 | US12 | Scoring | M4 | NOT RUN |
+| AC24 | US12 | Scoring | M4 | PASS |
 | AC25 | US12 | Drafts | M5 | NOT RUN |
 | AC26 | US13 | Approval | M5 | NOT RUN |
 | AC27 | US13 | Approval | M1 | PASS |

@@ -1,6 +1,6 @@
 # M4: Evidence & Scoring
 
-> Status: **STARTED 2026-11-25** · M3 gate approved (🟡) by the owner; see `../m4-kickoff.md`
+> Status: **BUILT AND VERIFIED** · Gate: 🟡 PASS WITH NON-BLOCKING ISSUES (awaiting owner approval); see `validation-report.md`
 
 ## Goal
 
