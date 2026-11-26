@@ -13,6 +13,7 @@ export function ConfirmDialog({
   children,
   confirmLabel,
   busy,
+  confirmVariant = "danger",
   onConfirm,
   onCancel,
 }: {
@@ -21,6 +22,8 @@ export function ConfirmDialog({
   children: React.ReactNode;
   confirmLabel: string;
   busy?: boolean;
+  /** Red for destructive actions (default); primary for a plain confirmation such as choosing an offer. */
+  confirmVariant?: "danger" | "primary";
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -52,7 +55,7 @@ export function ConfirmDialog({
         <Button variant="secondary" onClick={onCancel} autoFocus>
           Cancel
         </Button>
-        <Button variant="danger" onClick={onConfirm} loading={busy}>
+        <Button variant={confirmVariant} onClick={onConfirm} loading={busy}>
           {confirmLabel}
         </Button>
       </div>

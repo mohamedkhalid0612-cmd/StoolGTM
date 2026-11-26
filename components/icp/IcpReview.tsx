@@ -1,6 +1,7 @@
 "use client";
 
-import { CircleCheck, ClipboardCheck, Gauge, ListChecks, MessageCircleQuestion, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, CircleCheck, ClipboardCheck, Gauge, ListChecks, MessageCircleQuestion, TriangleAlert } from "lucide-react";
 import type { IcpAnalysis, IcpVersion } from "@/lib/contracts/icp";
 import { SECTION_META } from "@/lib/ui/icp-sections";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -140,6 +141,14 @@ export function QualificationCard({ analysis }: { analysis: IcpAnalysis }) {
           </div>
         );
       })}
+      {analysis.missing.some((m) => m.critical) ? null : (
+        <div className="border-t border-line pt-4">
+          <Link href="/offers" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-primary bg-primary px-4 no-underline text-sm font-medium text-white transition-colors hover:border-secondary hover:bg-secondary">
+            Continue to offers
+            <ArrowRight aria-hidden className="size-4" />
+          </Link>
+        </div>
+      )}
     </Card>
   );
 }

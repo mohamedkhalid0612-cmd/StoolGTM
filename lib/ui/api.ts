@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { ApiError, CreateOrgInput, InviteInput, Member, MemberList, MeResponse, UpdateRolesInput } from "@/lib/contracts/org";
+import { EditOfferInput, GenerateOffersInput, GenerateOffersPending, GenerateOffersResponse, LeadGenContext, Offer, OffersState, OffersTaskStatus, SelectOfferInput } from "@/lib/contracts/offers";
 import { GenerateIcpInput, GenerateIcpPending, GenerateIcpResponse, IcpInput, IcpState, IcpTaskStatus, IcpVersion, type SaveIcpInput } from "@/lib/contracts/icp";
 import {
   CompanyDetail,
@@ -152,4 +153,17 @@ export const api = {
   getScore: (companyId: string) => request("GET", `/api/companies/${encodeURIComponent(companyId)}/score`, ScoreResult),
   /** Admin and reviewer only. 409 when nothing is left to resolve. Returns the new score. */
   resolveConflict: (companyId: string, input: ResolutionInput) => request("POST", `/api/companies/${encodeURIComponent(companyId)}/resolution`, ScoreResult, input),
+
+  // ---- Milestone 4d: offers (route table: lib/contracts/offers.ts) ----
+  getOffers: () => request("GET", "/api/offers", OffersState),
+  /** Admin. `kinds` absent = all three; one kind = regenerate that offer only. 201 answers at once, 202 means the dev queue is working. */
+  generateOffers: (input: GenerateOffersInput = {}) => request("POST", "/api/offers/generate", z.union([GenerateOffersResponse, GenerateOffersPending]), input),
+  /** Development queue only (CR-004). */
+  getOffersTask: (taskId: string) => request("GET", `/api/offers/generate/${encodeURIComponent(taskId)}`, OffersTaskStatus),
+  /** Admin. An unsafe edit is refused (400) with a plain reason in the error message. */
+  editOffer: (id: string, input: EditOfferInput) => request("PUT", `/api/offers/${encodeURIComponent(id)}`, Offer, input),
+  /** Admin. `confirm` must be true, so the page asks first. The page reloads the state afterwards. */
+  selectOffer: (input: SelectOfferInput) => request("POST", "/api/offers/select", null, input),
+  /** 409 "Choose an offer first" until an offer is selected for the current ICP version. */
+  getSelectedOffer: () => request("GET", "/api/offers/selected", LeadGenContext),
 };

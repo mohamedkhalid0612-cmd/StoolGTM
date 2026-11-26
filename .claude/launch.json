@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "offers-mock",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["node_modules/next/dist/bin/next", "dev", "-p", "3114"],
+      "port": 3114,
+      "env": { "NEXT_PUBLIC_UI_MOCK": "1", "NEXT_PUBLIC_UI_MOCK_SIGNED_IN": "1" }
+    }
+  ]
+}
