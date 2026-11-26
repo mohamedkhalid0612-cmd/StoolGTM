@@ -7,6 +7,7 @@ import type { IcpVersion } from "@/lib/contracts/icp";
 import type { Role } from "@/lib/contracts/status";
 import type { CompanyDetail, ImportDetail, ListEntry } from "@/lib/contracts/company";
 import type { RunDetail } from "@/lib/contracts/run";
+import type { Offer } from "@/lib/contracts/offers";
 
 export interface MockDb {
   signedIn: boolean;
@@ -25,6 +26,10 @@ export interface MockDb {
   runs: MockRun[];
   /** Milestone 4: the finding a reviewer chose for a company's conflict (company id to finding id). */
   resolutions: Record<string, string>;
+  /** M4d: saved offers (each carries its ICP version), the selected offer id per ICP version, and a counter that varies regenerated text. */
+  offers: Offer[];
+  offerSelections: Record<number, string>;
+  offerRuns: number;
 }
 
 /** A research run in the mock backend: the contract's RunDetail plus what the mock needs to move it along. */
@@ -56,6 +61,9 @@ export function createMockDb(overrides: Partial<MockDb> = {}): MockDb {
     clients: [],
     runs: [],
     resolutions: {},
+    offers: [],
+    offerSelections: {},
+    offerRuns: 0,
     ...overrides,
   };
 }
@@ -92,6 +100,14 @@ export async function applyMockQuery(): Promise<void> {
   if (new URLSearchParams(window.location.search).get("mock-seed") === "m4" && mockDb.companies.length === 0) {
     const { seedM4 } = await import("./research");
     seedM4(mockDb);
+    saveMockDb();
+    return;
+  }
+  // `?mock-seed=m4d` adds a complete rich ICP (so the Offers page can make offers), `m4d-offers` also saves the three offers, `m4d-stale` saves them for version 1 and adds a newer ICP version.
+  const seed = new URLSearchParams(window.location.search).get("mock-seed") ?? "";
+  if (seed.startsWith("m4d") && mockDb.icpVersions.length === 0) {
+    const { seedM4d } = await import("./offers");
+    seedM4d(mockDb, seed);
     saveMockDb();
     return;
   }
