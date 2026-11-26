@@ -2,15 +2,17 @@
  * Business operations behind the M1 routes. Route handlers stay thin: guard -> validate -> one service call.
  * Every function takes the SessionContext from the guard; the organization id is never read from input.
  */
-import type { CreateOrgInput, GenerateIcpInput, GenerateIcpPending, GenerateIcpResponse, IcpTaskStatus, IcpEvidence, IcpInput, IcpSource, IcpVersion, InviteInput, Member, MeResponse, Role } from "@/lib/contracts";
+import type { CreateOrgInput, GenerateIcpInput, GenerateIcpPending, GenerateIcpResponse, IcpAnalysis, IcpInput, IcpSection, IcpSource, IcpTaskStatus, IcpVersion, InviteInput, Member, MeResponse, Role, SaveIcpInput } from "@/lib/contracts";
+import { IcpDraftInput } from "@/lib/contracts";
+import { analyze, bodyOf, businessInfoItems, isComplete, relabelOnSave, type IcpBody, type UserSectionItems } from "@/lib/domain/icp-analysis";
 import { nextIcpVersion, toIcpState, toVersion } from "@/lib/domain/icp";
 import { normalizeRoles, wouldLeaveNoAdmin } from "@/lib/domain/roles";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
-import { IcpGenerationError, verifyIcpProposal } from "@/lib/ai/icp";
-import { countEvidence, logEvent, queueRoot, readResult, readTask, rejectResult, updateTask } from "./dev-ai-queue";
-import { generateIcpFromWebsite, IcpPendingError } from "./icp-generation";
+import { countEvidence, logEvent, queueRoot, readResult, readTask, rejectResult, updateTask, type IcpTaskContext } from "./dev-ai-queue";
+import { assembleIcp, generateIcpFromWebsite, IcpPendingError, standInIcpFromPages, userSourcesFrom, type IcpFromPages } from "./icp-generation";
+import type { IcpInsertExtra } from "./store";
 import { resolveIcpDeps } from "./icp-deps";
 import { normalizeAndValidateDomain } from "@/lib/research/domain";
 
@@ -117,14 +119,10 @@ const MAX_VERSION_RETRIES = 3;
 /** Cost guard (CR-003): website reads per organization per rolling 24 hours, successful or failed. */
 export const ICP_GENERATIONS_PER_DAY = 5;
 
-/** Always inserts a NEW version (max + 1); a concurrent save that took the number is retried (FR-ICP-3). */
-async function insertNewVersion(
-  ctx: SessionContext,
-  criteria: IcpInput,
-  extra: { source: IcpSource; evidence: IcpEvidence[] } | undefined,
-  action: "ICP_SAVED" | "ICP_AUTO_GENERATED",
-  details: Record<string, unknown>,
-): Promise<IcpVersion> {
+type IcpAction = "ICP_SAVED" | "ICP_AUTO_GENERATED" | "ICP_REGENERATED_SECTION";
+
+/** Always inserts a NEW version (max + 1); a concurrent save that took the number is retried (FR-ICP-3). Audit details never hold page or user text. */
+async function insertNewVersion(ctx: SessionContext, criteria: IcpDraftInput, extra: IcpInsertExtra, action: IcpAction, details: Record<string, unknown>): Promise<IcpVersion> {
   const { store } = await getDeps();
   for (let attempt = 0; attempt < MAX_VERSION_RETRIES; attempt++) {
     const existing = await store.listIcpVersions(ctx.org.id);
@@ -137,7 +135,7 @@ async function insertNewVersion(
         action,
         targetType: "icp_version",
         targetId: res.row.id,
-        details: { version, ...details },
+        details: { version, complete: extra.complete ?? true, ...details },
       });
       return toVersion(res.row);
     }
@@ -145,40 +143,98 @@ async function insertNewVersion(
   throw new ApiError("CONFLICT", "The ICP was changed at the same time. Please try again.");
 }
 
-export async function saveIcp(ctx: SessionContext, criteria: IcpInput): Promise<IcpVersion> {
-  return insertNewVersion(ctx, criteria, { source: "manual", evidence: [] }, "ICP_SAVED", {});
+/** The version a save or regenerate starts from. A version of another organization is never found (the list is scoped by the verified organization id). */
+async function findBase(ctx: SessionContext, baseVersion: number | undefined): Promise<IcpBody | null> {
+  if (baseVersion === undefined) return null;
+  const { store } = await getDeps();
+  const row = (await store.listIcpVersions(ctx.org.id)).find((r) => r.version === baseVersion);
+  if (!row) throw notFound(); // another organization's version is indistinguishable from a missing one (NFR-SEC-2)
+  return bodyOf(toVersion(row));
+}
+
+/** Builds the stored form of a body: criteria must satisfy the draft rules, completeness and analysis are computed by code. */
+function persistable(body: IcpBody, complete: boolean, analysis: IcpAnalysis, source: IcpSource): { criteria: IcpDraftInput; extra: IcpInsertExtra } {
+  const parsed = IcpDraftInput.safeParse(body.criteria);
+  if (!parsed.success) throw new ApiError("INTERNAL", "The ICP could not be saved. Please try again.");
+  return { criteria: parsed.data, extra: { source, evidence: body.evidence, profile: body.profile, analysis, complete } };
+}
+
+/**
+ * POST /api/icp (admin): an edit. The SERVER sets every label (decision 1): an unchanged item keeps its label and quote from `base_version`,
+ * a new or changed item is From you. Client labels, snippets and source urls are ignored. The old body (an IcpInput) is still accepted.
+ */
+export async function saveIcp(ctx: SessionContext, input: SaveIcpInput | IcpInput): Promise<IcpVersion> {
+  const save: SaveIcpInput = "criteria" in input ? input : { criteria: input };
+  const base = await findBase(ctx, save.base_version);
+  const body = relabelOnSave({ criteria: save.criteria, profile: save.profile ?? base?.profile }, base);
+  const { criteria, extra } = persistable(body, isComplete(body.criteria), analyze(body), "manual");
+  return insertNewVersion(ctx, criteria, extra, "ICP_SAVED", {});
 }
 
 /**
  * POST /api/icp/generate (admin). Reads the client's own website and saves the result as a NEW ICP version with
- * source "website" (CR-003). The ICP is active immediately: no form and no confirmation step is required.
+ * source "website" (CR-003). The ICP is active immediately when complete; otherwise it is an incomplete draft (CR-007).
  */
 export type GenerateIcpOutcome = GenerateIcpResponse | GenerateIcpPending;
 
-/** Saves a verified, generated ICP as a new version for the caller's organization (same code for every AI mode). */
-async function saveGeneratedIcp(
-  ctx: SessionContext,
-  r: { domain: string; criteria: IcpInput; evidence: IcpEvidence[]; pagesRead: number; warnings: string[] },
-): Promise<GenerateIcpResponse> {
+interface GeneratedParts {
+  domain: string;
+  fresh: IcpFromPages | null;
+  user: UserSectionItems;
+  base: IcpBody | null;
+  sections: IcpSection[];
+  pagesRead: number;
+  warnings: string[];
+}
+
+/** Saves a generated ICP as a new version for the caller's organization (same code for every AI mode). */
+async function saveGeneratedIcp(ctx: SessionContext, r: GeneratedParts): Promise<GenerateIcpResponse> {
   const { store } = await getDeps();
-  await store.setOrgWebsite(ctx.org.id, `https://${r.domain}`);
-  const icp = await insertNewVersion(ctx, r.criteria, { source: "website", evidence: r.evidence }, "ICP_AUTO_GENERATED", { domain: r.domain, pages_read: r.pagesRead });
+  if (r.domain) await store.setOrgWebsite(ctx.org.id, `https://${r.domain}`);
+  const a = assembleIcp({ fresh: r.fresh, user: r.user, base: r.base, sections: r.sections });
+  const { criteria, extra } = persistable(a.body, a.complete, a.analysis, r.pagesRead > 0 ? "website" : "manual");
+  const regenerated = r.sections.length > 0;
+  const icp = await insertNewVersion(ctx, criteria, extra, regenerated ? "ICP_REGENERATED_SECTION" : "ICP_AUTO_GENERATED", {
+    ...(r.domain ? { domain: r.domain } : {}),
+    pages_read: r.pagesRead,
+    ...(regenerated ? { sections: r.sections } : {}),
+  });
   return { icp, pages_read: r.pagesRead, warnings: r.warnings };
 }
+
+const hasUserItems = (u: UserSectionItems): boolean => u.industries.length > 0 || Object.values(u.profile).some((l) => l.length > 0);
 
 export async function generateIcp(ctx: SessionContext, input: GenerateIcpInput): Promise<GenerateIcpOutcome> {
   const { store } = await getDeps();
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const used = (await store.countAuditEvents(ctx.org.id, "ICP_AUTO_GENERATED", since)) + (await store.countAuditEvents(ctx.org.id, "ICP_GENERATION_FAILED", since));
+  const used =
+    (await store.countAuditEvents(ctx.org.id, "ICP_AUTO_GENERATED", since)) +
+    (await store.countAuditEvents(ctx.org.id, "ICP_REGENERATED_SECTION", since)) +
+    (await store.countAuditEvents(ctx.org.id, "ICP_GENERATION_FAILED", since));
   if (used >= ICP_GENERATIONS_PER_DAY) throw new ApiError("RATE_LIMITED", "You have reached today's limit for reading your website. Please try again tomorrow, or adjust the ICP by hand.");
 
-  const website = input.website_url ?? (await store.getOrgWebsite(ctx.org.id));
-  if (!website) throw new ApiError("VALIDATION_FAILED", "Enter your website address.", { website_url: "Enter your website address" });
+  const sections = [...new Set(input.sections ?? [])];
+  if (sections.length > 0 && input.base_version === undefined) throw new ApiError("VALIDATION_FAILED", "Regenerating a section needs the version it starts from.", { base_version: "Required to regenerate a section" });
+  const base = await findBase(ctx, input.base_version);
 
-  const deps = resolveIcpDeps({ orgId: ctx.org.id, userId: ctx.user.id, website }); // throws AI_NOT_CONFIGURED when the AI is not set up (no audit: nothing was read)
+  const warnings: string[] = [];
+  const user = businessInfoItems(input.business_info);
+  const userPages = userSourcesFrom(input.business_info, warnings);
+  const site = input.website_url ?? (await store.getOrgWebsite(ctx.org.id));
+  const hasInput = hasUserItems(user) || userPages.length > 0;
+  if (!site && (sections.length > 0 || !hasInput)) throw new ApiError("VALIDATION_FAILED", "Enter your website address.", { website_url: "Enter your website address" });
+  const website = site ?? null;
+
+  const parts = (fresh: IcpFromPages | null, domain: string, pagesRead: number): GeneratedParts => ({ domain, fresh, user, base, sections, pagesRead, warnings });
+
+  // Only the user's own fields and nothing to read: no AI step and no website read are needed (AC46).
+  if (website === null && userPages.length === 0) return saveGeneratedIcp(ctx, parts(null, "", 0));
+
+  const finalize: IcpTaskContext = { user: { industries: user.industries, profile: user.profile }, sections, base_version: input.base_version ?? null };
+  const deps = resolveIcpDeps({ orgId: ctx.org.id, userId: ctx.user.id, website: website ?? "", finalize }); // throws AI_NOT_CONFIGURED when the AI is not set up (no audit: nothing was read)
   let result;
   try {
-    result = await generateIcpFromWebsite(website, deps);
+    result = await generateIcpFromWebsite(website, deps, { userPages, warnings });
   } catch (e) {
     if (e instanceof IcpPendingError) {
       // Development queue (CR-004): the task exists, the answer comes later. Nothing is saved or counted yet.
@@ -188,7 +244,7 @@ export async function generateIcp(ctx: SessionContext, input: GenerateIcpInput):
     await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "ICP_GENERATION_FAILED", targetType: "organization", targetId: ctx.org.id, details: { code: e instanceof ApiError ? e.code : "INTERNAL" } });
     throw e;
   }
-  return saveGeneratedIcp(ctx, result);
+  return saveGeneratedIcp(ctx, { ...parts(result, result.domain, result.pagesRead), warnings: result.warnings });
 }
 
 const finalizing = new Set<string>();
@@ -242,22 +298,26 @@ export async function getIcpTask(ctx: SessionContext, taskId: string): Promise<I
   finalizing.add(task.id);
   try {
     const started = Date.now();
-    let verified;
+    let fresh: IcpFromPages;
     try {
-      verified = verifyIcpProposal(raw, task.input.pages);
+      fresh = standInIcpFromPages(raw, task.input.pages);
     } catch (e) {
-      if (e instanceof IcpGenerationError && e.code === "NOT_ENOUGH_INFO") {
-        const failure = { code: "ICP_NOT_ENOUGH_INFO", message: "Your website does not say enough about who your customers are." };
-        updateTask(root, task.id, { status: "failed", failure });
-        logEvent(root, { event: "task_failed", task: task.id, code: failure.code, prompt_version: task.prompt_version });
-        await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "ICP_GENERATION_FAILED", targetType: "organization", targetId: ctx.org.id, details: { code: failure.code, task: task.id } });
-        return { status: "failed", error: failure };
-      }
       rejectResult(root, task.id, e instanceof Error ? e.message : "The result was not valid");
       return pending();
     }
-    const saved = await saveGeneratedIcp(ctx, { domain: task.domain, criteria: verified.criteria, evidence: verified.evidence, pagesRead: task.pages_read, warnings: task.warnings });
-    const counts = countEvidence(verified.evidence);
+    const c = task.context;
+    const base = await findBase(ctx, c?.base_version ?? undefined);
+    const user: UserSectionItems = c ? { industries: c.user.industries, profile: { ...emptyProfileLists(), ...(c.user.profile as UserSectionItems["profile"]) } } : { industries: [], profile: emptyProfileLists() };
+    const saved = await saveGeneratedIcp(ctx, {
+      domain: task.domain,
+      fresh,
+      user,
+      base,
+      sections: (c?.sections ?? []) as IcpSection[],
+      pagesRead: task.pages_read,
+      warnings: task.warnings,
+    });
+    const counts = countEvidence(fresh.evidence);
     updateTask(root, task.id, {
       status: "done",
       finalized: { icp_id: saved.icp.id, version: saved.icp.version, at: new Date().toISOString(), evidence_stated: counts.stated, evidence_inferred: counts.inferred },
@@ -268,3 +328,5 @@ export async function getIcpTask(ctx: SessionContext, taskId: string): Promise<I
     finalizing.delete(task.id);
   }
 }
+
+const emptyProfileLists = (): UserSectionItems["profile"] => ({ offering: [], pain_points: [], desired_outcomes: [], buying_triggers: [], decision_roles: [], objections: [], purchasing: [] });

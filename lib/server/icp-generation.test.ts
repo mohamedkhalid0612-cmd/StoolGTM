@@ -70,7 +70,7 @@ describe("generateIcpFromWebsite (CR-003, pipeline)", () => {
     expect(r.evidence.every((e) => e.basis === "stated")).toBe(true);
   });
 
-  it("refuses when no industry can be verified from the site", async () => {
+  it("gives an EMPTY DRAFT, not an error, when no industry can be verified from the site (CR-007)", async () => {
     const { deps } = makeDeps();
     deps.generator = {
       async propose(i) {
@@ -79,12 +79,16 @@ describe("generateIcpFromWebsite (CR-003, pipeline)", () => {
         return p;
       },
     };
-    await expect(generateIcpFromWebsite("brightpath.example", deps)).rejects.toMatchObject({ code: "ICP_NOT_ENOUGH_INFO" });
+    const r = await generateIcpFromWebsite("brightpath.example", deps);
+    expect(r.criteria.industries).toEqual([]);
+    expect(r.evidence).toEqual([]);
   });
 
-  it("says so when the site does not tell who the customers are", async () => {
+  it("a site that does not tell who the customers are gives an empty draft (the user is asked)", async () => {
     const { deps } = makeDeps();
-    await expect(generateIcpFromWebsite("vague.example", deps)).rejects.toMatchObject({ code: "ICP_NOT_ENOUGH_INFO" });
+    const r = await generateIcpFromWebsite("vague.example", deps);
+    expect(r.criteria).toMatchObject({ industries: [], countries: [] });
+    expect(r.evidence).toEqual([]);
   });
 
   it("respects robots.txt: zero page reads when the site disallows everything", async () => {
@@ -213,16 +217,16 @@ describe("POST /api/icp/generate (service and route)", () => {
 
   it("limits website reads per organization per day (cost guard)", async () => {
     as(ADMIN);
-    for (let i = 0; i < ICP_GENERATIONS_PER_DAY; i++) await postGenerate(post({ website_url: "vague.example" })); // failures count too
+    for (let i = 0; i < ICP_GENERATIONS_PER_DAY; i++) await postGenerate(post({ website_url: "norobots.example" })); // failures count too
     const res = await postGenerate(post({ website_url: "brightpath.example" }));
     expect(res.status).toBe(429);
   });
 
   it("failed generation is audited and saves nothing", async () => {
     as(ADMIN);
-    const res = await postGenerate(post({ website_url: "vague.example" }));
+    const res = await postGenerate(post({ website_url: "norobots.example" }));
     expect(res.status).toBe(422);
-    expect((await res.json()).error.code).toBe("ICP_NOT_ENOUGH_INFO");
+    expect((await res.json()).error.code).toBe("SITE_NOT_READABLE");
     expect(store.audits.map((a) => a.action)).toContain("ICP_GENERATION_FAILED");
     expect((await (await getIcp()).json()).current).toBeNull();
   });

@@ -2,7 +2,7 @@
  * Data access port used by the guard and services. The Supabase implementation is in supabase-store.ts;
  * unit tests use an in-memory fake. Every method that takes `orgId` must filter by it (NFR-SEC-1).
  */
-import type { CompanyStatus, EmailStatus, HoldReason, IcpEvidence, IcpInput, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role } from "@/lib/contracts";
+import type { CompanyStatus, EmailStatus, HoldReason, IcpAnalysis, IcpDraftInput, IcpEvidence, IcpInput, IcpProfile, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role } from "@/lib/contracts";
 import type { Finding, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import type { StoredFinding, StoredScore } from "@/lib/domain/evidence";
 import type { IcpRow } from "@/lib/domain/icp";
@@ -33,6 +33,15 @@ export interface AuditEvent {
   targetType?: string;
   targetId?: string;
   details?: Record<string, unknown>;
+}
+
+/** Everything besides the criteria that an ICP version stores (CR-007). `complete` defaults to true. */
+export interface IcpInsertExtra {
+  source: IcpSource;
+  evidence: IcpEvidence[];
+  profile?: IcpProfile;
+  analysis?: IcpAnalysis;
+  complete?: boolean;
 }
 
 export type InsertIcpResult = { ok: true; row: IcpRow } | { ok: false; reason: "version_taken" };
@@ -156,7 +165,7 @@ export type InsertRunResult = { ok: true; run: RunRow } | { ok: false; reason: "
  * the request session, so they also work from the background runner after the response was sent.
  */
 export interface M3Store {
-  /** Highest ICP version of the organization, or null (research needs an ICP, FR-ICP-4). */
+  /** Highest COMPLETE ICP version of the organization, or null (research needs a complete ICP, FR-ICP-4; CR-007). */
   latestIcp(orgId: string): Promise<{ version: number; criteria: IcpInput } | null>;
   getRunCompany(orgId: string, companyId: string): Promise<RunCompany | null>;
   /** Caps from `organizations.caps`, with defaults for missing values. */
@@ -240,7 +249,7 @@ export interface Store extends M2Store, M3Store, M4Store {
   updateRoles(orgId: string, userId: string, roles: Role[]): Promise<void>;
   removeMember(orgId: string, userId: string): Promise<void>;
   listIcpVersions(orgId: string): Promise<IcpRow[]>;
-  insertIcpVersion(orgId: string, version: number, criteria: IcpInput, createdBy: string, extra?: { source: IcpSource; evidence: IcpEvidence[] }): Promise<InsertIcpResult>;
+  insertIcpVersion(orgId: string, version: number, criteria: IcpDraftInput, createdBy: string, extra?: IcpInsertExtra): Promise<InsertIcpResult>;
   /** Insert-only audit log (service role so denials are recorded even when RLS would block the user). Never throws. */
   audit(event: AuditEvent): Promise<void>;
 }

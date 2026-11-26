@@ -214,7 +214,7 @@ describe("members", () => {
 describe("ICP versions (AC01, AC02 data side)", () => {
   it("empty until the first save (research stays disabled)", async () => {
     as(RES_A);
-    expect(IcpState.parse(await (await getIcp()).json())).toEqual({ current: null, versions: [] });
+    expect(IcpState.parse(await (await getIcp()).json())).toEqual({ current: null, draft: null, versions: [] });
   });
 
   it("every save inserts a new version; old versions are untouched; ICP_SAVED twice", async () => {

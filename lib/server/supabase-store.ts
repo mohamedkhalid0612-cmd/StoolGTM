@@ -9,13 +9,13 @@
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
-import { IcpInput, ImportCounts, type CompanyStatus, type HoldReason, type ImportRow, type ImportSummary, type ListEntry, type Role, type RowFlag } from "@/lib/contracts";
+import { IcpAnalysis, IcpDraftInput, IcpInput, IcpProfile, ImportCounts, type CompanyStatus, type HoldReason, type ImportRow, type ImportSummary, type ListEntry, type Role, type RowFlag } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
 import { readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { Deps } from "./deps";
 import { ApiError } from "./errors";
-import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
+import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
   const v = process.env[name];
@@ -37,6 +37,25 @@ async function userClient(): Promise<SupabaseClient> {
       },
     },
   });
+}
+
+const ICP_COLUMNS = "id, version, criteria, source, evidence, profile, analysis, complete, created_by, created_at";
+
+function icpRowOf(r: Record<string, unknown>): IcpRow {
+  const profile = IcpProfile.safeParse(r.profile);
+  const analysis = IcpAnalysis.safeParse(r.analysis);
+  return {
+    id: r.id as string,
+    version: r.version as number,
+    criteria: IcpDraftInput.parse(r.criteria),
+    source: r.source as IcpRow["source"],
+    evidence: (r.evidence ?? []) as IcpRow["evidence"],
+    profile: r.profile && profile.success ? profile.data : null,
+    analysis: r.analysis && analysis.success ? analysis.data : null,
+    complete: (r.complete as boolean | null) ?? true,
+    created_by: (r.created_by as string | null) ?? null,
+    created_at: r.created_at as string,
+  };
 }
 
 function serviceClient(): SupabaseClient {
@@ -396,7 +415,7 @@ function createM3Methods(): M3Store {
   const one = (r: unknown) => (r as RunRow | null) ?? null;
   return {
     async latestIcp(orgId) {
-      const { data, error } = await db().from("icp_versions").select("version, criteria").eq("org_id", orgId).order("version", { ascending: false }).limit(1);
+      const { data, error } = await db().from("icp_versions").select("version, criteria").eq("org_id", orgId).eq("complete", true).order("version", { ascending: false }).limit(1);
       if (error) fail("latestIcp", error);
       const row = data?.[0];
       if (!row) return null;
@@ -764,24 +783,36 @@ export function createStore(): Store {
     async listIcpVersions(orgId): Promise<IcpRow[]> {
       const { data, error } = await (await userClient())
         .from("icp_versions")
-        .select("id, version, criteria, source, evidence, created_by, created_at")
+        .select(ICP_COLUMNS)
         .eq("org_id", orgId)
         .order("version", { ascending: false });
       if (error) fail("listIcpVersions", error);
-      return (data ?? []).map((r) => ({ ...r, criteria: IcpInput.parse(r.criteria) })) as IcpRow[];
+      return (data ?? []).map(icpRowOf);
     },
 
-    async insertIcpVersion(orgId, version, criteria, createdBy, extra): Promise<InsertIcpResult> {
-      const { data, error } = await (await userClient())
+    /** Service role scoped by the verified organization id (ERR-CO-025): the new CR-007 columns are written by the server only. */
+    async insertIcpVersion(orgId, version, criteria, createdBy, extra?: IcpInsertExtra): Promise<InsertIcpResult> {
+      const { data, error } = await serviceClient()
         .from("icp_versions")
-        .insert({ org_id: orgId, version, criteria, freshness_months: criteria.freshness_months, created_by: createdBy, source: extra?.source ?? "manual", evidence: extra?.evidence ?? [] })
-        .select("id, version, criteria, source, evidence, created_by, created_at")
+        .insert({
+          org_id: orgId,
+          version,
+          criteria,
+          freshness_months: criteria.freshness_months,
+          created_by: createdBy,
+          source: extra?.source ?? "manual",
+          evidence: extra?.evidence ?? [],
+          profile: extra?.profile ?? null,
+          analysis: extra?.analysis ?? null,
+          complete: extra?.complete ?? true,
+        })
+        .select(ICP_COLUMNS)
         .single();
       if (error) {
         if (error.code === UNIQUE_VIOLATION) return { ok: false, reason: "version_taken" };
         fail("insertIcpVersion", error);
       }
-      return { ok: true, row: { ...data, criteria: IcpInput.parse(data.criteria) } as IcpRow };
+      return { ok: true, row: icpRowOf(data) };
     },
 
     ...createM2Methods(),

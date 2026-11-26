@@ -855,6 +855,34 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Only `npm run <script>` or `node node_modules/<pkg>/...` in this repository |
 | Related | ERR-CO-024 |
 
+### ERR-BE-005: a long `node -e '...'` edit script with nested quotes failed and wrote nothing (M4c)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-26 |
+| Milestone | M4c |
+| Reported by | WS-BE |
+| Tags | #tooling #shell #quoting |
+| Symptom | `unexpected EOF while looking for matching '` from the Bash tool; no file was changed |
+| Where | Splicing a new `icp-generation.ts` body with one inline `node -e` script |
+| Root cause | The script contained single quotes inside a single-quoted shell string (same family as ERR-BE-001, ERR-BE-003) |
+| Fix | Rewrote the whole file with the Write tool; for splicing one block, wrote the block to a scratchpad file with Write and spliced it with a short script that takes the path as an argument |
+| Prevention | Multi-line code goes in with Write or Edit; shell is for short commands only |
+| Related | ERR-BE-001, ERR-BE-003, ERR-CO-018 |
+
+### ERR-BE-006: three existing tests asserted the pre-CR-007 behaviour (thin site = error)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-26 |
+| Milestone | M4c |
+| Reported by | WS-BE |
+| Tags | #tests #cr-007 |
+| Symptom | 17 failures in `lib/server` after the first run; first a `ReferenceError` (value used from an `import type`), then tests expecting `ICP_NOT_ENOUGH_INFO` and `{ current, versions }` |
+| Where | `icp-generation.test.ts`, `dev-ai-queue.test.ts`, `api.test.ts` |
+| Root cause | (1) `IcpDraftInput` was imported with `import type` but used as a value; (2) CR-007 turns "site states no industry or country" into an incomplete draft, and `GET /api/icp` gains `draft` |
+| Fix | Separate value import; the three tests now assert the draft behaviour; the cost-guard and failure-audit tests use `norobots.example` (a real failure) |
+| Prevention | When a decision changes an error into a result, search tests for the old error code before the first run |
+| Related | CR-007, decision 4 in `m4c-kickoff.md` |
+
 ## Research & AI pipeline (ERR-AI-xxx)
 
 ### ERR-AI-001: `npm ci` exceeds the 2-minute tool timeout in a fresh worktree
