@@ -55,7 +55,7 @@ describe.skipIf(!!skip)("M4c icp_versions: users read, the server writes (live)"
     await h?.cleanup();
   }, 120_000);
 
-  it("an admin cannot write profile, analysis or complete through the Data API (column privilege), but can still insert manual criteria", async (ctx) => {
+  it("an admin cannot write profile, analysis or complete through the Data API (column privilege) and cannot insert an ICP version at all (M4c audit D3: server-only)", async (ctx) => {
     if (!columns) return ctx.skip();
     const forged = await adminA.rest("POST", "/icp_versions", row(orgA, { created_by: adminA.user.id, profile: good }), "return=representation");
     expect(forged.status, forged.text.slice(0, 200)).toBeGreaterThanOrEqual(400);
@@ -64,9 +64,7 @@ describe.skipIf(!!skip)("M4c icp_versions: users read, the server writes (live)"
       expect(r.status, col).toBeGreaterThanOrEqual(400);
     }
     const manual = await adminA.rest("POST", "/icp_versions", row(orgA, { created_by: adminA.user.id }), "return=representation");
-    expect(manual.status, manual.text.slice(0, 200)).toBe(201);
-    const stored = await h.service("GET", `/icp_versions?select=profile,analysis,complete&org_id=eq.${orgA}&version=eq.${n}`);
-    expect((stored.json as { profile: unknown }[])[0].profile ?? null).toBeNull();
+    expect(manual.status, "no user insert is allowed any more; the server writes every version").toBeGreaterThanOrEqual(400);
   });
 
   it("versions are immutable for every role: no update, no delete", async (ctx) => {

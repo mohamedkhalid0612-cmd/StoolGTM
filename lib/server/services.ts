@@ -123,10 +123,14 @@ export const ICP_GENERATIONS_PER_DAY = 5;
 type IcpAction = "ICP_SAVED" | "ICP_AUTO_GENERATED" | "ICP_REGENERATED_SECTION";
 
 /** Always inserts a NEW version (max + 1); a concurrent save that took the number is retried (FR-ICP-3). Audit details never hold page or user text. */
-async function insertNewVersion(ctx: SessionContext, criteria: IcpDraftInput, extra: IcpInsertExtra, action: IcpAction, details: Record<string, unknown>): Promise<IcpVersion> {
+async function insertNewVersion(ctx: SessionContext, criteria: IcpDraftInput, extra: IcpInsertExtra, action: IcpAction, details: Record<string, unknown>, expectedLatest?: number): Promise<IcpVersion> {
   const { store } = await getDeps();
   for (let attempt = 0; attempt < MAX_VERSION_RETRIES; attempt++) {
     const existing = await store.listIcpVersions(ctx.org.id);
+    // M4c audit D5: an edit or regenerate that started from version N is refused when a newer version exists, so two people (or two tabs) cannot silently overwrite each other.
+    if (expectedLatest !== undefined && Math.max(0, ...existing.map((r) => r.version)) !== expectedLatest) {
+      throw new ApiError("CONFLICT", "Your ICP was changed since you opened it. Reload the page and try again.");
+    }
     const version = nextIcpVersion(existing.map((r) => r.version));
     const res = await store.insertIcpVersion(ctx.org.id, version, criteria, ctx.user.id, extra);
     if (res.ok) {
@@ -167,9 +171,11 @@ function persistable(body: IcpBody, complete: boolean, analysis: IcpAnalysis, so
 export async function saveIcp(ctx: SessionContext, input: SaveIcpInput | IcpInput): Promise<IcpVersion> {
   const save: SaveIcpInput = "criteria" in input ? input : { criteria: input };
   const base = await findBase(ctx, save.base_version);
-  const body = relabelOnSave({ criteria: save.criteria, profile: save.profile ?? base?.profile }, base);
+  // M4c audit D7: a save that sends no profile (the old IcpInput body) keeps the profile of the latest version instead of wiping it.
+  const keepProfile = save.profile ?? base?.profile ?? (save.base_version === undefined ? latestBodyOf(await (await getDeps()).store.listIcpVersions(ctx.org.id))?.profile : undefined);
+  const body = relabelOnSave({ criteria: save.criteria, profile: keepProfile }, base);
   const { criteria, extra } = persistable(body, isComplete(body.criteria), analyze(body), "manual");
-  return insertNewVersion(ctx, criteria, extra, "ICP_SAVED", {});
+  return insertNewVersion(ctx, criteria, extra, "ICP_SAVED", {}, save.base_version);
 }
 
 /**
@@ -178,7 +184,15 @@ export async function saveIcp(ctx: SessionContext, input: SaveIcpInput | IcpInpu
  */
 export type GenerateIcpOutcome = GenerateIcpResponse | GenerateIcpPending;
 
+/** The newest version's body (any completeness), or undefined when there is none. */
+function latestBodyOf(rows: readonly { version: number }[]): IcpBody | undefined {
+  const latest = [...rows].sort((a, b) => b.version - a.version)[0];
+  return latest ? bodyOf(toVersion(latest as Parameters<typeof toVersion>[0])) : undefined;
+}
+
 interface GeneratedParts {
+  /** The version the regenerate started from; a newer version makes the save a conflict. */
+  baseVersion?: number;
   domain: string;
   fresh: IcpFromPages | null;
   user: UserSectionItems;
@@ -199,7 +213,7 @@ async function saveGeneratedIcp(ctx: SessionContext, r: GeneratedParts): Promise
     ...(r.domain ? { domain: r.domain } : {}),
     pages_read: r.pagesRead,
     ...(regenerated ? { sections: r.sections } : {}),
-  });
+  }, regenerated ? r.baseVersion : undefined);
   return { icp, pages_read: r.pagesRead, warnings: r.warnings };
 }
 
@@ -226,7 +240,7 @@ export async function generateIcp(ctx: SessionContext, input: GenerateIcpInput):
   if (!site && (sections.length > 0 || !hasInput)) throw new ApiError("VALIDATION_FAILED", "Enter your website address.", { website_url: "Enter your website address" });
   const website = site ?? null;
 
-  const parts = (fresh: IcpFromPages | null, domain: string, pagesRead: number): GeneratedParts => ({ domain, fresh, user, base, sections, pagesRead, warnings });
+  const parts = (fresh: IcpFromPages | null, domain: string, pagesRead: number): GeneratedParts => ({ domain, fresh, user, base, sections, pagesRead, warnings, ...(input.base_version !== undefined ? { baseVersion: input.base_version } : {}) });
 
   // Only the user's own fields and nothing to read: no AI step and no website read are needed (AC46).
   if (website === null && userPages.length === 0) return saveGeneratedIcp(ctx, parts(null, "", 0));
@@ -326,6 +340,7 @@ export async function getIcpTask(ctx: SessionContext, taskId: string): Promise<I
       user,
       base,
       sections: (c?.sections ?? []) as IcpSection[],
+      ...(c?.base_version != null ? { baseVersion: c.base_version } : {}),
       pagesRead: task.pages_read,
       warnings: task.warnings,
     });

@@ -300,6 +300,12 @@ export function relabelOnSave(sent: { criteria: IcpDraftInput; profile?: Partial
 
 const CRITERIA_FIELD: Partial<Record<IcpSection, IcpEvidence["field"]>> = { industries: "industries", countries: "countries", employees: "employees", signals: "signals", exclusions: "exclusions" };
 
+const sameText = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** The user's own values of a criteria list: those no website quote backs. A regenerate never throws them away (M4c audit D6). */
+const userValuesOf = (b: IcpBody, field: IcpEvidence["field"], values: readonly string[]): string[] => values.filter((v) => !b.evidence.some((e) => e.field === field && e.value !== undefined && sameText(e.value, v)));
+const withUserValues = (fresh: readonly string[], user: readonly string[]): string[] => [...fresh, ...user.filter((u) => !fresh.some((f) => sameText(f, u)))];
+const LIST_CAP = (s: IcpSection): number => (s === "offering" ? 10 : 6);
+
 export function mergeSections(base: IcpBody | null, fresh: IcpBody, sections: readonly IcpSection[]): IcpBody {
   const b: IcpBody = base ?? { criteria: emptyCriteria(), profile: emptyProfile(), evidence: [] };
   const take = new Set(sections);
@@ -311,30 +317,38 @@ export function mergeSections(base: IcpBody | null, fresh: IcpBody, sections: re
     if (field) evidence = evidence.filter((e) => e.field !== field).concat(fresh.evidence.filter((e) => e.field === field));
     switch (s) {
       case "industries":
-        criteria.industries = fresh.criteria.industries;
+        criteria.industries = withUserValues(fresh.criteria.industries, userValuesOf(b, "industries", b.criteria.industries));
         break;
       case "countries":
-        criteria.countries = fresh.criteria.countries;
+        criteria.countries = withUserValues(fresh.criteria.countries, userValuesOf(b, "countries", b.criteria.countries));
         break;
       case "signals":
-        criteria.signals = fresh.criteria.signals;
+        criteria.signals = [...new Set([...fresh.criteria.signals, ...userValuesOf(b, "signals", b.criteria.signals)])] as typeof criteria.signals;
         break;
       case "exclusions":
-        criteria.exclusions = fresh.criteria.exclusions;
+        criteria.exclusions = withUserValues(fresh.criteria.exclusions, userValuesOf(b, "exclusions", b.criteria.exclusions));
         break;
       case "employees":
-        delete criteria.employees_min;
-        delete criteria.employees_max;
-        if (fresh.criteria.employees_min !== undefined && fresh.criteria.employees_max !== undefined) {
-          criteria.employees_min = fresh.criteria.employees_min;
-          criteria.employees_max = fresh.criteria.employees_max;
+        {
+          const userSize = b.criteria.employees_min !== undefined && !b.evidence.some((e) => e.field === "employees");
+          delete criteria.employees_min;
+          delete criteria.employees_max;
+          if (fresh.criteria.employees_min !== undefined && fresh.criteria.employees_max !== undefined) {
+            criteria.employees_min = fresh.criteria.employees_min;
+            criteria.employees_max = fresh.criteria.employees_max;
+          } else if (userSize) {
+            criteria.employees_min = b.criteria.employees_min;
+            criteria.employees_max = b.criteria.employees_max;
+          }
         }
         break;
       case "customer_type":
-        profile.customer_type = fresh.profile.customer_type;
+        profile.customer_type = fresh.profile.customer_type ?? (b.profile.customer_type?.label === "FROM_YOU" ? b.profile.customer_type : null);
         break;
-      default:
-        profile[s] = fresh.profile[s];
+      default: {
+        const mine = (b.profile[s] ?? []).filter((i) => i.label === "FROM_YOU" && !fresh.profile[s].some((f) => sameText(f.text, i.text)));
+        profile[s] = [...fresh.profile[s], ...mine].slice(0, LIST_CAP(s));
+      }
     }
   }
   return { criteria, profile, evidence };

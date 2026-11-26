@@ -186,7 +186,8 @@ describe("mergeSections (decision 9)", () => {
   it("takes only the requested sections from the fresh result and copies the rest from the base", () => {
     const m = mergeSections(base, fresh, ["industries", "pain_points"]);
     expect(m.criteria.industries).toEqual(["Healthcare"]);
-    expect(m.profile.pain_points).toEqual([vItem("Fresh pain")]);
+    // M4c audit D6: the fresh verified items come first, and the user's own (From you) items in that section are kept, not wiped
+    expect(m.profile.pain_points).toEqual([vItem("Fresh pain"), you("Slow site")]);
     expect(m.criteria.countries).toEqual(["GB", "IE"]);
     expect(m.criteria.exclusions).toEqual(["Gambling"]);
     expect(m.profile.offering).toEqual(base.profile.offering);

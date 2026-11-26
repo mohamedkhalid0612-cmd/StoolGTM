@@ -100,7 +100,7 @@ export function IcpSectionCard({
               {i.snippet ? (
                 <blockquote className="mt-2 border-l-4 border-line pl-3 text-sm text-muted-aa">
                   &ldquo;{i.snippet}&rdquo;
-                  {i.source_url ? (
+                  {i.source_url && /^https?:\/\//i.test(i.source_url) ? ( // a quote from the user's own text (source "user:...") has no page to open
                     <>
                       {" "}
                       <a href={i.source_url} target="_blank" rel="noopener noreferrer">

@@ -123,7 +123,7 @@ describe("AC49: labels are set by the server", () => {
     const same = IcpVersion.parse(await (await save({ criteria, base_version: 1, profile: { offering: [{ text: "Accounting", label: "FROM_YOU" }] } })).json());
     expect(same.profile?.offering[0]).toMatchObject({ label: "VERIFIED_ON_SITE", snippet: "We do accounting" });
     expect(same.evidence).toHaveLength(1);
-    const edited = IcpVersion.parse(await (await save({ criteria: { ...criteria, industries: ["Dental clinics", "Vets"] }, base_version: 1, profile: { offering: [{ text: "Accounting and tax", label: "VERIFIED_ON_SITE", snippet: "We do accounting", source_url: "https://x.example/" }] } })).json());
+    const edited = IcpVersion.parse(await (await save({ criteria: { ...criteria, industries: ["Dental clinics", "Vets"] }, base_version: 2, profile: { offering: [{ text: "Accounting and tax", label: "VERIFIED_ON_SITE", snippet: "We do accounting", source_url: "https://x.example/" }] } })).json());
     expect(edited.profile?.offering).toEqual([{ text: "Accounting and tax", label: "FROM_YOU" }]);
     expect(edited.evidence.map((e) => e.value)).toEqual(["Dental clinics"]); // "Vets" has no quote
   });
@@ -237,7 +237,8 @@ describe("AC52: draft, complete, regenerate one section, research", () => {
     wireMock();
     await save({ criteria: { ...criteria, industries: ["Mining"], countries: ["DE"] } });
     const r = GenerateIcpResponse.parse(await (await generate({ website_url: "brightpath.example", sections: ["industries"], base_version: 1 })).json()).icp;
-    expect(r.criteria.industries).toEqual(["Logistics", "Retail", "Freight firms"]);
+    // the fresh verified industries, plus the user's own "Mining" (From you) which a regenerate keeps (M4c audit D6)
+    expect(r.criteria.industries).toEqual(["Logistics", "Retail", "Freight firms", "Mining"]);
     expect(r.criteria.countries).toEqual(["DE"]);
     expect(r.evidence.filter((e) => e.field === "industries")).toHaveLength(3);
     expect(r.evidence.some((e) => e.field === "countries")).toBe(false); // DE came from the user: no quote

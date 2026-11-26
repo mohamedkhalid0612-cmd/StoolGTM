@@ -3,6 +3,8 @@
  * Source of truth: project-docs/m4c-kickoff.md decision 1 and lib/contracts/icp.ts. No database needed.
  * Live proof: tests/security/rls-m4c.test.ts (skips without credentials).
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createdTables, parsePolicies, readMigrations, stripSqlComments } from "@/lib/security/sql";
 
@@ -15,7 +17,7 @@ const guard = stripSqlComments(guardSql);
 
 describe("sec M4c migrations: files", () => {
   it("use the WS-SEC block 20261128030000-20261128039999, grants before guard", () => {
-    expect(secM4c.length).toBe(2);
+    expect(secM4c.length).toBe(3); // grants, guard, and the M4c audit migration (no user insert)
     for (const m of secM4c) {
       const ts = Number(m.name.slice(0, 14));
       expect(ts).toBeGreaterThanOrEqual(20261128030000);
@@ -100,5 +102,20 @@ describe("icp_versions guard: defence in depth against a server bug (verified-on
     expect(guard).toMatch(/'complete' = 'true'/);
     expect(guard).toMatch(/criteria -> 'industries'/);
     expect(guard).toMatch(/criteria -> 'countries'/);
+  });
+});
+
+describe("M4c audit D3 and M4-I7: no user insert into icp_versions, no leftover TRUNCATE, REFERENCES or TRIGGER", () => {
+  const sql = readFileSync(join(process.cwd(), "supabase", "migrations", "20261128030200_sec_m4c_icp_no_user_insert.sql"), "utf8");
+  it("revokes INSERT on icp_versions from authenticated, table level and column level", () => {
+    expect(sql).toMatch(/revoke insert on public\.icp_versions from authenticated/i);
+    expect(sql).toMatch(/revoke insert \([^)]*evidence[^)]*\) on public\.icp_versions from authenticated/i);
+  });
+  it("revokes TRUNCATE, REFERENCES and TRIGGER on the three older tables", () => {
+    for (const t of ["organizations", "memberships", "icp_versions"]) expect(sql).toMatch(new RegExp(`revoke truncate, references, trigger on public\.${t} from authenticated`, "i"));
+  });
+  it("keeps SELECT for users and never grants anything to anon", () => {
+    expect(sql).toMatch(/grant select on public\.icp_versions to authenticated/i);
+    expect(sql).not.toMatch(/to anon/i);
   });
 });

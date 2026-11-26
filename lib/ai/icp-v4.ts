@@ -303,6 +303,55 @@ export function presentedAsCustomer(name: string, snippet: string): boolean {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Stricter support checks (M4c audit D1): a quote that merely EXISTS must also say what the label claims.
+// ---------------------------------------------------------------------------------------------------------------------
+
+const STRONG_STOP = new Set(["with", "from", "that", "this", "have", "has", "will", "their", "they", "your", "about", "into", "over", "also", "been", "were", "which", "each", "every"]);
+const stemSet = (s: string): Set<string> => new Set((s.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((w) => !STRONG_STOP.has(w)).map((w) => w.slice(0, 4)));
+
+/** The claim's numbers appear in the quote AND at least 60% of its significant words do; a claim with no significant word is never supported. */
+export function strongSupport(claim: string, snippet: string): boolean {
+  if (!isClaimSupported(claim, snippet)) return false;
+  const wanted = stemSet(claim);
+  if (wanted.size === 0) return false;
+  const have = stemSet(snippet);
+  let hit = 0;
+  for (const w of wanted) if (have.has(w)) hit += 1;
+  return hit / wanted.size >= 0.6;
+}
+
+const SERVES = /\b(clients?|customers?|serv(?:e|es|ed|ing)|work (?:spans?|in|across|with)|projects? (?:in|across)|deliver(?:s|ed|ing)?|across|markets?|operat(?:e|es|ing) in|ships? to|shipping to|available in|worldwide|global(?:ly)?|reach|presence|users? in)\b/i;
+/** A country counts as a customer country only when the quote talks about serving, clients or markets, not only about where the company sits. */
+export function countryServed(snippet: string): boolean {
+  return SERVES.test(snippet) || FOR_IN.test(snippet);
+}
+/** "software for dental clinics in Germany": the customers are in that country. */
+const FOR_IN = /\bfor\s+[^.\n]{1,70}\s(?:in|across)\s/i;
+
+const COMPANY_OWN = /\b(we are|we're|we)\s+(?:now\s+)?(?:hiring|expanding|opening|launching)\b|\bjoin our team\b|\bour (?:careers|vacancies|open roles|new office)\b|\bcareers?\b/i;
+const ABOUT_CUSTOMERS = /\b(clients?|customers?|compan(?:y|ies)|businesses|firms|brands|startups?|teams|organi[sz]ations|merchants|retailers|operators|agencies)\b/i;
+/** A hiring or expansion signal counts only when the quote is about the CUSTOMERS' growth, not the company's own careers or new office. */
+export function signalAboutCustomers(snippet: string): boolean {
+  return ABOUT_CUSTOMERS.test(snippet) && !COMPANY_OWN.test(snippet);
+}
+
+const NEG_BEFORE = /\b(not|never|no|don't|do not|doesn't|does not|without|except|excluding|exclude|avoid|avoids|unable to)\b[^.;\n]{0,60}$/i;
+/** The negation stands next to the excluded thing itself ("we do not work with gambling"), not just somewhere in the quote. */
+export function negatedNear(text: string, snippet: string): boolean {
+  const s = snippet.toLowerCase();
+  for (const w of (text.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((x) => !STRONG_STOP.has(x))) {
+    let from = 0;
+    for (;;) {
+      const at = s.indexOf(w, from);
+      if (at < 0) break;
+      if (NEG_BEFORE.test(s.slice(Math.max(0, at - 70), at))) return true;
+      from = at + 1;
+    }
+  }
+  return false;
+}
+
 interface Hit<T> {
   value: T;
   snippet: string;
@@ -338,7 +387,7 @@ export function verifyIcpV4Proposal(raw: unknown, input: Pick<IcpV4PromptInput, 
   let order = 0;
 
   /** A quote counts only when it is on the source it names AND supports the value. */
-  const verified = (claim: string, snippet: string, url: string): boolean => !!claim.trim() && quoteFound(snippet, url, sources) && isClaimSupported(claim, snippet);
+  const verified = (claim: string, snippet: string, url: string): boolean => !!claim.trim() && quoteFound(snippet, url, sources) && strongSupport(claim, snippet);
 
   // --- offering (also needed to keep industries apart from it)
   const offeringHits = pickBest(
@@ -375,7 +424,7 @@ export function verifyIcpV4Proposal(raw: unknown, input: Pick<IcpV4PromptInput, 
   const countryHits = pickBest(
     p.countries.flatMap((c) => {
       const code = countryCodeFrom(c.code);
-      if (!code || seenCountry.has(code) || !quoteFound(c.snippet, c.source_url, sources) || !countryMentioned(c.snippet, code)) return [];
+      if (!code || seenCountry.has(code) || !quoteFound(c.snippet, c.source_url, sources) || !countryMentioned(c.snippet, code) || !countryServed(c.snippet)) return [];
       seenCountry.add(code);
       return [{ key: code, value: code, snippet: c.snippet, source_url: c.source_url, user: userOf(c.source_url), order: order++, ...countCountryMentions(code, texts) }];
     }),
@@ -393,13 +442,13 @@ export function verifyIcpV4Proposal(raw: unknown, input: Pick<IcpV4PromptInput, 
   const signals: { signal: "expansion" | "hiring"; snippet: string; source_url: string; user: boolean }[] = [];
   for (const s of p.signals) {
     if (signals.some((x) => x.signal === s.signal)) continue;
-    if (quoteFound(s.snippet, s.source_url, sources) && SIGNAL_WORDS[s.signal].test(s.snippet)) signals.push({ ...s, user: userOf(s.source_url) });
+    if (quoteFound(s.snippet, s.source_url, sources) && SIGNAL_WORDS[s.signal].test(s.snippet) && signalAboutCustomers(s.snippet)) signals.push({ ...s, user: userOf(s.source_url) });
   }
   const seenExclusion = new Set<string>();
   const exclusions = p.exclusions.flatMap((x) => {
     const text = x.text.trim();
     const key = norm(text);
-    if (!text || seenExclusion.has(key) || !verified(text, x.snippet, x.source_url) || !NEGATION.test(x.snippet)) return [];
+    if (!text || seenExclusion.has(key) || !verified(text, x.snippet, x.source_url) || !negatedNear(text, x.snippet)) return [];
     seenExclusion.add(key);
     return [{ text, snippet: x.snippet, source_url: x.source_url, user: userOf(x.source_url) }];
   });

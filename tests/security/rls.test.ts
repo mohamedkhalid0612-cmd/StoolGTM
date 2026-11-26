@@ -180,10 +180,10 @@ describe.skipIf(!live)("RLS: cross-organization isolation (live)", () => {
     expect((await r.client.from("audit_events").select("id")).data ?? []).toEqual([]);
   });
 
-  it("an admin of A can add an ICP version and an audit event for A, and rename A, but not touch caps or the F1 switch", async () => {
+  it("an admin of A can add an audit event for A, and rename A, but not touch caps or the F1 switch, and cannot insert an ICP version at all (server-only since M4c)", async () => {
     const a = users.adminA;
     const icp = await a.client.from("icp_versions").insert({ org_id: orgs.A, version: 2, criteria: { test_run: runId, industries: ["Logistics"], countries: ["GB"] }, created_by: a.id });
-    expect(icp.error).toBeNull();
+    expect(icp.error, "ICP versions are written by the server only (M4c audit D3)").not.toBeNull();
     const aud = await a.client.from("audit_events").insert({ org_id: orgs.A, actor: a.id, action: "TEST_ICP_SAVED", details: { test_run: runId } });
     expect(aud.error).toBeNull();
     expect((await a.client.from("organizations").update({ name: `test_${runId}_A` }).eq("id", orgs.A)).error).toBeNull();
