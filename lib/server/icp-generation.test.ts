@@ -3,7 +3,7 @@ import { GenerateIcpResponse, IcpVersion } from "@/lib/contracts";
 import { POST as postGenerate } from "@/app/api/icp/generate/route";
 import { GET as getIcp } from "@/app/api/icp/route";
 import { POST as postOrg } from "@/app/api/org/route";
-import { createMockIcpGenerator } from "@/lib/ai/icp-mock";
+import { createMockIcpV4Generator } from "@/lib/ai/icp-mock";
 import { createMockFirecrawl, createMockPageFetcher, createMockRobotsFetch } from "@/lib/research/fetch/mock";
 import { setDeps } from "./deps";
 import { fakeDeps, FakeStore } from "./fake-store";
@@ -23,7 +23,7 @@ const instant = { now: () => Date.now(), sleep: async () => {} };
 
 function makeDeps() {
   const page = createMockPageFetcher();
-  const generator = createMockIcpGenerator();
+  const generator = createMockIcpV4Generator();
   const deps: IcpGenerationDeps = {
     fetch: createMockRobotsFetch(),
     fetchPage: page.fetchPage,
@@ -59,7 +59,7 @@ describe("generateIcpFromWebsite (CR-003, pipeline)", () => {
     const { deps } = makeDeps();
     deps.generator = {
       async propose(i) {
-        const good = (await createMockIcpGenerator().propose(i)) as { industries: { snippet: string }[] };
+        const good = (await createMockIcpV4Generator().propose(i)) as { industries: { snippet: string }[] };
         good.industries[0].snippet = "We invented this sentence and it is not on the website.";
         return good;
       },
@@ -74,14 +74,14 @@ describe("generateIcpFromWebsite (CR-003, pipeline)", () => {
     const { deps } = makeDeps();
     deps.generator = {
       async propose(i) {
-        const p = (await createMockIcpGenerator().propose(i)) as { industries: { snippet: string }[] };
+        const p = (await createMockIcpV4Generator().propose(i)) as { industries: { snippet: string }[] };
         p.industries = p.industries.map((x) => ({ ...x, snippet: "Nothing like this is written on the website at all." }));
         return p;
       },
     };
     const r = await generateIcpFromWebsite("brightpath.example", deps);
     expect(r.criteria.industries).toEqual([]);
-    expect(r.evidence).toEqual([]);
+    expect(r.evidence.filter((e) => e.field === "industries")).toEqual([]);
   });
 
   it("a site that does not tell who the customers are gives an empty draft (the user is asked)", async () => {

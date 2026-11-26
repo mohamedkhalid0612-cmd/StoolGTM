@@ -39,7 +39,9 @@ export interface AiTask {
   /** JSON schema the answer must satisfy (same as the API structured output). */
   response_schema: Record<string, unknown>;
   /** What verification needs later: the pages the answer must be checked against. */
-  input: { siteDomain: string; pages: { url: string; text: string }[]; today: string };
+  input: { siteDomain: string; pages: { url: string; text: string }[]; today: string; extra_sources?: { id: string; text: string }[]; known_customer_type?: "B2B" | "B2C" | "B2B2C" | "OTHER" };
+  /** CR-007: the sections the answer must cover (prompt icp-v4). */
+  sections?: string[];
   pages_read: number;
   warnings: string[];
   context?: IcpTaskContext;

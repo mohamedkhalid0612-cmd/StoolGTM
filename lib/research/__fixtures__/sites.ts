@@ -2,6 +2,8 @@
  * Fixture sites for offline tests. Reserved `.example` domains only (RFC 2606); no real company data.
  * A page may simulate protections: `status`, `finalUrl` (redirect), `failFirst` (N provider 5xx answers before success).
  */
+import { B2C_PAGES, INJECTION_PAGES, RICH_B2B_PAGES, THIN_PAGES } from "../../ai/icp-mock";
+
 export interface FixturePage {
   markdown: string;
   /** Target page HTTP status reported in metadata.statusCode (default 200). */
@@ -134,6 +136,9 @@ export const BRIGHTPATH: FixtureSite = {
     "/about": { markdown: "# About BrightPath\nBrightPath is a 25-person digital marketing agency based in Manchester, serving companies across the UK and Ireland." },
     "/services": { markdown: "# Services\nSearch marketing, paid social and conversion work for small and mid-sized businesses with 20 to 250 employees." },
     "/clients": { markdown: "# Our clients\nWe do not work with gambling or tobacco companies. Our clients include regional freight firms and online retailers." },
+    // CR-007: the deeper pages (pain points, outcomes, objections) use the same text the ICP mock quotes.
+    "/solutions": { markdown: RICH_B2B_PAGES.find((p) => p.url.endsWith("/solutions"))!.text },
+    "/faq": { markdown: RICH_B2B_PAGES.find((p) => p.url.endsWith("/faq"))!.text },
   },
 };
 
@@ -158,4 +163,17 @@ export const WRONG_QUOTE: FixtureSite = {
   pages: { "/": { markdown: "# Wrong Quote Ltd\nWe build bicycles in Leeds." } },
 };
 
-export const ALL_SITES: FixtureSite[] = [NORTHWIND, BRIGHTPATH, VAGUE, OLD_NEWS, PARKED, FORBIDDEN, RATE_LIMITED, CAPTCHA, LOGIN_WALL, NO_CRAWL, FLAKY, INJECTION, CONFLICT, PINECREST, WRONG_QUOTE, NOTHING_USEFUL];
+/** CR-007 ICP fixtures. Pages are the same text the ICP mock (lib/ai/icp-mock.ts) quotes, so the live mock flow verifies its quotes. */
+const siteOf = (domain: string, pages: { url: string; text: string }[]): FixtureSite => ({
+  domain,
+  robots: "User-agent: *\nDisallow: /admin\n",
+  pages: Object.fromEntries(pages.map((p) => [new URL(p.url).pathname, { markdown: p.text }])),
+});
+/** The site states nothing about customers (incomplete draft). */
+export const ICP_THIN: FixtureSite = siteOf("thin.example", THIN_PAGES);
+/** A consumer business (B2C). */
+export const ICP_PETJOY: FixtureSite = siteOf("petjoy.example", B2C_PAGES);
+/** A plain B2B site; the injection case is in the user's pasted text (the mock answers per domain). */
+export const ICP_INJECT: FixtureSite = siteOf("inject.example", INJECTION_PAGES);
+
+export const ALL_SITES: FixtureSite[] = [NORTHWIND, BRIGHTPATH, VAGUE, OLD_NEWS, PARKED, FORBIDDEN, RATE_LIMITED, CAPTCHA, LOGIN_WALL, NO_CRAWL, FLAKY, INJECTION, CONFLICT, PINECREST, WRONG_QUOTE, NOTHING_USEFUL, ICP_THIN, ICP_PETJOY, ICP_INJECT];

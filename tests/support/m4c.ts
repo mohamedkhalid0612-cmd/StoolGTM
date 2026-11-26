@@ -21,7 +21,7 @@ export const M4C_SITES = {
   /** Thin: the site states no customer industry and no country, so the result is an incomplete draft. */
   thin: process.env.M4C_THIN_DOMAIN?.trim() || "thin.example",
   /** B2C: sells to consumers; no company size, no company roles. */
-  b2c: process.env.M4C_B2C_DOMAIN?.trim() || "b2c.example",
+  b2c: process.env.M4C_B2C_DOMAIN?.trim() || "petjoy.example",
 } as const;
 
 /** The 13 sections (IcpSection) and the ten that are not critical. */

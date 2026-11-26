@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BusinessInfo, GenerateIcpInput, IcpItem, IcpLabel, IcpVersion, SaveIcpInput, type IcpProfile } from "@/lib/contracts/icp";
 import { POST as postGenerate } from "@/app/api/icp/generate/route";
 import { GET as getIcp, POST as postIcp } from "@/app/api/icp/route";
-import { createMockIcpGenerator } from "@/lib/ai/icp-mock";
+import { createMockIcpV4Generator } from "@/lib/ai/icp-mock";
 import { createMockPageFetcher, createMockRobotsFetch } from "@/lib/research/fetch/mock";
 import { setDeps } from "@/lib/server/deps";
 import { fakeDeps, FakeStore } from "@/lib/server/fake-store";
@@ -103,7 +103,7 @@ describe("contract: verified-only (owner decision), no AI label can exist", () =
 // Route level against the fake store (switches on when WS-BE has merged)
 // ---------------------------------------------------------------------------------------------------------------------
 const instant = { now: () => Date.now(), sleep: async () => {} };
-const mkDeps = (): IcpGenerationDeps => ({ fetch: createMockRobotsFetch(), fetchPage: createMockPageFetcher().fetchPage, generator: createMockIcpGenerator(), assertPublicHost: async () => {}, clock: instant });
+const mkDeps = (): IcpGenerationDeps => ({ fetch: createMockRobotsFetch(), fetchPage: createMockPageFetcher().fetchPage, generator: createMockIcpV4Generator(), assertPublicHost: async () => {}, clock: instant });
 
 describe.skipIf(!beLanded)("routes: labels are set by the server, never by the client (AC49)", () => {
   let store: FakeStore;

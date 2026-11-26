@@ -10,8 +10,9 @@
  * Everything after the AI answer (verification, saving, audit) is the same code in every mode.
  */
 import { randomUUID } from "node:crypto";
-import { AiTaskPending, ICP_PROMPT_VERSION, buildIcpUserMessage, createAnthropicIcpGenerator, ICP_SYSTEM_PROMPT, icpJsonSchema, type IcpGenerator } from "@/lib/ai/icp";
-import { createMockIcpGenerator } from "@/lib/ai/icp-mock";
+import { AiTaskPending } from "@/lib/ai/icp";
+import { buildIcpV4TaskFields, createAnthropicIcpV4Generator, type IcpV4Generator } from "@/lib/ai/icp-v4";
+import { createMockIcpV4Generator } from "@/lib/ai/icp-mock";
 import { createFirecrawlFetcher } from "@/lib/research/fetch/firecrawl";
 import { createMockPageFetcher, createMockRobotsFetch } from "@/lib/research/fetch/mock";
 import type { Clock } from "@/lib/research/rate-limit";
@@ -39,24 +40,18 @@ export interface IcpRequestContext {
 }
 
 /** A generator that never answers directly: it writes a task for Claude Code and reports "pending" (CR-004). */
-export function createQueueIcpGenerator(ctx: IcpRequestContext, root: string): IcpGenerator {
+export function createQueueIcpGenerator(ctx: IcpRequestContext, root: string): IcpV4Generator {
   return {
     async propose(input) {
       const id = randomUUID();
       createTask(root, {
         id,
-        kind: "icp",
-        prompt_version: ICP_PROMPT_VERSION,
         org_id: ctx.orgId,
         user_id: ctx.userId,
         website: ctx.website,
         domain: input.siteDomain,
-        system: ICP_SYSTEM_PROMPT,
-        user_message: buildIcpUserMessage(input),
-        response_schema: icpJsonSchema(),
-        input: { siteDomain: input.siteDomain, pages: [...input.pages], today: input.today },
-        pages_read: input.pages.length,
         warnings: [],
+        ...buildIcpV4TaskFields(input),
         ...(ctx.finalize ? { context: ctx.finalize } : {}),
       });
       throw new AiTaskPending(id);
@@ -85,7 +80,7 @@ export function resolveIcpDeps(ctx: IcpRequestContext, env: Record<string, strin
     return {
       fetch: createMockRobotsFetch(),
       fetchPage: createMockPageFetcher().fetchPage,
-      generator: createMockIcpGenerator(),
+      generator: createMockIcpV4Generator(),
       assertPublicHost: async () => {},
       clock: instantClock,
     };
@@ -102,7 +97,7 @@ export function resolveIcpDeps(ctx: IcpRequestContext, env: Record<string, strin
   }
 
   if (provider === "anthropic" && env.ANTHROPIC_API_KEY && env.FIRECRAWL_API_KEY) {
-    return { ...realReaders(env), generator: createAnthropicIcpGenerator({ apiKey: env.ANTHROPIC_API_KEY }) };
+    return { ...realReaders(env), generator: createAnthropicIcpV4Generator({ apiKey: env.ANTHROPIC_API_KEY }) };
   }
 
   throw new ApiError("AI_NOT_CONFIGURED", "Automatic ICP creation is not set up on this server yet. The administrator needs to add the AI and website reader keys.");

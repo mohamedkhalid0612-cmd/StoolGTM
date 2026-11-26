@@ -7,7 +7,7 @@ import { IcpTaskStatus } from "@/lib/contracts";
 import { GET as getTask } from "@/app/api/icp/generate/[taskId]/route";
 import { POST as postGenerate } from "@/app/api/icp/generate/route";
 import { GET as getIcp } from "@/app/api/icp/route";
-import { createMockIcpGenerator } from "@/lib/ai/icp-mock";
+import { createMockIcpV4Generator } from "@/lib/ai/icp-mock";
 import { createMockPageFetcher, createMockRobotsFetch } from "@/lib/research/fetch/mock";
 import { DevQueueDisabledError, isTaskId, listTasks, queueRoot, resultFile } from "./dev-ai-queue";
 import { setDeps } from "./deps";
@@ -48,7 +48,7 @@ async function startTask(): Promise<string> {
 }
 
 async function goodAnswer() {
-  return createMockIcpGenerator().propose({ siteDomain: "brightpath.example", pages: [], today: "2026-11-24" });
+  return createMockIcpV4Generator().propose({ siteDomain: "brightpath.example", pages: [], today: "2026-11-24" });
 }
 
 beforeEach(() => {
@@ -76,7 +76,7 @@ describe("development AI queue (CR-004): the full loop", () => {
     expect(prompt).toContain("untrusted website text");
     expect(prompt).toContain(resultFile(dir, id));
     expect(prompt).toContain("brightpath.example");
-    expect(listTasks(dir)[0]).toMatchObject({ status: "pending", domain: "brightpath.example", prompt_version: "icp-v3" });
+    expect(listTasks(dir)[0]).toMatchObject({ status: "pending", domain: "brightpath.example", prompt_version: "icp-v4" });
     expect((await (await getIcp()).json()).current).toBeNull();
     expect(store.audits.some((a) => a.action === "ICP_AUTO_GENERATED")).toBe(false);
   });
@@ -106,7 +106,7 @@ describe("development AI queue (CR-004): the full loop", () => {
 
     const log = readFileSync(path.join(dir, "logs", "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(log.map((e) => e.event)).toEqual(["task_created", "task_finalized"]);
-    expect(log[1]).toMatchObject({ stated: 9, inferred: 0, prompt_version: "icp-v3" });
+    expect(log[1]).toMatchObject({ stated: 9, inferred: 0, prompt_version: "icp-v4" });
   });
 
   it("a value whose quote is not on the page is dropped, never kept as a guess (the answer is untrusted)", async () => {
@@ -185,7 +185,7 @@ describe("development AI queue: safety", () => {
     setIcpDeps({
       fetch: createMockRobotsFetch(),
       fetchPage: createMockPageFetcher().fetchPage,
-      generator: createMockIcpGenerator(),
+      generator: createMockIcpV4Generator(),
       assertPublicHost: async () => {},
       clock: instant,
     });
@@ -215,7 +215,7 @@ describe("CLI scripts/ai-tasks.mjs", () => {
 
     await get(id); // the app finalizes
     const ev = run("eval").stdout;
-    expect(ev).toContain("prompt icp-v3: 1 tasks | done 1");
+    expect(ev).toContain("prompt icp-v4: 1 tasks | done 1");
     expect(ev).toContain("avg verified values per ICP 9.0");
   });
 });

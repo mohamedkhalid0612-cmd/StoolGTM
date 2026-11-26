@@ -11,7 +11,8 @@ import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
 import { countEvidence, logEvent, queueRoot, readResult, readTask, rejectResult, updateTask, type IcpTaskContext } from "./dev-ai-queue";
-import { assembleIcp, generateIcpFromWebsite, IcpPendingError, standInIcpFromPages, userSourcesFrom, type IcpFromPages } from "./icp-generation";
+import { verifyIcpV4Proposal } from "@/lib/ai/icp-v4";
+import { assembleIcp, fromGenerated, generateIcpFromWebsite, IcpPendingError, userSourcesFrom, type IcpFromPages } from "./icp-generation";
 import type { IcpInsertExtra } from "./store";
 import { resolveIcpDeps } from "./icp-deps";
 import { normalizeAndValidateDomain } from "@/lib/research/domain";
@@ -234,7 +235,7 @@ export async function generateIcp(ctx: SessionContext, input: GenerateIcpInput):
   const deps = resolveIcpDeps({ orgId: ctx.org.id, userId: ctx.user.id, website: website ?? "", finalize }); // throws AI_NOT_CONFIGURED when the AI is not set up (no audit: nothing was read)
   let result;
   try {
-    result = await generateIcpFromWebsite(website, deps, { userPages, warnings });
+    result = await generateIcpFromWebsite(website, deps, { userPages, warnings, sections, knownCustomerType: base?.profile.customer_type?.value ?? null });
   } catch (e) {
     if (e instanceof IcpPendingError) {
       // Development queue (CR-004): the task exists, the answer comes later. Nothing is saved or counted yet.
@@ -300,7 +301,18 @@ export async function getIcpTask(ctx: SessionContext, taskId: string): Promise<I
     const started = Date.now();
     let fresh: IcpFromPages;
     try {
-      fresh = standInIcpFromPages(raw, task.input.pages);
+      const c0 = task.context;
+      const base0 = await findBase(ctx, c0?.base_version ?? undefined);
+      const sections0 = (c0?.sections ?? []) as IcpSection[];
+      fresh = fromGenerated(
+        verifyIcpV4Proposal(raw, {
+          pages: task.input.pages,
+          extraSources: task.input.extra_sources ?? [],
+          ...(sections0.length > 0 ? { sections: sections0 } : {}),
+          knownCustomerType: base0?.profile.customer_type?.value ?? task.input.known_customer_type ?? null,
+        }),
+        task.warnings,
+      );
     } catch (e) {
       rejectResult(root, task.id, e instanceof Error ? e.message : "The result was not valid");
       return pending();

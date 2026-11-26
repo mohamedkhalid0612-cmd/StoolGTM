@@ -4,8 +4,9 @@
  * at most 8 pages, 1 request per second, basic proxy -> scan for injection -> Claude proposes -> code verifies quotes.
  * CR-007: the user's pasted text and documents are extra untrusted sources (`user:...`); everything from them is labelled From you.
  */
-import { AiTaskPending, IcpGenerationError, verifyIcpProposal, type IcpGenerator, type IcpPage } from "@/lib/ai/icp";
-import type { BusinessInfo, IcpAnalysis, IcpDraftInput, IcpEvidence, IcpProfile, IcpSection } from "@/lib/contracts";
+import { AiTaskPending, IcpGenerationError, type IcpPage } from "@/lib/ai/icp";
+import { generateIcpFromPages, type GeneratedIcp, type IcpExtraSource, type IcpV4Generator } from "@/lib/ai/icp-v4";
+import type { BusinessInfo, CustomerType, IcpAnalysis, IcpDraftInput, IcpEvidence, IcpProfile, IcpSection } from "@/lib/contracts";
 import { addUserItems, analyze, emptyCriteria, emptyProfile, isComplete, mergeSections, type IcpBody, type UserSectionItems } from "@/lib/domain/icp-analysis";
 import { isSameSite, normalizeAndValidateDomain } from "@/lib/research/domain";
 import { detectInjection, injectionWarning } from "@/lib/research/injection";
@@ -20,8 +21,8 @@ import { NotPublicHostError } from "./net-guard";
 export const ICP_MAX_PAGES = 8;
 
 /** Pages that usually say who a company sells to, tried after the real links found on the home page. */
-const ICP_BASELINE_PATHS = ["/about", "/about-us", "/services", "/solutions", "/products", "/customers", "/clients", "/case-studies", "/industries"];
-const ICP_LINK_KEYWORDS = /(about|service|solution|product|customer|client|case-stud|industr|sector|who-we|work|why)/i;
+const ICP_BASELINE_PATHS = ["/about", "/about-us", "/services", "/solutions", "/products", "/customers", "/clients", "/case-studies", "/industries", "/faq"];
+const ICP_LINK_KEYWORDS = /(about|service|solution|product|customer|client|case-stud|industr|sector|who-we|work|why|faq|pricing)/i;
 const SKIP_EXT = /\.(pdf|png|jpe?g|gif|svg|webp|ico|zip|gz|mp[34]|mov|avi|docx?|xlsx?|pptx?|css|js|json|xml|rss|woff2?)$/i;
 
 export interface IcpGenerationDeps {
@@ -29,7 +30,7 @@ export interface IcpGenerationDeps {
   fetch: FetchLike;
   /** Page reader (Firecrawl in production, the mock in development and tests). */
   fetchPage: PageFetcher;
-  generator: IcpGenerator;
+  generator: IcpV4Generator;
   /** Throws NotPublicHostError for non-public hosts. Skipped for the mock provider. */
   assertPublicHost: (host: string) => Promise<void>;
   clock?: Clock;
@@ -49,34 +50,22 @@ export class IcpPendingError extends Error {
   }
 }
 
-/**
- * What the extraction step returns, already verified and narrowed (CR-007 seam with WS-AI: `generateIcpFromPages` returns
- * { criteria (draft shape), profile, evidence }). Until the coordinator joins the WS-AI function, `standInIcpFromPages` below
- * produces this shape from the existing icp-v3 verification; it has no profile sections.
- */
+/** What the extraction step returns, already verified and narrowed by the WS-AI function `generateIcpFromPages` (CR-007). */
 export interface IcpFromPages {
   criteria: IcpDraftInput;
   profile: IcpProfile;
   evidence: IcpEvidence[];
   summary: string;
   injectionSuspected: boolean;
+  /** The sections the answer covered, and those where something was found and verified. */
+  sections: IcpSection[];
+  found: IcpSection[];
 }
 
-/**
- * STAND-IN for the WS-AI function `generateIcpFromPages` (to be replaced by the coordinator when the AI PR lands).
- * Verified-only: the existing verification drops every candidate without a found quote. A site that states no customer industry
- * or country gives an EMPTY DRAFT (CR-007), not an error. Quotes found only in the user's own text (source id `user:...`)
- * are From you, so their evidence is dropped.
- */
-export function standInIcpFromPages(raw: unknown, pages: readonly IcpPage[]): IcpFromPages {
-  try {
-    const v = verifyIcpProposal(raw, pages);
-    const evidence = v.evidence.filter((e) => !(e.source_url ?? "").startsWith("user:"));
-    return { criteria: v.criteria, profile: emptyProfile(), evidence, summary: v.summary, injectionSuspected: v.injectionSuspected };
-  } catch (e) {
-    if (e instanceof IcpGenerationError && e.code === "NOT_ENOUGH_INFO") return { criteria: emptyCriteria(), profile: emptyProfile(), evidence: [], summary: "", injectionSuspected: false };
-    throw e;
-  }
+/** The result of the AI step in the shape the rest of the backend uses. Warnings from verification are added to `warnings`. */
+export function fromGenerated(g: GeneratedIcp, warnings: string[] = []): IcpFromPages {
+  for (const w of g.warnings) if (!warnings.includes(w)) warnings.push(w);
+  return { criteria: g.criteria, profile: g.profile, evidence: g.evidence, summary: g.summary, injectionSuspected: g.injectionSuspected, sections: g.sections, found: g.found };
 }
 
 export interface IcpGenerationResult extends IcpFromPages {
@@ -87,9 +76,9 @@ export interface IcpGenerationResult extends IcpFromPages {
 }
 
 /** The user's pasted text and documents as extra sources (untrusted data, From you). A source with instruction-like text is left out with a warning. */
-export function userSourcesFrom(info: BusinessInfo | undefined, warnings: string[]): IcpPage[] {
+export function userSourcesFrom(info: BusinessInfo | undefined, warnings: string[]): IcpExtraSource[] {
   if (!info) return [];
-  const out: IcpPage[] = [];
+  const out: IcpExtraSource[] = [];
   const add = (id: string, text: string | undefined): void => {
     const t = (text ?? "").trim();
     if (!t) return;
@@ -97,7 +86,7 @@ export function userSourcesFrom(info: BusinessInfo | undefined, warnings: string
       warnings.push("Some of the text you added contained wording that looked like instructions to an AI. That text was ignored.");
       return;
     }
-    out.push({ url: id, text: t });
+    out.push({ id, text: t });
   };
   add("user:pasted", info.pasted_text);
   for (const d of info.documents ?? []) add(`user:doc/${d.name.replace(/[^\w. -]/g, "_").slice(0, 100)}`, d.text);
@@ -149,11 +138,17 @@ export function candidateUrls(domain: string, homeMarkdown: string): string[] {
 }
 
 /** One extraction through the generator (one retry on a bad shape). Throws IcpPendingError when the development queue took the task. */
-async function extract(input: { siteDomain: string; pages: IcpPage[]; today: string }, deps: IcpGenerationDeps, domain: string, siteCount: number, warnings: string[]): Promise<IcpFromPages> {
+async function extract(
+  input: { siteDomain: string; pages: IcpPage[]; extraSources: IcpExtraSource[]; today: string; sections?: readonly IcpSection[]; knownCustomerType?: CustomerType | null },
+  deps: IcpGenerationDeps,
+  domain: string,
+  siteCount: number,
+  warnings: string[],
+): Promise<IcpFromPages> {
   let verified: IcpFromPages | null = null;
   for (let attempt = 0; attempt < 2 && !verified; attempt++) {
     try {
-      verified = standInIcpFromPages(await deps.generator.propose(input), input.pages);
+      verified = fromGenerated(await generateIcpFromPages(input, deps.generator), warnings);
     } catch (e) {
       if (e instanceof AiTaskPending) throw new IcpPendingError(e.taskId, domain, siteCount, warnings);
       if (e instanceof IcpGenerationError && e.code === "SCHEMA_FAILED" && attempt === 0) continue; // one retry
@@ -169,14 +164,19 @@ async function extract(input: { siteDomain: string; pages: IcpPage[]; today: str
  * Reads the website (when given) and the user's sources, and returns what could be verified. `websiteInput = null` means there is no
  * website: nothing is fetched, only the user's own pasted text and documents are read (CR-007, AC46).
  */
-export async function generateIcpFromWebsite(websiteInput: string | null, deps: IcpGenerationDeps, opts: { userPages?: readonly IcpPage[]; warnings?: string[] } = {}): Promise<IcpGenerationResult> {
+export async function generateIcpFromWebsite(
+  websiteInput: string | null,
+  deps: IcpGenerationDeps,
+  opts: { userPages?: readonly IcpExtraSource[]; warnings?: string[]; sections?: readonly IcpSection[]; knownCustomerType?: CustomerType | null } = {},
+): Promise<IcpGenerationResult> {
   const userPages = opts.userPages ?? [];
+  const wanted = { ...(opts.sections && opts.sections.length > 0 ? { sections: opts.sections } : {}), ...(opts.knownCustomerType ? { knownCustomerType: opts.knownCustomerType } : {}) };
   const warnings: string[] = opts.warnings ?? [];
   const today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
 
   if (websiteInput === null) {
-    if (userPages.length === 0) return { criteria: emptyCriteria(), profile: emptyProfile(), evidence: [], summary: "", injectionSuspected: false, domain: "", pagesRead: 0, warnings };
-    const verified = await extract({ siteDomain: "(no website)", pages: [...userPages], today }, deps, "", 0, warnings);
+    if (userPages.length === 0) return { criteria: emptyCriteria(), profile: emptyProfile(), evidence: [], summary: "", injectionSuspected: false, sections: [], found: [], domain: "", pagesRead: 0, warnings };
+    const verified = await extract({ siteDomain: "(no website)", pages: [], extraSources: [...userPages], today, ...wanted }, deps, "", 0, warnings);
     return { ...verified, domain: "", pagesRead: 0, warnings };
   }
 
@@ -228,6 +228,6 @@ export async function generateIcpFromWebsite(websiteInput: string | null, deps: 
 
   if (pages.length === 0) throw new ApiError("SITE_NOT_READABLE", "We could not read any text on your website. Check the address, or try again later.");
 
-  const verified = await extract({ siteDomain: domain, pages: [...pages, ...userPages], today }, deps, domain, pages.length, warnings);
+  const verified = await extract({ siteDomain: domain, pages, extraSources: [...userPages], today, ...wanted }, deps, domain, pages.length, warnings);
   return { ...verified, domain, pagesRead: pages.length, warnings };
 }
