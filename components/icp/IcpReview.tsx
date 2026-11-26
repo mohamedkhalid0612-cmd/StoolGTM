@@ -31,7 +31,7 @@ export function ConfidenceCard({ analysis }: { analysis: IcpAnalysis }) {
     <Card aria-labelledby="confidence-heading" className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h3 id="confidence-heading" className="text-lg">
-          How complete and backed this ICP is
+          How well backed and how complete this ICP is
         </h3>
         <Badge tone={level.tone} icon={Gauge} label={level.label} description={level.text} />
       </div>

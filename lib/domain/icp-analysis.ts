@@ -132,7 +132,12 @@ export function buildQualification(c: IcpDraftInput): QualificationItem[] {
 // Confidence (decision 7): score = round(100 * (0.5 * filledCritical/3 + 0.3 * filledOther/10 + 0.2 * verifiedShare))
 // ---------------------------------------------------------------------------------------------------------------------
 
-export const CONFIDENCE_FORMULA = "score = round(100 x (0.5 x filled critical sections / 3 + 0.3 x filled other sections / 10 + 0.2 x verified share)). HIGH from 75, MEDIUM from 45, otherwise LOW.";
+/** HIGH needs enough detail, not only well-backed basics: at least this many of the other sections filled (a consumer business has two fewer that apply). */
+export const HIGH_MIN_OTHER_SECTIONS = 6;
+export const HIGH_MIN_OTHER_SECTIONS_B2C = 5;
+
+export const CONFIDENCE_FORMULA =
+  "score = round(100 x (0.5 x filled critical sections / 3 + 0.3 x filled other sections / 10 + 0.2 x verified share)). HIGH from 75 only when at least 6 of the 10 other sections are filled (5 for a consumer business); a higher score with fewer filled sections is shown as MEDIUM. MEDIUM from 45, otherwise LOW.";
 
 export function computeConfidence(body: IcpBody): IcpConfidence {
   let filledCritical = 0;
@@ -153,10 +158,13 @@ export function computeConfidence(body: IcpBody): IcpConfidence {
   }
   const verifiedShare = itemsVerified + itemsFromYou === 0 ? 0 : itemsVerified / (itemsVerified + itemsFromYou);
   const score = Math.round(100 * (0.5 * (filledCritical / 3) + 0.3 * (filledOther / 10) + 0.2 * verifiedShare));
-  const level = score >= 75 ? "HIGH" : score >= 45 ? "MEDIUM" : "LOW";
+  // M4c-I7: being well backed is not being complete. A high score with too few detail sections is MEDIUM, and the explanation says why.
+  const needOther = body.profile.customer_type?.value === "B2C" ? HIGH_MIN_OTHER_SECTIONS_B2C : HIGH_MIN_OTHER_SECTIONS;
+  const capped = score >= 75 && filledOther < needOther;
+  const level = score >= 75 && !capped ? "HIGH" : score >= 45 ? "MEDIUM" : "LOW";
   const total = ICP_SECTIONS.length;
   const missing = total - sectionsVerified - sectionsFromYou;
-  const explanation = `${level} confidence (${score} out of 100): ${filledCritical} of 3 key sections filled, ${filledOther} of 10 other sections filled, ${itemsVerified} of ${itemsVerified + itemsFromYou} items verified on your website.`;
+  const explanation = `${level} confidence (${score} out of 100): ${filledCritical} of 3 key sections filled, ${filledOther} of 10 other sections filled, ${itemsVerified} of ${itemsVerified + itemsFromYou} items verified on your website.${capped ? ` Shown as MEDIUM, not HIGH: what is there is well backed, but only ${filledOther} of 10 detail sections are filled (HIGH needs at least ${needOther}).` : ""}`;
   return {
     level,
     score,

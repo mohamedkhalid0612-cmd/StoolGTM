@@ -126,7 +126,10 @@ export function expectedConfidence(v: IcpVersion): { score: number; level: "HIGH
   const total = a.confidence.inputs.items_verified + a.confidence.inputs.items_from_you;
   const verifiedShare = total === 0 ? 0 : a.confidence.inputs.items_verified / total;
   const score = Math.round(100 * (0.5 * (filledCritical / 3) + 0.3 * (filledOther / 10) + 0.2 * verifiedShare));
-  return { score, level: score >= 75 ? "HIGH" : score >= 45 ? "MEDIUM" : "LOW", filledCritical, filledOther, verifiedShare };
+  // M4c-I7: HIGH also needs enough detail sections filled (6 of 10, or 5 for a consumer business)
+  const needOther = v.profile?.customer_type?.value === "B2C" ? 5 : 6;
+  const level = score >= 75 && filledOther >= needOther ? "HIGH" : score >= 45 ? "MEDIUM" : "LOW";
+  return { score, level, filledCritical, filledOther, verifiedShare };
 }
 
 export const levelRank = (level: "HIGH" | "MEDIUM" | "LOW"): number => (level === "HIGH" ? 3 : level === "MEDIUM" ? 2 : 1);

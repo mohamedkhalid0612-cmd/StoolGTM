@@ -308,3 +308,44 @@ describe("regenerate keeps the user's own items even when the site fills the cap
     expect(mergeSections(base, fresh, ["industries"]).criteria.industries).toEqual(["Logistics"]);
   });
 });
+
+describe("confidence level needs detail, not only well-backed basics (M4c-I7)", () => {
+  // The owner's real ICP: offering, industries and countries filled and verified, four more sections filled, six Not known.
+  const thin = (): IcpBody => ({
+    criteria: { ...emptyCriteria(), industries: ["Startups"], countries: ["IN", "AE", "MY"] },
+    profile: {
+      ...emptyProfile(),
+      offering: [vItem("Branding"), vItem("Digital marketing")],
+      customer_type: { value: "B2B", label: "VERIFIED_ON_SITE", snippet: "help businesses", source_url: "https://x.example/" },
+      pain_points: [vItem("Competitors hold the market")],
+      desired_outcomes: [vItem("Impossible to ignore online")],
+      purchasing: [vItem("Milestone-based delivery")],
+    },
+    evidence: [ev("industries", "Startups"), ev("countries", "IN"), ev("countries", "AE"), ev("countries", "MY")],
+  });
+  it("a high score with only four detail sections filled is MEDIUM, and says why", () => {
+    const c = computeConfidence(thin());
+    expect(c.score).toBeGreaterThanOrEqual(75); // well backed
+    expect(c.level).toBe("MEDIUM");
+    expect(c.explanation).toMatch(/Shown as MEDIUM, not HIGH/);
+    expect(c.explanation).toMatch(/only 4 of 10 detail sections are filled \(HIGH needs at least 6\)/);
+  });
+  it("the same ICP with six detail sections filled is HIGH", () => {
+    const b = thin();
+    b.profile.buying_triggers = [vItem("A new hire")];
+    b.profile.objections = [vItem("Retainers lock us in")];
+    const c = computeConfidence(b);
+    expect(c.level).toBe("HIGH");
+    expect(c.explanation).not.toMatch(/Shown as MEDIUM/);
+  });
+  it("a consumer business needs five (two sections do not apply to it)", () => {
+    const b = thin();
+    b.profile.customer_type = { value: "B2C", label: "VERIFIED_ON_SITE", snippet: "for pet owners", source_url: "https://x.example/" };
+    expect(computeConfidence(b).level).toBe("MEDIUM"); // four filled
+    b.profile.buying_triggers = [vItem("A new puppy")];
+    expect(computeConfidence(b).level).toBe("HIGH"); // five filled
+  });
+  it("the cap never raises a level: a low score stays low", () => {
+    expect(computeConfidence({ criteria: emptyCriteria(), profile: emptyProfile(), evidence: [] }).level).toBe("LOW");
+  });
+});

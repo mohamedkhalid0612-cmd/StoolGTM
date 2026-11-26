@@ -154,8 +154,8 @@ describe("QA-SELF-15 qualification, confidence and section shapes", () => {
     const v = richVersion();
     expect(filledSections(v).sort()).toEqual(["countries", "customer_type", "employees", "exclusions", "industries", "objections", "offering", "signals"]);
     const c = expectedConfidence(v);
-    // critical 3 of 3, other 5 of 10, share 3/4: 100 * (0.5 + 0.15 + 0.15) = 80
-    expect(c).toMatchObject({ filledCritical: 3, filledOther: 5, score: 80, level: "HIGH" });
+    // critical 3 of 3, other 5 of 10, share 3/4: 100 * (0.5 + 0.15 + 0.15) = 80. Only 5 of 10 detail sections are filled, so the level is capped at MEDIUM (M4c-I7: HIGH needs 6).
+    expect(c).toMatchObject({ filledCritical: 3, filledOther: 5, score: 80, level: "MEDIUM" });
     const thin = richVersion({ criteria: { industries: [], countries: [], signals: [], exclusions: [], freshness_months: 12 }, profile: {}, analysis: { ...v.analysis!, confidence: { ...v.analysis!.confidence, inputs: { sections_total: 13, sections_verified: 0, sections_from_you: 0, sections_missing: 13, items_verified: 0, items_from_you: 0 } } } });
     expect(expectedConfidence(thin)).toMatchObject({ score: 0, level: "LOW", verifiedShare: 0 });
     expect(levelRank("HIGH")).toBeGreaterThan(levelRank("MEDIUM"));
