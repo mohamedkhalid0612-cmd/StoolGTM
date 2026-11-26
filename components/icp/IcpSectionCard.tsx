@@ -1,0 +1,132 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { CircleHelp, Globe, Pencil, RefreshCw, User } from "lucide-react";
+import type { IcpSection, IcpVersion } from "@/lib/contracts/icp";
+import { badgeFor, SECTION_META, sectionItems, type DisplayItem } from "@/lib/ui/icp-sections";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { SectionEditor } from "./SectionEditor";
+
+export function VerifiedBadge() {
+  return <Badge tone="success" icon={Globe} label="Verified on your website" description="A quote on your website supports this, and code has checked that the quote is on the page." />;
+}
+export function FromYouBadge() {
+  return <Badge tone="info" icon={User} label="From you" description="You typed or supplied this. It has not been checked against your website." />;
+}
+export function NotKnownBadge() {
+  return <Badge tone="neutral" icon={CircleHelp} label="Not known" description="Your website does not say this and you have not told us yet." />;
+}
+
+function ItemBadge({ item }: { item: DisplayItem }) {
+  return item.label === "VERIFIED_ON_SITE" ? <VerifiedBadge /> : <FromYouBadge />;
+}
+
+/** One section of the ICP: its badge, its values with their quotes, Edit and (for admins) Regenerate this section. */
+export function IcpSectionCard({
+  version,
+  section,
+  canEdit,
+  question,
+  regenerating,
+  regenerateDisabled,
+  onRegenerate,
+  onSaved,
+}: {
+  version: IcpVersion;
+  section: IcpSection;
+  canEdit: boolean;
+  /** The targeted question for this section when it is missing. */
+  question?: string;
+  regenerating: boolean;
+  regenerateDisabled: boolean;
+  onRegenerate: (s: IcpSection) => void;
+  onSaved: (v: IcpVersion) => void;
+}) {
+  const meta = SECTION_META[section];
+  const items = sectionItems(version, section);
+  const badge = badgeFor(items);
+  const [editing, setEditing] = useState(false);
+  const editBtn = useRef<HTMLButtonElement>(null);
+  const headingId = `sec-${section}`;
+
+  function close() {
+    setEditing(false);
+    requestAnimationFrame(() => editBtn.current?.focus());
+  }
+
+  return (
+    <Card aria-labelledby={headingId} className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <h3 id={headingId} className="text-base font-semibold">
+            {meta.title}
+          </h3>
+          <p className="text-sm text-muted-aa">{meta.help}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {badge === "VERIFIED" || badge === "MIXED" ? <VerifiedBadge /> : null}
+          {badge === "FROM_YOU" || badge === "MIXED" ? <FromYouBadge /> : null}
+          {badge === "NOT_KNOWN" ? <NotKnownBadge /> : null}
+        </div>
+      </div>
+
+      {editing ? (
+        <SectionEditor
+          version={version}
+          section={section}
+          autoFocus
+          submitLabel="Save as a new version"
+          onCancel={close}
+          onSaved={(v) => {
+            setEditing(false);
+            onSaved(v);
+          }}
+        />
+      ) : items.length === 0 ? (
+        <p className="text-sm text-ink">
+          Not known.{" "}
+          <span className="text-muted-aa">{question ?? "Your website does not say this, so it is not used until you add it."}</span>
+        </p>
+      ) : (
+        <ul className="space-y-3">
+          {items.map((i) => (
+            <li key={`${i.text}-${i.label}`} className="rounded-control border border-line bg-background p-3">
+              <p className="flex flex-wrap items-center gap-2 text-base text-ink">
+                <span>{i.text}</span>
+                {badge === "MIXED" ? <ItemBadge item={i} /> : null}
+              </p>
+              {i.snippet ? (
+                <blockquote className="mt-2 border-l-4 border-line pl-3 text-sm text-muted-aa">
+                  &ldquo;{i.snippet}&rdquo;
+                  {i.source_url ? (
+                    <>
+                      {" "}
+                      <a href={i.source_url} target="_blank" rel="noopener noreferrer">
+                        View source<span className="sr-only"> (opens in a new tab)</span>
+                      </a>
+                    </>
+                  ) : null}
+                </blockquote>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {canEdit && !editing ? (
+        <div className="flex flex-wrap gap-3">
+          <Button ref={editBtn} variant="secondary" onClick={() => setEditing(true)} aria-label={`Edit ${meta.title}`}>
+            <Pencil aria-hidden className="size-4" />
+            Edit
+          </Button>
+          <Button variant="ghost" onClick={() => onRegenerate(section)} loading={regenerating} disabled={regenerateDisabled} aria-label={`Regenerate this section: ${meta.title}`}>
+            {regenerating ? null : <RefreshCw aria-hidden className="size-4" />}
+            Regenerate this section
+          </Button>
+        </div>
+      ) : null}
+    </Card>
+  );
+}
