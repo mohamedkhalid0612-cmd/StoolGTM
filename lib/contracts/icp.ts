@@ -12,20 +12,158 @@ export type IcpSignal = z.infer<typeof IcpSignal>;
 export const CRITERION_IDS = ["C1_industry", "C2_size", "C3_expansion", "C4_hiring"] as const;
 export type CriterionId = (typeof CRITERION_IDS)[number];
 
+const industriesOf = (min: number) => z.array(z.string().trim().min(1).max(100)).min(min, "Add at least one industry").max(20);
+const countriesOf = (min: number) => z.array(z.string().trim().length(2).transform((s) => s.toUpperCase())).min(min, "Add at least one country").max(30);
+const sizeOk = (v: { employees_min?: number; employees_max?: number }): boolean => (v.employees_min === undefined) === (v.employees_max === undefined);
+const sizeOrdered = (v: { employees_min?: number; employees_max?: number }): boolean => v.employees_min === undefined || v.employees_max === undefined || v.employees_min <= v.employees_max;
+
+/** The rules every ICP criteria object follows; `industries` and `countries` differ only in the minimum (a draft may still miss them, CR-007). */
+const icpFields = (min: number) => ({
+  /** CR-007: the CUSTOMER industries and segments the company sells to. What the company itself sells is `profile.offering`, never this list. */
+  industries: industriesOf(min),
+  countries: countriesOf(min),
+  /** CR-005: the size range is included only when it is known (stated on the website or typed by hand). Both or neither. */
+  employees_min: z.number().int().min(1).optional(),
+  employees_max: z.number().int().min(1).optional(),
+  signals: z.array(IcpSignal).default([]),
+  exclusions: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
+  freshness_months: z.number().int().min(1).max(60).default(12),
+});
+const sizeMessage = "Enter both the minimum and the maximum number of employees, or neither";
+
+/** A COMPLETE ICP: at least one customer industry and one country. Research needs this (FR-ICP-4). */
 export const IcpInput = z
-  .object({
-    industries: z.array(z.string().trim().min(1).max(100)).min(1, "Add at least one industry").max(20),
-    countries: z.array(z.string().trim().length(2).transform((s) => s.toUpperCase())).min(1, "Add at least one country").max(30),
-    /** CR-005: the size range is included only when it is known (stated on the website or typed by hand). Both or neither. */
-    employees_min: z.number().int().min(1).optional(),
-    employees_max: z.number().int().min(1).optional(),
-    signals: z.array(IcpSignal).default([]),
-    exclusions: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
-    freshness_months: z.number().int().min(1).max(60).default(12),
-  })
-  .refine((v) => (v.employees_min === undefined) === (v.employees_max === undefined), { message: "Enter both the minimum and the maximum number of employees, or neither", path: ["employees_min"] })
-  .refine((v) => v.employees_min === undefined || v.employees_max === undefined || v.employees_min <= v.employees_max, { message: "Minimum employees must not exceed maximum", path: ["employees_min"] });
+  .object(icpFields(1))
+  .refine(sizeOk, { message: sizeMessage, path: ["employees_min"] })
+  .refine(sizeOrdered, { message: "Minimum employees must not exceed maximum", path: ["employees_min"] });
 export type IcpInput = z.infer<typeof IcpInput>;
+
+/** CR-007: a draft built from a website that did not state everything. Same rules, but industries and countries may still be empty; the user is asked. */
+export const IcpDraftInput = z
+  .object(icpFields(0))
+  .refine(sizeOk, { message: sizeMessage, path: ["employees_min"] })
+  .refine(sizeOrdered, { message: "Minimum employees must not exceed maximum", path: ["employees_min"] });
+export type IcpDraftInput = z.infer<typeof IcpDraftInput>;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// CR-007 (M4c): the deeper ICP. VERIFIED-ONLY (owner decision 2026-11-26): every value is "Verified on your website" (a quote that
+// code found on a page) or "From you" (the user typed or supplied it). There is NO AI-hypothesis label. A missing value is shown as missing.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const CustomerType = z.enum(["B2B", "B2C", "B2B2C", "OTHER"]);
+export type CustomerType = z.infer<typeof CustomerType>;
+
+export const IcpLabel = z.enum(["VERIFIED_ON_SITE", "FROM_YOU"]);
+export type IcpLabel = z.infer<typeof IcpLabel>;
+
+/** One item of a profile section. A VERIFIED_ON_SITE item always has its quote and the page it came from. The SERVER sets the label; a client value is never trusted. */
+export const IcpItem = z
+  .object({
+    text: z.string().trim().min(1).max(300),
+    label: IcpLabel,
+    snippet: z.string().max(300).optional(),
+    source_url: z.string().max(2000).optional(),
+  })
+  .refine((v) => v.label !== "VERIFIED_ON_SITE" || (!!v.snippet && !!v.source_url), { message: "A verified item needs its quote and its page", path: ["snippet"] });
+export type IcpItem = z.infer<typeof IcpItem>;
+
+/** The names of the parts of an ICP that can be edited or regenerated on their own. */
+export const IcpSection = z.enum([
+  "offering",
+  "customer_type",
+  "industries",
+  "countries",
+  "employees",
+  "signals",
+  "exclusions",
+  "pain_points",
+  "desired_outcomes",
+  "buying_triggers",
+  "decision_roles",
+  "objections",
+  "purchasing",
+]);
+export type IcpSection = z.infer<typeof IcpSection>;
+
+const items = (max: number) => z.array(IcpItem).max(max).default([]);
+
+/** The profile sections that are not scoring criteria. Every list is capped; the cap is applied in code, not by the model. */
+export const IcpProfile = z.object({
+  /** What the company sells, in the site's own words. Used by the offers (M4d), never matched against prospects. */
+  offering: items(10),
+  customer_type: z.object({ value: CustomerType, label: IcpLabel, snippet: z.string().max(300).optional(), source_url: z.string().max(2000).optional() }).nullable().default(null),
+  pain_points: items(6),
+  desired_outcomes: items(6),
+  buying_triggers: items(6),
+  /** Roles only ("operations manager"), never named people. */
+  decision_roles: items(6),
+  objections: items(6),
+  purchasing: items(6),
+});
+export type IcpProfile = z.infer<typeof IcpProfile>;
+
+/** One qualification criterion BUILT BY CODE from the verified and user-given fields. Scoring (M4) and discovery (M4b) use these. */
+export const QualificationItem = z.object({
+  kind: z.enum(["must_have", "good_to_have", "disqualifying"]),
+  /** Which ICP section it comes from. */
+  from: IcpSection,
+  /** The scoring criterion it feeds, when there is one. */
+  criterion: z.enum(["C1_industry", "C2_size", "C3_expansion", "C4_hiring", "COUNTRY", "EXCLUSION"]),
+  text: z.string().max(300),
+});
+export type QualificationItem = z.infer<typeof QualificationItem>;
+
+export const IcpConfidence = z.object({
+  level: z.enum(["HIGH", "MEDIUM", "LOW"]),
+  /** 0 to 100, computed by code from `inputs`. Never assigned by the AI. */
+  score: z.number().int().min(0).max(100),
+  explanation: z.string().max(600),
+  inputs: z.object({
+    sections_total: z.number().int().min(0),
+    sections_verified: z.number().int().min(0),
+    sections_from_you: z.number().int().min(0),
+    sections_missing: z.number().int().min(0),
+    items_verified: z.number().int().min(0),
+    items_from_you: z.number().int().min(0),
+  }),
+});
+export type IcpConfidence = z.infer<typeof IcpConfidence>;
+
+/** Everything computed by code from an ICP version when it is saved (CR-007). All optional: older versions do not have it. */
+export const IcpAnalysis = z.object({
+  qualification: z.array(QualificationItem).max(100).default([]),
+  confidence: IcpConfidence,
+  /** What the site did not state and the user did not supply, with a targeted question for each critical gap. */
+  missing: z.array(z.object({ section: IcpSection, critical: z.boolean(), question: z.string().max(300) })).max(20).default([]),
+  /** Fixed templates chosen by what is missing (interviews, CRM review, survey, sales-call review), not AI text. */
+  validation: z.array(z.object({ id: z.string().max(60), text: z.string().max(400) })).max(12).default([]),
+});
+export type IcpAnalysis = z.infer<typeof IcpAnalysis>;
+
+/** Optional extra information from the user (all optional, none required). Everything here is labelled FROM_YOU. Untrusted data like page text. */
+export const BusinessInfo = z.object({
+  offering: z.string().trim().max(2000).optional(),
+  price_range: z.string().trim().max(300).optional(),
+  value_proposition: z.string().trim().max(1000).optional(),
+  differentiator: z.string().trim().max(1000).optional(),
+  best_customers: z.string().trim().max(2000).optional(),
+  customer_problems: z.string().trim().max(2000).optional(),
+  testimonials: z.string().trim().max(2000).optional(),
+  /** Pasted text (a case study, notes, a transcript). */
+  pasted_text: z.string().max(20000).optional(),
+  /** Plain-text documents read in the browser (D-19: text and Markdown files; PDF is a later step because it needs a new dependency). */
+  documents: z.array(z.object({ name: z.string().trim().min(1).max(200), text: z.string().max(20000) })).max(5).default([]),
+});
+export type BusinessInfo = z.infer<typeof BusinessInfo>;
+
+/** POST /api/icp (save or edit). The old body (an IcpInput) is still accepted. Labels in `profile` are ignored: the server recomputes them against the base version. */
+export const SaveIcpInput = z.object({
+  criteria: IcpDraftInput,
+  profile: IcpProfile.optional(),
+  /** The version this edit starts from, so unchanged verified items keep their quote and changed or new items become FROM_YOU. */
+  base_version: z.number().int().min(1).optional(),
+});
+export type SaveIcpInput = z.infer<typeof SaveIcpInput>;
 
 /** Where an ICP version came from (CR-003): created from the client's website, or edited by hand. */
 export const IcpSource = z.enum(["manual", "website"]);
@@ -55,9 +193,14 @@ export type IcpEvidence = z.infer<typeof IcpEvidence>;
 export const IcpVersion = z.object({
   id: z.string().min(1),
   version: z.number().int().min(1),
-  criteria: IcpInput,
+  /** CR-007: a draft may miss industries or countries (see `complete`); the shape is otherwise the same. */
+  criteria: IcpDraftInput,
   source: IcpSource.default("manual"),
   evidence: z.array(IcpEvidence).default([]),
+  /** CR-007: false while industries or countries are still missing. Research uses only the latest COMPLETE version. Absent on older versions, which are complete: use `isIcpComplete`. */
+  complete: z.boolean().optional(),
+  profile: IcpProfile.optional(),
+  analysis: IcpAnalysis.optional(),
   created_by: z.string().nullable(),
   created_at: z.iso.datetime({ offset: true }),
 });
@@ -65,13 +208,23 @@ export type IcpVersion = z.infer<typeof IcpVersion>;
 
 /** GET /api/icp response: current is null until the first ICP is saved (research stays disabled, FR-ICP-4). */
 export const IcpState = z.object({
+  /** The latest COMPLETE version. Research uses only this. */
   current: IcpVersion.nullable(),
+  /** CR-007: a newer, incomplete version (industries or countries still missing), or null. The page asks the user for what is missing. */
+  draft: IcpVersion.nullable().optional(),
   versions: z.array(IcpVersion),
 });
 export type IcpState = z.infer<typeof IcpState>;
 
 /** POST /api/icp/generate (admin). `website_url` is optional: the organization's saved website is used when omitted. */
-export const GenerateIcpInput = z.object({ website_url: z.string().trim().min(3, "Enter your website address").max(300).optional() });
+export const GenerateIcpInput = z.object({
+  website_url: z.string().trim().min(3, "Enter your website address").max(300).optional(),
+  /** CR-007: optional extra information. */
+  business_info: BusinessInfo.optional(),
+  /** CR-007: regenerate only these sections from a fresh reading of the site; every other section is copied from `base_version`. Empty or absent = the whole ICP. */
+  sections: z.array(IcpSection).max(13).optional(),
+  base_version: z.number().int().min(1).optional(),
+});
 export type GenerateIcpInput = z.infer<typeof GenerateIcpInput>;
 
 export const GenerateIcpResponse = z.object({
@@ -96,3 +249,6 @@ export const IcpTaskStatus = z.union([
   z.object({ status: z.literal("failed"), error: z.object({ code: z.string(), message: z.string() }) }),
 ]);
 export type IcpTaskStatus = z.infer<typeof IcpTaskStatus>;
+
+/** True for a complete ICP version (older versions have no flag and are complete). Research uses only the latest complete version. */
+export const isIcpComplete = (v: { complete?: boolean }): boolean => v.complete !== false;
