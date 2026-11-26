@@ -129,6 +129,22 @@ Database rules proved by direct tests (live, as the server): `unique (org_id, do
 
 **Cross-organization:** `base_version` is read inside the caller's organization; another organization's version number answers 404 with the same body as a number that exists nowhere (proved offline against the fake store once WS-BE is merged, live in `rls-m4c.test.ts`).
 
+## M4d: offers and offer_selections (CR-007 stage 2, WS-SEC)
+
+> Migrations: `20261129030000_sec_m4d_offers_grants.sql`, `…030100_sec_m4d_offers_guard.sql` (after the WS-BE table migration `20261129010000_be_m4d_offers.sql`). Source of "who writes what": `lib/contracts/offers.ts` and `m4d-kickoff.md` decisions 4, 10, 11. Offline proof: `tests/security/sql-policies-m4d.test.ts`, `offers-m4d.test.ts`. Live proof (coordinator runs it): `tests/security/rls-m4d.test.ts`.
+> Principle: **users read, the server writes.** The label (`GUARANTEE_LABEL`) and `requires_approval` sit inside `offers.content` and are set by the server. If a user could write `offers`, they could store a guarantee without approval or with another label. So `authenticated` holds SELECT only, table level, and there is no insert, update or delete policy.
+
+| Table | Operation | Admin | Researcher | Reviewer | Anon | Notes |
+|-------|-----------|:-----:|:----------:|:--------:|:----:|-------|
+| `offers` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | Policy `offers_select_own_org` (WS-BE). |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Server only (service role, organization id from the verified session). Admin-only generate, edit and select are enforced in the routes (403). |
+| `offer_selections` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | Policy `offer_selections_select_own_org` (WS-BE). |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Server inserts only; the service role has no UPDATE or DELETE (insert-only history). |
+
+**Guard triggers (SECURITY DEFINER, empty `search_path`, not executable by API roles):** `private.m4d_check_offers()` (before insert or update on `offers`): kind is one of the three; content is an object of at most 20000 characters and, when it names a kind, the same one; NO_BRAINER_A and NO_BRAINER_B need `risk_reversal` with `requires_approval = true` (boolean), the fixed label and 1 to 6 non-empty conditions (a regular offer that carries a risk reversal follows the same rule). `private.m4d_check_offer_selections()` (before insert): the offer id must exist for the same organization and ICP version (`offer_id` is not a foreign key because a regenerate replaces the row). Wording rules (revenue, rankings, unlimited liability, invented numbers) are checked in code by `lib/ai/offer-guard.ts`, not in SQL.
+
+**Both migrations are safe if the tables do not exist** (each statement sits behind `to_regclass`) and idempotent; re-run them after the BE migration if they ran first. Order in the repo already puts BE before SEC.
+
 ## Remaining tables (deny-by-default placeholders until their milestone)
 
 RLS enabled, **no policy, and no privilege for `authenticated`** (revoked in `…030200_sec_m1_grants_review.sql`). Only `service_role` can touch them. Each later milestone adds a `sec` migration with its grants and policies and extends this matrix.
