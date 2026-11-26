@@ -1173,6 +1173,19 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | None needed; the file was read back by the test run (3 files, 30 passed, 14 skipped) |
 | Prevention | Use Edit for replacing a block; shell only for running commands |
 
+### ERR-SEC-009: Shell and node heredocs used to append and edit files (rule ERR-CO-018), M4d; one edit silently lost its backslashes
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-26 |
+| Milestone | M4d |
+| Reported by | WS-SEC |
+| Tags | #process #heredoc #regex |
+| Symptom | A `cat >> file <<EOF` appended the selection guard to a migration, and a `node - <<EOF` script rewrote test regexes; the replacement text lost its backslashes and two of the three replacements did not apply, so `sql-policies-m4d.test.ts` failed with 4 errors |
+| Root cause | Used shell heredocs instead of Write and Edit; escaping inside a JS template literal inside a heredoc is easy to get wrong |
+| Fix | Removed the broken block and redid the three changes with the Edit tool; the test file then passed (18 tests) |
+| Prevention | Edit for changes, Write for new files; shell only for running commands (same lesson as ERR-SEC-007 and ERR-SEC-008) |
+
+
 ## QA & test infrastructure (ERR-QA-xxx)
 
 | ID | Date | What happened | Cause | Fix / status |
