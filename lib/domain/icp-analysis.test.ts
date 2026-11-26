@@ -157,9 +157,12 @@ describe("relabelOnSave (decision 1): the server sets labels", () => {
     expect(out.evidence.some((e) => e.field === "employees")).toBe(false); // size range changed
     expect(out.evidence.some((e) => e.field === "countries")).toBe(true);
   });
-  it("drops old inferred evidence and de-duplicates items", () => {
+  it("never turns an old AI guess into a verified value or a From you value (it keeps its mark), and de-duplicates items", () => {
     const b: IcpBody = { ...base, evidence: [{ field: "industries", basis: "inferred", value: "Logistics", snippet: "s", source_url: "u" }] };
-    expect(relabelOnSave({ criteria: base.criteria }, b).evidence).toEqual([]);
+    const out = relabelOnSave({ criteria: base.criteria }, b).evidence;
+    expect(out.every((e) => e.basis === "inferred")).toBe(true); // M4c audit H2: the earlier-version mark survives a save
+    expect(out.some((e) => e.basis === "stated")).toBe(false);
+    expect(unverifiedEarlier(out, "industries", "Logistics")).toBe(true);
     expect(relabelOnSave({ criteria: base.criteria, profile: { offering: [you("A"), you(" a "), you("B")] } }, null).profile.offering.map((i) => i.text)).toEqual(["A", "B"]);
   });
 });
@@ -188,8 +191,8 @@ describe("mergeSections (decision 9)", () => {
   it("takes only the requested sections from the fresh result and copies the rest from the base", () => {
     const m = mergeSections(base, fresh, ["industries", "pain_points"]);
     expect(m.criteria.industries).toEqual(["Healthcare"]);
-    // M4c audit D6: the fresh verified items come first, and the user's own (From you) items in that section are kept, not wiped
-    expect(m.profile.pain_points).toEqual([vItem("Fresh pain"), you("Slow site")]);
+    // M4c audit D6 and M1: the user's own (From you) items in that section are kept, and come first so the cap cannot push them out
+    expect(m.profile.pain_points).toEqual([you("Slow site"), vItem("Fresh pain")]);
     expect(m.criteria.countries).toEqual(["GB", "IE"]);
     expect(m.criteria.exclusions).toEqual(["Gambling"]);
     expect(m.profile.offering).toEqual(base.profile.offering);
@@ -287,5 +290,21 @@ describe("values an earlier method saved as AI guesses (M4c audit D2)", () => {
     expect(unverifiedEarlier(body.evidence, "industries", "Retail")).toBe(true);
     expect(unverifiedEarlier(body.evidence, "industries", "Logistics")).toBe(false);
     expect(sectionCount("countries", body)).toEqual({ verified: 0, fromYou: 1 }); // no entry at all: the user's own
+  });
+});
+
+describe("regenerate keeps the user's own items even when the site fills the cap (M4c audit M1)", () => {
+  it("six fresh items and two of the user's: the user's two are kept first, the cap holds", () => {
+    const base: IcpBody = { ...rich(), profile: { ...emptyProfile(), pain_points: [you("Mine one"), you("Mine two")] } };
+    const fresh: IcpBody = { criteria: emptyCriteria(), profile: { ...emptyProfile(), pain_points: ["a", "b", "c", "d", "e", "f"].map((t) => vItem(`Site ${t}`)) }, evidence: [] };
+    const out = mergeSections(base, fresh, ["pain_points"]).profile.pain_points;
+    expect(out).toHaveLength(6);
+    expect(out.slice(0, 2).map((i) => i.text)).toEqual(["Mine one", "Mine two"]);
+    expect(out.every((i, n) => (n < 2 ? i.label === "FROM_YOU" : i.label === "VERIFIED_ON_SITE"))).toBe(true);
+  });
+  it("an earlier AI guess is not the user's own value, so a regenerate does not keep it", () => {
+    const base: IcpBody = { criteria: { ...emptyCriteria(), industries: ["Guessed"], countries: ["GB"] }, profile: emptyProfile(), evidence: [{ field: "industries", basis: "inferred", value: "Guessed", note: "AI guess" }] };
+    const fresh: IcpBody = { criteria: { ...emptyCriteria(), industries: ["Logistics"] }, profile: emptyProfile(), evidence: [] };
+    expect(mergeSections(base, fresh, ["industries"]).criteria.industries).toEqual(["Logistics"]);
   });
 });

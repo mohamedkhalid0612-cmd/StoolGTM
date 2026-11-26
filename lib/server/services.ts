@@ -170,10 +170,12 @@ function persistable(body: IcpBody, complete: boolean, analysis: IcpAnalysis, so
  */
 export async function saveIcp(ctx: SessionContext, input: SaveIcpInput | IcpInput): Promise<IcpVersion> {
   const save: SaveIcpInput = "criteria" in input ? input : { criteria: input };
-  const base = await findBase(ctx, save.base_version);
-  // M4c audit D7: a save that sends no profile (the old IcpInput body) keeps the profile of the latest version instead of wiping it.
-  const keepProfile = save.profile ?? base?.profile ?? (save.base_version === undefined ? latestBodyOf(await (await getDeps()).store.listIcpVersions(ctx.org.id))?.profile : undefined);
-  const body = relabelOnSave({ criteria: save.criteria, profile: keepProfile }, base);
+  const found = await findBase(ctx, save.base_version);
+  // M4c audit D7 and M6: a save that sends no profile and no base (the old IcpInput body) starts from the latest version: it keeps its profile,
+  // and values that did not change keep their quotes (a value that did change becomes From you).
+  const legacy = save.profile === undefined && save.base_version === undefined ? latestBodyOf(await (await getDeps()).store.listIcpVersions(ctx.org.id)) : undefined;
+  const base = found ?? legacy ?? null;
+  const body = relabelOnSave({ criteria: save.criteria, profile: save.profile ?? base?.profile }, base);
   const { criteria, extra } = persistable(body, isComplete(body.criteria), analyze(body), "manual");
   return insertNewVersion(ctx, criteria, extra, "ICP_SAVED", {}, save.base_version);
 }
@@ -245,10 +247,10 @@ export async function generateIcp(ctx: SessionContext, input: GenerateIcpInput):
 
   // M4c audit D10: the daily limit is reserved BEFORE anything is read, so parallel requests and still-pending development tasks all count.
   // The event is written first and counted afterwards; of several simultaneous requests at most the allowed number get through.
+  const limited = (): ApiError => new ApiError("RATE_LIMITED", "You have reached today's limit for reading your website. Please try again tomorrow, or adjust the ICP by hand.");
+  if ((await store.countAuditEvents(ctx.org.id, "ICP_GENERATION_STARTED", since)) >= ICP_GENERATIONS_PER_DAY) throw limited(); // a refused attempt writes nothing, so it does not extend the lockout
   await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "ICP_GENERATION_STARTED", targetType: "organization", targetId: ctx.org.id });
-  if ((await store.countAuditEvents(ctx.org.id, "ICP_GENERATION_STARTED", since)) > ICP_GENERATIONS_PER_DAY) {
-    throw new ApiError("RATE_LIMITED", "You have reached today's limit for reading your website. Please try again tomorrow, or adjust the ICP by hand.");
-  }
+  if ((await store.countAuditEvents(ctx.org.id, "ICP_GENERATION_STARTED", since)) > ICP_GENERATIONS_PER_DAY) throw limited(); // simultaneous requests: at most the allowed number get through
   let result;
   try {
     result = await generateIcpFromWebsite(website, deps, { userPages, warnings, sections, knownCustomerType: base?.profile.customer_type?.value ?? null });

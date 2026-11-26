@@ -21,7 +21,7 @@ export function ConfidenceCard({ analysis }: { analysis: IcpAnalysis }) {
   const level = LEVEL[c.level];
   const rows: [string, number][] = [
     ["Sections in this ICP", i.sections_total],
-    ["Sections fully verified on your website", i.sections_verified],
+    ["Sections with a verified item from your website", i.sections_verified],
     ["Sections with something from you", i.sections_from_you],
     ["Sections not known", i.sections_missing],
     ["Items verified on your website", i.items_verified],

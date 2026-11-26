@@ -174,7 +174,7 @@ export function IcpView() {
                     {!isIcpComplete(view) && analysis ? (
                       <>
                         <Alert tone="warning" title="Your ICP is a draft">
-                          Your website does not say which customers or countries you serve. Answer the questions below. Until a customer industry and a country are filled in, research stays off.
+                          Your website does not say everything we need to find your customers. Answer the questions below. Until a customer industry and a country are filled in, research stays off.
                         </Alert>
                         <MissingCard version={view} analysis={{ ...analysis, missing: analysis.missing.filter((m) => m.critical) }} canEdit={canEdit} onSaved={(v) => void adopt(v, `Saved as version ${v.version}`)} />
                       </>

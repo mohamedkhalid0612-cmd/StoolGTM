@@ -28,7 +28,7 @@ import { detectInjection } from "../research/injection";
 import { isClaimSupported } from "../research/verify";
 import { AI_MODEL, AiError, type MessagesClientLike } from "./client";
 import { IcpGenerationError, NEGATION, SIGNAL_WORDS, digitsIn, quoteFound, type IcpPage } from "./icp";
-import { ICP_TOP_COUNTRIES, ICP_TOP_INDUSTRIES, countCountryMentions, countMentions, countryCodeFrom, countryMentioned, rankByMentions } from "./icp-narrow";
+import { ICP_TOP_COUNTRIES, ICP_TOP_INDUSTRIES, countCountryMentions, countMentions, countryCodeFrom, countryMentioned, countryNames, rankByMentions } from "./icp-narrow";
 import { DATA_BLOCK_TAG, escapeDataBlock } from "./prompts";
 
 export const ICP_V4_PROMPT_VERSION = "icp-v4";
@@ -279,7 +279,7 @@ export function isRoleText(text: string): boolean {
   return /\b(manager|director|head|officer|owner|founder|ceo|cto|cfo|coo|cmo|cio|vp|president|lead|buyer|procurement|engineer|administrator|admin|executive|chief|partner|supervisor|coordinator|specialist|analyst|developer|marketer|committee|board|principal|maker|team)s?\b/i.test(t);
 }
 
-const CUE_BEFORE = /\b(for|to|serv(?:e|es|ing|ed)|help(?:s|ing)?|work(?:s|ing)? with|clients? (?:include|are|such as|like|in)|customers? (?:include|are|such as|like|in)|trusted by|used by|built for|made for|specialis\w* in|focus\w* on|including|such as|across)\s+(?:[\w'-]+[,;]?\s+){0,6}$/;
+const CUE_BEFORE = /\b(for|to|serv(?:e|es|ing|ed)|help(?:s|ing)?|work(?:s|ing)? with|clients? (?:include|are|such as|like|in)|customers? (?:include|are|such as|like|in)|trusted by|used by|built for|made for|focus\w* on|including|such as|across)\s+(?:[\w'-]+[,;]?\s+){0,6}$/;
 const CUE_AFTER = /^\s*(?:(?:and|or|,)\s+[\w'-]+\s+)?(?:companies|businesses|firms|clients|customers|brands|retailers|sector|sectors|industry|industries|vertical|verticals|segments?|organi[sz]ations|operators|providers|startups|enterprises|stores|shops|clinics|practices)\b/;
 const CUSTOMER_NOUN_END = /\b(companies|businesses|firms|clients|customers|brands|retailers|operators|providers|startups|enterprises|stores|shops|clinics|practices|sector|industry|owners|parents|families|shoppers|consumers|homeowners|patients|students|users|members)$/i;
 
@@ -307,8 +307,8 @@ export function presentedAsCustomer(name: string, snippet: string): boolean {
 // Stricter support checks (M4c audit D1): a quote that merely EXISTS must also say what the label claims.
 // ---------------------------------------------------------------------------------------------------------------------
 
-const STRONG_STOP = new Set(["with", "from", "that", "this", "have", "has", "will", "their", "they", "your", "about", "into", "over", "also", "been", "were", "which", "each", "every"]);
-const stemSet = (s: string): Set<string> => new Set((s.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((w) => !STRONG_STOP.has(w)).map((w) => w.slice(0, 4)));
+const STRONG_STOP = new Set(["with", "from", "that", "this", "have", "has", "will", "their", "they", "your", "about", "into", "over", "also", "been", "were", "which", "each", "every", "the", "and", "for", "are", "you", "our", "not", "all", "any", "was", "its", "but"]);
+const stemSet = (s: string): Set<string> => new Set((s.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((w) => !STRONG_STOP.has(w)).map((w) => w.slice(0, 4)));
 
 /** The claim's numbers appear in the quote AND at least 60% of its significant words do; a claim with no significant word is never supported. */
 export function strongSupport(claim: string, snippet: string): boolean {
@@ -321,31 +321,48 @@ export function strongSupport(claim: string, snippet: string): boolean {
   return hit / wanted.size >= 0.6;
 }
 
-const SERVES = /\b(clients?|customers?|serv(?:e|es|ed|ing)|work (?:spans?|in|across|with)|projects? (?:in|across)|deliver(?:s|ed|ing)?|across|markets?|operat(?:e|es|ing) in|ships? to|shipping to|available in|worldwide|global(?:ly)?|reach|presence|users? in)\b/i;
-/** A country counts as a customer country only when the quote talks about serving, clients or markets, not only about where the company sits. */
-export function countryServed(snippet: string): boolean {
-  return SERVES.test(snippet) || FOR_IN.test(snippet);
-}
+const SERVES = /\b(serv(?:e|es|ed|ing)|work(?:s|ed|ing)? (?:spans?|in|across|with|for)|projects? (?:in|across)|deliver(?:s|ed|ing)? (?:to|in|across)|clients? (?:in|across|from|include|are)|customers? (?:in|across|from|include|are)|markets?|operat(?:e|es|ing) in|ships? to|shipping to|available in|help(?:s|ing)?|trusted by|suppl(?:y|ies|ying)|partner(?:s|ing)? with|users? in|presence in)\b/i;
 /** "software for dental clinics in Germany": the customers are in that country. */
-const FOR_IN = /\bfor\s+[^.\n]{1,70}\s(?:in|across)\s/i;
+const FOR_IN = /\bfor\s+[^.\n]{1,70}\s(?:in|across)\s|\b(?:clinics|retailers|stores|shops|practices|restaurants|hotels|schools|hospitals|manufacturers|farms|salons|studios|dealerships|agencies|startups|operators)\s+(?:in|across|from|throughout)\s/i;
+
+/**
+ * A country counts as a customer country only when the SAME SENTENCE that names it talks about serving, clients or markets, not only
+ * about where the company sits ("Our head office is in Germany", "Global HQ in Germany", "Our customer support team is in Ireland" fail).
+ */
+export function countryServed(snippet: string, code?: string): boolean {
+  const names = code ? countryNames(code).map((n) => n.toLowerCase()) : [];
+  const sentences = snippet.split(/(?<=[.!?])\s+|\n+/);
+  if (names.length === 0) return sentences.some((x) => SERVES.test(x) || FOR_IN.test(x));
+  return sentences.some((x) => {
+    const lx = x.toLowerCase();
+    return names.some((n) => lx.includes(n)) && (SERVES.test(x) || FOR_IN.test(x));
+  });
+}
 
 const COMPANY_OWN = /\b(we are|we're|we)\s+(?:now\s+)?(?:hiring|expanding|opening|launching)\b|\bjoin our team\b|\bour (?:careers|vacancies|open roles|new office)\b|\bcareers?\b/i;
-const ABOUT_CUSTOMERS = /\b(clients?|customers?|compan(?:y|ies)|businesses|firms|brands|startups?|teams|organi[sz]ations|merchants|retailers|operators|agencies)\b/i;
-/** A hiring or expansion signal counts only when the quote is about the CUSTOMERS' growth, not the company's own careers or new office. */
+/** The growth must be the CUSTOMERS': it follows a serving verb ("we help growing companies", "built for teams that are hiring"). */
+const CUSTOMER_GROWTH = /\b(help(?:s|ing)?|serv(?:e|es|ing)|work(?:s|ing)? with|built for|designed for|made for|support(?:s|ing)?)\b[^.;\n]{0,60}\b(growing|scaling|expanding|fast-growing|hiring|expansion|growth|scale-?ups?)\b|\b(compan(?:y|ies)|businesses|firms|teams|brands|startups|merchants|retailers)\s+(?:that|who)\s+(?:are\s+)?(?:growing|scaling|expanding|hiring)\b/i;
+/** A hiring or expansion signal counts only when the quote is about the CUSTOMERS' growth, not the company's own growth, careers or new office. */
 export function signalAboutCustomers(snippet: string): boolean {
-  return ABOUT_CUSTOMERS.test(snippet) && !COMPANY_OWN.test(snippet);
+  return CUSTOMER_GROWTH.test(snippet) && !COMPANY_OWN.test(snippet);
 }
 
-const NEG_BEFORE = /\b(not|never|no|don't|do not|doesn't|does not|without|except|excluding|exclude|avoid|avoids|unable to)\b[^.;\n]{0,60}$/i;
-/** The negation stands next to the excluded thing itself ("we do not work with gambling"), not just somewhere in the quote. */
+const NEG_CLAUSE = /\b(not|never|no|don't|do not|doesn't|does not|cannot|can't|won't|will not|without|except|excluding|exclude|avoid|avoids|unable to|non)\b(?:\s+\S+){0,4}\s*$/i;
+const CLAUSE_BREAK = /[.;,!?\n]|\s(?:but|yet)\s|\sand\s+(?:we|our|they|you)\s/;
+/**
+ * The negation governs the excluded thing in ITS OWN clause ("we do not work with gambling"). A comma, a full stop, "but" or "and we"
+ * ends the clause, and "not only", "never say no to" are not exclusions ("No setup fees, and we serve gambling companies" is not one).
+ */
 export function negatedNear(text: string, snippet: string): boolean {
-  const s = snippet.toLowerCase();
+  const s = snippet.toLowerCase().replace(/[’‘]/g, "'");
   for (const w of (text.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((x) => !STRONG_STOP.has(x))) {
     let from = 0;
     for (;;) {
       const at = s.indexOf(w, from);
       if (at < 0) break;
-      if (NEG_BEFORE.test(s.slice(Math.max(0, at - 70), at))) return true;
+      const clause = (s.slice(Math.max(0, at - 90), at).split(CLAUSE_BREAK).pop() ?? "").trimStart();
+      const doubleOrPartial = /\bnot only\b/.test(clause) || /\b(?:never|not)\s+say\s+no\b/.test(clause);
+      if (!doubleOrPartial && NEG_CLAUSE.test(clause)) return true;
       from = at + 1;
     }
   }
@@ -424,7 +441,7 @@ export function verifyIcpV4Proposal(raw: unknown, input: Pick<IcpV4PromptInput, 
   const countryHits = pickBest(
     p.countries.flatMap((c) => {
       const code = countryCodeFrom(c.code);
-      if (!code || seenCountry.has(code) || !quoteFound(c.snippet, c.source_url, sources) || !countryMentioned(c.snippet, code) || !countryServed(c.snippet)) return [];
+      if (!code || seenCountry.has(code) || !quoteFound(c.snippet, c.source_url, sources) || !countryMentioned(c.snippet, code) || !countryServed(c.snippet, code)) return [];
       seenCountry.add(code);
       return [{ key: code, value: code, snippet: c.snippet, source_url: c.source_url, user: userOf(c.source_url), order: order++, ...countCountryMentions(code, texts) }];
     }),

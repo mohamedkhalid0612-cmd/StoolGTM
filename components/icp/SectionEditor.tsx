@@ -57,6 +57,7 @@ export function SectionEditor({
     setBusy(true);
     try {
       onSaved(await api.saveIcp(built.input));
+      setBusy(false);
     } catch (err) {
       setError(err instanceof ApiClientError || err instanceof Error ? err.message : "We could not save this. Please try again.");
       setBusy(false);

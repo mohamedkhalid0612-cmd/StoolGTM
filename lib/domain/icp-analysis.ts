@@ -289,6 +289,22 @@ export function relabelOnSave(sent: { criteria: IcpDraftInput; profile?: Partial
     const e = b.evidence.find((x) => x.field === "employees" && evidenceBacked(x));
     if (e) evidence.push(e);
   }
+  // M4c audit H2: a value an earlier method saved as an AI guess keeps that mark when the version is saved again; it must never turn into "From you".
+  const carry = (field: IcpEvidence["field"], values: readonly string[]): void => {
+    for (const v of values) {
+      if (evidence.some((e) => e.field === field && evidenceBacked(e) && e.value !== undefined && norm(e.value) === norm(v))) continue;
+      const hit = b.evidence.find((e) => e.field === field && e.basis === "inferred" && (e.value === undefined || norm(e.value) === norm(v)));
+      if (hit && !evidence.includes(hit)) evidence.push({ ...hit });
+    }
+  };
+  carry("industries", c.industries);
+  carry("countries", c.countries);
+  carry("signals", c.signals);
+  carry("exclusions", c.exclusions);
+  if (c.employees_min !== undefined && c.employees_min === b.criteria.employees_min && c.employees_max === b.criteria.employees_max) {
+    const hit = b.evidence.find((x) => x.field === "employees" && x.basis === "inferred");
+    if (hit && !evidence.includes(hit)) evidence.push({ ...hit });
+  }
 
   const profile = emptyProfile();
   const sp = sent.profile ?? {};
@@ -309,7 +325,8 @@ const CRITERIA_FIELD: Partial<Record<IcpSection, IcpEvidence["field"]>> = { indu
 
 const sameText = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** The user's own values of a criteria list: those no website quote backs. A regenerate never throws them away (M4c audit D6). */
-const userValuesOf = (b: IcpBody, field: IcpEvidence["field"], values: readonly string[]): string[] => values.filter((v) => !b.evidence.some((e) => e.field === field && e.value !== undefined && sameText(e.value, v)));
+const userValuesOf = (b: IcpBody, field: IcpEvidence["field"], values: readonly string[]): string[] =>
+  values.filter((v) => !b.evidence.some((e) => e.field === field && e.value !== undefined && sameText(e.value, v)) && !unverifiedEarlier(b.evidence, field, v));
 const withUserValues = (fresh: readonly string[], user: readonly string[]): string[] => [...fresh, ...user.filter((u) => !fresh.some((f) => sameText(f, u)))];
 const LIST_CAP = (s: IcpSection): number => (s === "offering" ? 10 : 6);
 
@@ -337,7 +354,7 @@ export function mergeSections(base: IcpBody | null, fresh: IcpBody, sections: re
         break;
       case "employees":
         {
-          const userSize = b.criteria.employees_min !== undefined && !b.evidence.some((e) => e.field === "employees");
+          const userSize = b.criteria.employees_min !== undefined && !b.evidence.some((e) => e.field === "employees"); // any entry (stated or an earlier guess) means it is not the user's
           delete criteria.employees_min;
           delete criteria.employees_max;
           if (fresh.criteria.employees_min !== undefined && fresh.criteria.employees_max !== undefined) {
@@ -354,7 +371,7 @@ export function mergeSections(base: IcpBody | null, fresh: IcpBody, sections: re
         break;
       default: {
         const mine = (b.profile[s] ?? []).filter((i) => i.label === "FROM_YOU" && !fresh.profile[s].some((f) => sameText(f.text, i.text)));
-        profile[s] = [...fresh.profile[s], ...mine].slice(0, LIST_CAP(s));
+        profile[s] = [...mine, ...fresh.profile[s]].slice(0, LIST_CAP(s)); // the user's own items first, as in addUserItems
       }
     }
   }

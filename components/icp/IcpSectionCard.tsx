@@ -122,7 +122,7 @@ export function IcpSectionCard({
 
       {canEdit && !editing ? (
         <div className="flex flex-wrap gap-3">
-          <Button ref={editBtn} variant="secondary" onClick={() => setEditing(true)} aria-label={`Edit ${meta.title}`}>
+          <Button ref={editBtn} variant="secondary" onClick={() => setEditing(true)} disabled={regenerating || regenerateDisabled} aria-label={`Edit ${meta.title}`}>
             <Pencil aria-hidden className="size-4" />
             Edit
           </Button>
