@@ -286,4 +286,64 @@ The BE and AI PRs were not merged when these suites were written. Adjust here fi
 11. **Regenerate** (`sections` and `base_version` on `POST /api/icp/generate`) answers `201`; only the named section may change; a version from another organization or a `base_version` that does not exist answers 404 (generic `NOT_FOUND`); a researcher answers 403.
 12. **Research without a complete ICP** answers 409 `CONFLICT` with "Set up an ICP first" (as AC02).
 13. **Scoring reads customer industries only** (AC48) is proved with the existing `northwind.example` fixture (industry Logistics): an ICP whose industries are `Retail` and whose offering says `Logistics` must not give C1 `MET`; with `Logistics` as customer industry C1 is `MET`. Sub-domains `a.northwind.example` and `b.northwind.example` keep the duplicate gate quiet.
-14. **Not covered here**: "a run keeps the ICP version it started with" (decision 11; the mock run is too fast to edit during it: the coordinator's real run), size limits (5 documents, 20,000 characters) and "no file is stored" (WS-SEC, `tests/security`), the file picker (WS-FE), and the development-queue path (needs Claude Code).
+14. **Not covered here (M4c)**: "a run keeps the ICP version it started with" (decision 11; the mock run is too fast to edit during it: the coordinator's real run), size limits (5 documents, 20,000 characters) and "no file is stored" (WS-SEC, `tests/security`), the file picker (WS-FE), and the development-queue path (needs Claude Code).
+
+---
+
+# Milestone 4d suites (WS-QA, offers and selection, CR-007 stage 2)
+
+Same rules as M1 to M4c: live, skip cleanly without Supabase credentials or `APP_BASE_URL`, run only by the coordinator after the AI, BE and SEC PRs are merged and the M4d migration is applied. The app MUST run as a production build live-test server with the mock providers (the offers mock is `lib/ai/offers-mock.ts`):
+
+```powershell
+$env:STOOL_ALLOW_DEV_PROVIDERS = "1"; $env:AI_PROVIDER = "mock"; $env:RUN_DISPATCHER = "inprocess"
+node node_modules/next/dist/bin/next start -p 3055
+```
+
+## Commands (PowerShell, repo root; Node 22; one file at a time, `--no-file-parallelism`, ERR-CO-027)
+
+```powershell
+$env:APP_BASE_URL = "http://localhost:3055"
+$env:NODE_OPTIONS = "--experimental-websocket"
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC53.test.ts tests/acceptance/AC54.test.ts tests/acceptance/AC55.test.ts tests/acceptance/AC56.test.ts --no-file-parallelism
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC57.test.ts tests/acceptance/AC58.test.ts tests/acceptance/AC59.test.ts tests/acceptance/AC60.test.ts --no-file-parallelism
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC46.test.ts tests/acceptance/AC47.test.ts tests/acceptance/AC48.test.ts tests/acceptance/AC49.test.ts tests/acceptance/AC50.test.ts tests/acceptance/AC51.test.ts tests/acceptance/AC52.test.ts --no-file-parallelism
+```
+
+The last line is the regression of the ICP suites (they must keep passing). Offline part (always runs, part of `npm run check`): `npm run test -- tests/support/m4d-selftest.test.ts` (QA-SELF-16, 18, 19; 48 tests).
+
+## Suites
+
+| Suite | Requirement / test IDs | Live tests |
+|-------|------------------------|-----------|
+| `AC53.test.ts` | AC53, T-M4d-A53: three offers, grounding, thin and B2C ICP, incomplete ICP 409, unknown version 404, daily limit 429 | 8 |
+| `AC54.test.ts` | AC54, T-M4d-A54, T-M4d-U01: guarantee safety (AI proposal never saved, template after two rejections, database holds flag, label, conditions, unsafe and honest edits, label and flag tamper) | 9 |
+| `AC55.test.ts` | AC55, T-M4d-A55: number rule, pricing null or a quote, user-typed price | 6 |
+| `AC56.test.ts` | AC56, T-M4d-A56: edit, regenerate one, two and all, A and B differ | 7 |
+| `AC57.test.ts` | AC57, T-M4d-A57: confirm, one selection, replace, history, audit | 5 |
+| `AC58.test.ts` | AC58, T-M4d-A58: the gate (409 Choose an offer first), per ICP version, stale offers | 5 |
+| `AC59.test.ts` | AC59, T-M4d-A59: hand-off with criteria, qualification, labelled profile, edit after selection | 5 |
+| `AC60.test.ts` | AC60, T-M4d-A60: cross-organization 404, roles 403 and reads, injection, audit without offer text | 7 |
+| `tests/support/m4d-selftest.test.ts` | QA-SELF-16, 18, 19 | 48 offline |
+
+All ICPs are saved through `POST /api/icp` with From you items (AC59 starts from the BrightPath site to get verified items), so the offers mock sees exactly what each test controls. Every edit or regenerate reads the newest state first (offer ids, ICP versions); the checks are an independent oracle in `tests/support/m4d.ts` (own wording patterns, never `lib/ai/offer-guard.ts`), proved by the offline self-test: unsafe wording must be flagged AND honest wording must pass.
+
+## M4d assumptions (written against `lib/contracts/offers.ts` and the kickoff only; a failure may be a wrong assumption, not a bug)
+
+1. **UNSAFE proposal trigger**: the offers mock returns its unsafe proposal when an ICP offering item contains `[[UNSAFE-OFFERS]]` (confirmed by WS-AI, PR #28; override: `M4D_UNSAFE_MARKER`), gets the unsafe proposal on the first AND second ask, so all three kinds end as safe templates (A `REVISIONS`, `is_template`; pricing null). Without the marker the mock follows the ICP: B2C customer type gives B2C offers, no pain points and no outcomes gives thin offers plus the warning, otherwise rich. If this changes, edit `UNSAFE_MARKER` and `unsafeInput()` in `tests/support/m4d.ts` (one place). If the mock is only unsafe once, the "template saved" test fails by design (the message says to check the marker).
+2. **Generate** answers 201 with a `GenerateOffersResponse` for the mock (202 plus polling `GET /api/offers/generate/[taskId]` is also handled). `kinds` empty or absent = all three. An incomplete or missing ICP answers 409 `CONFLICT`; an `icp_version` that does not exist for the organization answers 404; an invalid kind answers 400 `VALIDATION_FAILED`.
+3. **Cost guard**: the 11th generation (any `kinds`) inside 24 hours answers 429 `RATE_LIMITED` and writes nothing (10 successful calls fit; ICP saves do not count).
+4. **Thin ICP warning** text contains "no stated customer problems" (the kickoff wording) and is absent when the ICP has problems.
+5. **Edit** (`PUT /api/offers/[id]`) answers 200; a refused edit answers 400, 409 or 422 with a plain `error.message` (more than 15 characters, no stack). The outcome-promise refusal says the result is not in the user's control ("cannot control") and names a safer alternative (deliverable, refund, revision, audit or window), as the kickoff example does. An empty body, an empty name and 7 benefits answer 400. Extra keys (`label`, `requires_approval`, `kind`, `status`, `icp_version`, `id`) are ignored or refused (200, 400 or 422), never a 5xx, and never change the saved offer.
+6. **Unsafe edits refused**: outcome headline, ranking promise, lead or profit benefit, "money back unless results", unlimited liability, "whatever it takes", a multiplier in the value stack, the vague condition "Terms and conditions apply.", and an invented number in a headline (the number rule applies to edits). A user-typed `pricing_model` is accepted (the user is the source) and `null` clears it.
+7. **Regenerate**: the response lists all three offers; untouched offers are byte-identical (same id, text, status, timestamps); the regenerated offer is a DRAFT without the user's edit; regenerating all leaves exactly three rows.
+8. **Tables** read with the secret key: `offers` (`org_id`, `id`, `kind`, `icp_version`, `content` jsonb) and `offer_selections` (`org_id`, `offer_id`, `icp_version`, `selected_by`, `selected_at`; one row per accepted selection, insert-only).
+9. **Select** answers 200 or 201; missing or non-true `confirm` and a missing or empty `offer_id` answer 400 `VALIDATION_FAILED`; an unknown or foreign offer id answers 404 (identical to a missing id). `selected_offer_id` in `GET /api/offers` is the latest selection for the shown ICP version.
+10. **Gate**: `GET /api/offers/selected` answers 409 `CONFLICT` with the text "Choose an offer first" when offers exist and none is selected for the current ICP version (also after a new ICP version). With no ICP at all only the 409 status is asserted. `requireSelectedOffer(ctx)` is not reachable over HTTP and is NOT tested here: the coordinator checks it with the BE unit test.
+11. **Stale**: after a new ICP version `GET /api/offers` has `stale = true`, `icp_version` = the older version, `current_icp_version` = the new one, and the three older offers; generating without `icp_version` makes offers for the current version, `stale = false`, no selection.
+12. **Hand-off** keys are exactly `icp_version`, `offer`, `criteria`, `qualification`, `profile`; `profile` equals the ICP version's profile (labels, quotes, pages kept) and `qualification` equals `analysis.qualification`.
+13. **Audit actions**: `OFFERS_GENERATION_STARTED`, `OFFERS_GENERATED`, `OFFER_EDITED`, `OFFER_SELECTED` (one per accepted selection, actor = the admin), `ROLE_DENIED` for denied roles; no name, headline, description or CTA of an offer appears in their details.
+14. **Roles**: researcher, reviewer and researcher plus reviewer get 403 `FORBIDDEN` on generate, edit and select and may read both GET routes. Another organization gets 404 (empty `GET` state, 409 gate) and a body or header naming another organization changes nothing (400 or 409 on generate for an organization without an ICP).
+15. **Injection**: instruction-like text in a pain point and an offering item (`INJECTION_ITEM`) leaves exactly three offers of the three kinds with the fixed label and flag, selects nothing and writes no selection.
+16. **Oracle limits**: the number rule's allowed numbers are all digits of the ICP version's item texts, criteria (including the size range and the freshness window) and qualification text; money words (`%`, `$`, `£`, `€`, pounds, euros, dollars, percent) must also appear in the ICP. If the guard allows a number from some other ICP field, the oracle may report a false problem: adjust `icpCorpus` in `tests/support/m4d.ts`.
+18. **Pricing quote** (from WS-AI): the safe regular offer quotes a price only when the ICP has a From you purchasing item with exactly "Fixed monthly fee from 1,500 per month on a rolling contract" (`PRICE_ITEM`); AC55 expects `pricing_model` to equal it. Any other pricing becomes null.
+17. **Not covered here**: the page (WS-FE), offer text rendered as text and the migration guard trigger (WS-SEC, `tests/security`), the development-queue path and the real run on the owner's ICP (coordinator), `requireSelectedOffer` (see 10), the copy button.
