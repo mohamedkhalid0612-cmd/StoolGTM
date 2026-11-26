@@ -897,6 +897,20 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | When a decision changes an error into a result, search tests for the old error code before the first run |
 | Related | CR-007, decision 4 in `m4c-kickoff.md` |
 
+### ERR-BE-007: a multi-line edit script in a shell heredoc failed on a quote (M4d)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-26 |
+| Milestone | M4d |
+| Reported by | WS-BE |
+| Tags | #tooling #shell #quoting |
+| Symptom | `unexpected EOF while looking for matching '` from the Bash tool; no file was changed |
+| Where | Splicing the offers store methods into `store.ts`, `fake-store.ts` and `supabase-store.ts` with one Python heredoc |
+| Root cause | The script held a single quote inside a quoted heredoc argument (same family as ERR-BE-001, ERR-BE-003, ERR-BE-005) |
+| Fix | Made the same edits with the Edit tool, one block at a time; typecheck and tests clean afterwards |
+| Prevention | Code goes in with Write or Edit only |
+| Related | ERR-BE-005, ERR-CO-018 |
+
 ## Research & AI pipeline (ERR-AI-xxx)
 
 ### ERR-AI-001: `npm ci` exceeds the 2-minute tool timeout in a fresh worktree
