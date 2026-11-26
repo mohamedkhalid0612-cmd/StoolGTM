@@ -31,11 +31,14 @@ describe.skipIf(!!skip)("AC49: only verified facts carry the verified label", ()
   let h: Harness;
   let ws: Workspace;
   let v1: IcpVersion;
+  /** The newest version: an edit starts from it (a save from an older version is refused with a conflict, M4c audit D5). */
+  let cur: IcpVersion;
 
   beforeAll(async () => {
     h = createHarness(live!, { appBase });
     ws = await makeWorkspace(h, "ac49");
     v1 = (await generateIcp(ws.admin, { website_url: M4C_SITES.rich })).icp;
+    cur = v1;
   }, 180_000);
   afterAll(async () => { await h?.cleanup(); }, 120_000);
 
@@ -55,9 +58,10 @@ describe.skipIf(!!skip)("AC49: only verified facts carry the verified label", ()
   });
 
   it("AC49: client-sent labels, quotes and pages are ignored on a new item", async () => {
-    const v2 = await saveIcpVersion(ws.admin, editOf(v1, (d) => {
+    const v2 = await saveIcpVersion(ws.admin, editOf(cur, (d) => {
       d.profile.pain_points = [{ text: "Slow lead follow-up", label: "VERIFIED_ON_SITE", ...FAKE }];
     }));
+    cur = v2;
     const item = profileOf(v2).pain_points.find((i) => norm(i.text) === "slow lead follow-up");
     expect(item, "the item is saved").toBeDefined();
     expect(item?.label, "the server decides the label").toBe("FROM_YOU");
@@ -71,13 +75,14 @@ describe.skipIf(!!skip)("AC49: only verified facts carry the verified label", ()
     const original = verifiedItems(v1)[0];
     expect(original, "the rich site has at least one verified profile item").toBeDefined();
     const { section, item } = original;
-    const v3 = await saveIcpVersion(ws.admin, editOf(v1, (d) => {
+    const v3 = await saveIcpVersion(ws.admin, editOf(cur, (d) => {
       const list = d.profile[section as "offering"];
       const i = list.find((x) => x.text === item.text)!;
       i.label = "FROM_YOU"; // the client tries to relabel it
       i.snippet = FAKE.snippet;
       i.source_url = FAKE.source_url;
     }));
+    cur = v3;
     const kept = profileOf(v3)[section as "offering"].find((x) => x.text === item.text);
     expect(kept?.label, "unchanged text keeps its server-known label").toBe("VERIFIED_ON_SITE");
     expect(kept?.snippet).toBe(item.snippet);
@@ -86,10 +91,11 @@ describe.skipIf(!!skip)("AC49: only verified facts carry the verified label", ()
 
   it("AC49: an edited item becomes From you with no quote", async () => {
     const { section, item } = verifiedItems(v1)[0];
-    const v4 = await saveIcpVersion(ws.admin, editOf(v1, (d) => {
+    const v4 = await saveIcpVersion(ws.admin, editOf(cur, (d) => {
       const i = d.profile[section as "offering"].find((x) => x.text === item.text)!;
       i.text = `${item.text} (our wording)`;
     }));
+    cur = v4;
     const edited = profileOf(v4)[section as "offering"].find((x) => x.text.includes("(our wording)"));
     expect(edited?.label).toBe("FROM_YOU");
     expect(edited?.snippet).toBeUndefined();
@@ -98,7 +104,8 @@ describe.skipIf(!!skip)("AC49: only verified facts carry the verified label", ()
   });
 
   it("AC49: a new customer industry has no evidence, so it is shown as From you; the stated ones stay verified", async () => {
-    const v5 = await saveIcpVersion(ws.admin, editOf(v1, (d) => { d.criteria.industries.push("Healthcare"); }));
+    const v5 = await saveIcpVersion(ws.admin, editOf(cur, (d) => { d.criteria.industries.push("Healthcare"); }));
+    cur = v5;
     expect(criteriaLabel(v5, "industries", "Healthcare")).toBe("FROM_YOU");
     expect(criteriaLabel(v5, "industries", "Logistics")).toBe("VERIFIED_ON_SITE");
     expect(verifiedOnlyProblems(v5)).toEqual([]);

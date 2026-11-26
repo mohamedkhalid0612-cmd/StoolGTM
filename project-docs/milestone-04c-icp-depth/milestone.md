@@ -1,6 +1,6 @@
 # M4c: Deeper ICP (CR-007, stage 1)
 
-> Status: **STARTED 2026-11-26** · Gate: not run. Kickoff pack: `../m4c-kickoff.md` (binding design decisions, work packages, acceptance cases).
+> Status: **BUILT, AUDITED, GATE PENDING** · Gate: 🟡 recommended (see `validation-report.md`). Kickoff pack: `../m4c-kickoff.md` (binding design decisions, work packages, acceptance cases).
 
 ## Goal
 

@@ -24,12 +24,15 @@ announceSkip("AC50", skip);
 describe.skipIf(!!skip)("AC50: qualification criteria follow the ICP", () => {
   let h: Harness;
   let ws: Workspace;
+  /** The newest version: an edit starts from it (a save from an older version is refused with a conflict, M4c audit D5). */
+  let cur: IcpVersion;
   let v1: IcpVersion;
 
   beforeAll(async () => {
     h = createHarness(live!, { appBase });
     ws = await makeWorkspace(h, "ac50");
     v1 = (await generateIcp(ws.admin, { website_url: M4C_SITES.rich })).icp;
+    cur = v1;
   }, 180_000);
   afterAll(async () => { await h?.cleanup(); }, 120_000);
 
@@ -43,13 +46,14 @@ describe.skipIf(!!skip)("AC50: qualification criteria follow the ICP", () => {
   });
 
   it("AC50: removing the size range removes the C2_size item", async () => {
-    const v2 = await saveIcpVersion(ws.admin, editOf(v1, (d) => { delete d.criteria.employees_min; delete d.criteria.employees_max; }));
+    const v2 = await saveIcpVersion(ws.admin, editOf(cur, (d) => { delete d.criteria.employees_min; delete d.criteria.employees_max; }));
+    cur = v2;
     expect(v2.analysis?.qualification.find((q) => q.criterion === "C2_size")).toBeUndefined();
     expect(qualificationProblems(v2)).toEqual([]);
   });
 
   it("AC50: adding an industry and an exclusion changes the must-have and the disqualifying items", async () => {
-    const v3 = await saveIcpVersion(ws.admin, editOf(v1, (d) => { d.criteria.industries.push("Healthcare"); d.criteria.exclusions.push("Payday lenders"); }));
+    const v3 = await saveIcpVersion(ws.admin, editOf(cur, (d) => { d.criteria.industries.push("Healthcare"); d.criteria.exclusions.push("Payday lenders"); }));
     expect(qualificationProblems(v3)).toEqual([]);
     const text = norm((v3.analysis?.qualification ?? []).map((q) => q.text).join(" | "));
     expect(text).toContain("healthcare");
