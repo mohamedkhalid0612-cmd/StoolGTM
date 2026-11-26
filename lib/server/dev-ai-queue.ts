@@ -20,7 +20,13 @@ export interface IcpTaskContext {
   base_version: number | null;
 }
 
-export type AiTaskKind = "icp";
+/** M4d: what finishing an offers task needs besides the answer. The ICP items are read again from the saved version, never copied into the context. */
+export interface OffersTaskContext {
+  icp_version: number;
+  kinds: string[];
+}
+
+export type AiTaskKind = "icp" | "offers";
 export type AiTaskStatus = "pending" | "done" | "failed";
 
 export interface AiTask {
@@ -45,6 +51,10 @@ export interface AiTask {
   pages_read: number;
   warnings: string[];
   context?: IcpTaskContext;
+  /** M4d (kind "offers"): the ICP version and kinds the answer is for. */
+  offers?: OffersTaskContext;
+  /** M4d: set when the offers answer was verified and saved. */
+  offers_finalized?: { icp_version: number; at: string };
   last_error?: string;
   attempts: number;
   finalized?: { icp_id: string; version: number; at: string; evidence_stated: number; evidence_inferred: number };

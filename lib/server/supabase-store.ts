@@ -10,12 +10,14 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { IcpAnalysis, IcpDraftInput, IcpInput, IcpProfile, ImportCounts, type CompanyStatus, type HoldReason, type ImportRow, type ImportSummary, type ListEntry, type Role, type RowFlag } from "@/lib/contracts";
+import type { OfferKind } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
+import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
 import { readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { Deps } from "./deps";
 import { ApiError } from "./errors";
-import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
+import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4dStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
   const v = process.env[name];
@@ -140,7 +142,7 @@ async function insertChildren(db: SupabaseClient, orgId: string, items: NewCompa
 }
 
 const LIST_TABLE = { suppression: "suppression_entries", clients: "client_entries" } as const;
-const OTHER_ORG_TABLE = { company: "companies", import: "import_jobs", suppression: "suppression_entries", client: "client_entries", run: "research_runs" } as const;
+const OTHER_ORG_TABLE = { company: "companies", import: "import_jobs", suppression: "suppression_entries", client: "client_entries", run: "research_runs", offer: "offers" } as const;
 
 /** PostgREST `or()` filter values: drop characters that would change the filter's meaning. */
 function safeSearch(q: string): string {
@@ -633,6 +635,60 @@ function createM4Methods(): M4Store {
   };
 }
 
+const OFFER_COLUMNS = "id, icp_version, kind, content, status, created_by, created_at, updated_at";
+
+const offerRowOf = (r: Record<string, unknown>): OfferRow => ({
+  id: r.id as string,
+  icp_version: r.icp_version as number,
+  kind: r.kind as OfferKind,
+  content: r.content as OfferContent,
+  status: r.status as OfferRow["status"],
+  created_by: (r.created_by as string | null) ?? null,
+  created_at: r.created_at as string,
+  updated_at: r.updated_at as string,
+});
+
+/**
+ * Milestone 4d: offers and selections. Users only READ these tables; every write is made with the SERVICE role scoped by the verified
+ * organization id. Replacing offers is one SQL function (atomic): `replace_offers` (migration `20261129010000_be_m4d_offers.sql`).
+ */
+function createM4dMethods(): M4dStore {
+  const db = serviceClient;
+  return {
+    async listOffers(orgId) {
+      const { data, error } = await db().from("offers").select(OFFER_COLUMNS).eq("org_id", orgId).order("created_at", { ascending: true }).order("id", { ascending: true }).limit(300);
+      if (error) fail("listOffers", error);
+      return (data ?? []).map(offerRowOf);
+    },
+    async getOffer(orgId, offerId) {
+      const { data, error } = await db().from("offers").select(OFFER_COLUMNS).eq("org_id", orgId).eq("id", offerId).maybeSingle();
+      if (error) fail("getOffer", error);
+      return data ? offerRowOf(data) : null;
+    },
+    async replaceOffers(orgId, icpVersion, kinds, contents, createdBy) {
+      const { error } = await db().rpc("replace_offers", { p_org_id: orgId, p_icp_version: icpVersion, p_kinds: kinds, p_rows: contents, p_created_by: createdBy });
+      if (error) fail("replaceOffers", error);
+      const { data, error: e2 } = await db().from("offers").select(OFFER_COLUMNS).eq("org_id", orgId).eq("icp_version", icpVersion).in("kind", kinds);
+      if (e2) fail("replaceOffers.read", e2);
+      return (data ?? []).map(offerRowOf);
+    },
+    async updateOffer(orgId, offerId, content) {
+      const { data, error } = await db().from("offers").update({ content, status: "EDITED", updated_at: new Date().toISOString() }).eq("org_id", orgId).eq("id", offerId).select(OFFER_COLUMNS).maybeSingle();
+      if (error) fail("updateOffer", error);
+      return data ? offerRowOf(data) : null;
+    },
+    async insertSelection(orgId, sel) {
+      const { error } = await db().from("offer_selections").insert({ org_id: orgId, icp_version: sel.icpVersion, offer_id: sel.offerId, offer_kind: sel.offerKind, selected_by: sel.selectedBy });
+      if (error) fail("insertSelection", error);
+    },
+    async listSelections(orgId, icpVersion): Promise<OfferSelectionRow[]> {
+      const { data, error } = await db().from("offer_selections").select("id, icp_version, offer_id, offer_kind, selected_by, selected_at").eq("org_id", orgId).eq("icp_version", icpVersion).order("selected_at", { ascending: false }).limit(200);
+      if (error) fail("listSelections", error);
+      return (data ?? []).map((r) => ({ id: r.id as string, icp_version: r.icp_version as number, offer_id: r.offer_id as string, offer_kind: r.offer_kind as OfferKind, selected_by: (r.selected_by as string | null) ?? null, selected_at: r.selected_at as string }));
+    },
+  };
+}
+
 function toImportSummary(r: { id: string; file_name: string | null; status: string; counts: unknown; attested_at: string; created_at: string }): ImportSummary {
   const counts = ImportCounts.safeParse(r.counts);
   return {
@@ -818,6 +874,7 @@ export function createStore(): Store {
     ...createM2Methods(),
     ...createM3Methods(),
     ...createM4Methods(),
+    ...createM4dMethods(),
 
     async audit(event: AuditEvent) {
       try {

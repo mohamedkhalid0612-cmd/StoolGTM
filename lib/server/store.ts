@@ -5,7 +5,9 @@
 import type { CompanyStatus, EmailStatus, HoldReason, IcpAnalysis, IcpDraftInput, IcpEvidence, IcpInput, IcpProfile, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role } from "@/lib/contracts";
 import type { Finding, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import type { StoredFinding, StoredScore } from "@/lib/domain/evidence";
+import type { OfferKind } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
+import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
 import type { RunLogRow, RunRow } from "@/lib/domain/run";
 
 export interface AuthUser {
@@ -129,7 +131,7 @@ export interface M2Store {
   listCompanies(orgId: string, filter: CompanyListFilter): Promise<{ rows: CompanyRow[]; total: number }>;
   getCompany(orgId: string, companyId: string): Promise<{ company: CompanyRow; contacts: ContactRow[] } | null>;
   /** Service role: does this resource exist in a DIFFERENT organization? Only used to audit cross-organization attempts. */
-  existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run", id: string, orgId: string): Promise<boolean>;
+  existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer", id: string, orgId: string): Promise<boolean>;
   listEntries(orgId: string, kind: ListKind): Promise<ListEntry[]>;
   /** Adds entries that do not exist yet; returns the entries actually added. */
   addEntries(orgId: string, kind: ListKind, entries: NewListEntry[], reason: string | null, addedBy: string): Promise<NewListEntry[]>;
@@ -225,7 +227,26 @@ export interface M4Store {
   setResolvedRunStatus(orgId: string, runId: string, status: RunStatus, message: string): Promise<boolean>;
 }
 
-export interface Store extends M2Store, M3Store, M4Store {
+// ---------- Milestone 4d (offers) ----------
+
+/**
+ * Offers and their selections. Users only READ these tables; EVERY method uses the service role and filters by the verified organization id
+ * (ERR-CO-025, rls-matrix.md). SQL in `20261129010000_be_m4d_offers.sql`.
+ */
+export interface M4dStore {
+  /** Every offer of the organization (all ICP versions), oldest first. */
+  listOffers(orgId: string): Promise<OfferRow[]>;
+  getOffer(orgId: string, offerId: string): Promise<OfferRow | null>;
+  /** Atomic: the offers of these kinds for the ICP version are replaced by the new ones (new ids, status DRAFT). SQL `replace_offers`. Returns the rows now stored for those kinds. */
+  replaceOffers(orgId: string, icpVersion: number, kinds: OfferKind[], contents: { kind: OfferKind; content: OfferContent }[], createdBy: string): Promise<OfferRow[]>;
+  /** An edit: new content, status EDITED, `updated_at` now. Null when the offer does not exist in the organization. */
+  updateOffer(orgId: string, offerId: string, content: OfferContent): Promise<OfferRow | null>;
+  /** Insert-only history of choices. */
+  insertSelection(orgId: string, sel: { icpVersion: number; offerId: string; offerKind: OfferKind; selectedBy: string }): Promise<void>;
+  listSelections(orgId: string, icpVersion: number): Promise<OfferSelectionRow[]>;
+}
+
+export interface Store extends M2Store, M3Store, M4Store, M4dStore {
   /** The user's OWN membership that is not removed, including `invited` (service role scoped to the verified user id: RLS hides invited rows). Null: no organization. */
   findOwnMembership(userId: string): Promise<MembershipInfo | null>;
   /** Invited -> active on first sign-in (service role: the user cannot yet pass RLS). */

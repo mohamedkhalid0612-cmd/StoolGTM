@@ -2,7 +2,9 @@
 import { IcpInput } from "@/lib/contracts";
 import type { CompanyStatus, Finding, HoldReason, IcpDraftInput, ImportCounts, ImportRow, ImportSummary, ListEntry, Role, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
+import type { OfferKind } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
+import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
 import { isActiveRunStatus, readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { AuditEvent, AuthUser, CompanyEvidence, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, IcpInsertExtra, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
 import type { Deps } from "./deps";
@@ -202,7 +204,8 @@ export class FakeStore implements Store {
     if (!c) return null;
     return { company: stripCompany(c), contacts: this.contacts.filter((k) => k.org_id === orgId && k.company_id === companyId).map(({ id, role, email, email_status }) => ({ id, role, email, email_status })) };
   }
-  async existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run", id: string, orgId: string) {
+  async existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer", id: string, orgId: string) {
+    if (kind === "offer") return this.offers.some((o) => o.id === id && o.org_id !== orgId);
     if (kind === "company") return this.companies.some((c) => c.id === id && c.org_id !== orgId);
     if (kind === "run") return this.runs.some((r) => r.id === id && r.org_id !== orgId);
     if (kind === "import") return this.importJobs.some((j) => j.id === id && j.org_id !== orgId);
@@ -250,6 +253,40 @@ export class FakeStore implements Store {
     Object.assign(h, { released_at: new Date().toISOString(), released_by: releasedBy });
     Object.assign(c, { status: h.prior_status, hold_reason: null });
     return h.prior_status;
+  }
+
+  // ---------- Milestone 4d ----------
+  offers: (OfferRow & { org_id: string })[] = [];
+  selections: (OfferSelectionRow & { org_id: string })[] = [];
+
+  async listOffers(orgId: string): Promise<OfferRow[]> {
+    return this.offers.filter((o) => o.org_id === orgId).map(stripOrg);
+  }
+  async getOffer(orgId: string, offerId: string): Promise<OfferRow | null> {
+    const o = this.offers.find((x) => x.org_id === orgId && x.id === offerId);
+    return o ? stripOrg(o) : null;
+  }
+  async replaceOffers(orgId: string, icpVersion: number, kinds: OfferKind[], contents: { kind: OfferKind; content: OfferContent }[], createdBy: string): Promise<OfferRow[]> {
+    this.offers = this.offers.filter((o) => !(o.org_id === orgId && o.icp_version === icpVersion && kinds.includes(o.kind)));
+    const now = new Date().toISOString();
+    const made = contents.filter((c) => kinds.includes(c.kind)).map((c) => ({ org_id: orgId, id: this.id("0d0d0d0d"), icp_version: icpVersion, kind: c.kind, content: c.content, status: "DRAFT" as const, created_by: createdBy, created_at: now, updated_at: now }));
+    this.offers.push(...made);
+    return made.map(stripOrg);
+  }
+  async updateOffer(orgId: string, offerId: string, content: OfferContent): Promise<OfferRow | null> {
+    const o = this.offers.find((x) => x.org_id === orgId && x.id === offerId);
+    if (!o) return null;
+    o.content = content;
+    o.status = "EDITED";
+    o.updated_at = new Date().toISOString();
+    return stripOrg(o);
+  }
+  async insertSelection(orgId: string, sel: { icpVersion: number; offerId: string; offerKind: OfferKind; selectedBy: string }): Promise<void> {
+    // Each row gets a later time than the one before, so "the newest row" is well defined even inside one millisecond.
+    this.selections.push({ org_id: orgId, id: this.id("0e0e0e0e"), icp_version: sel.icpVersion, offer_id: sel.offerId, offer_kind: sel.offerKind, selected_by: sel.selectedBy, selected_at: new Date(Date.now() + this.selections.length).toISOString() });
+  }
+  async listSelections(orgId: string, icpVersion: number): Promise<OfferSelectionRow[]> {
+    return this.selections.filter((s) => s.org_id === orgId && s.icp_version === icpVersion).map(stripOrg);
   }
 
   // ---------- Milestone 3 ----------
