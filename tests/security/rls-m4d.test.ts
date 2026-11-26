@@ -73,7 +73,7 @@ describe.skipIf(!!skip)("M4d offers: users read, the server writes (live)", () =
     const id = (made.json as { id: string }[])[0].id;
     const ins = await adminA.rest("POST", "/offers", offer(orgA, "NO_BRAINER_B", content("NO_BRAINER_B")), "return=representation");
     expect(ins.status, "no user insert").toBeGreaterThanOrEqual(400);
-    const upd = await adminA.rest("PATCH", `/offers?id=eq.${id}`, { content: content("NO_BRAINER_A", { risk_reversal: rr({ requires_approval: false, label: "Guaranteed" }) }) }, "return=representation");
+    const upd = await adminA.rest("PATCH", `/offers?id=eq.${id}&org_id=eq.${orgA}`, { content: content("NO_BRAINER_A", { risk_reversal: rr({ requires_approval: false, label: "Guaranteed" }) }) }, "return=representation");
     expect(upd.status === 200 ? (upd.json as unknown[]).length : 0, "no row may be updated by a user").toBe(0);
     const del = await adminA.rest("DELETE", `/offers?id=eq.${id}`, undefined, "return=representation");
     expect(del.status === 200 ? (del.json as unknown[]).length : 0, "no row may be deleted by a user").toBe(0);
@@ -142,10 +142,10 @@ describe.skipIf(!!skip)("M4d offers: users read, the server writes (live)", () =
     expect(made.status).toBe(201);
     const id = (made.json as { id: string }[])[0].id;
     for (const risk_reversal of [rr({ requires_approval: false }), rr({ label: "Guaranteed" }), rr({ conditions: [] })]) {
-      const r = await h.service("PATCH", `/offers?id=eq.${id}`, { content: content("NO_BRAINER_A", { risk_reversal }) }, "return=representation");
+      const r = await h.service("PATCH", `/offers?id=eq.${id}&org_id=eq.${orgA}`, { content: content("NO_BRAINER_A", { risk_reversal }) }, "return=representation");
       expect(r.status, JSON.stringify(risk_reversal).slice(0, 80)).toBeGreaterThanOrEqual(400);
     }
-    const ok = await h.service("PATCH", `/offers?id=eq.${id}`, { content: content("NO_BRAINER_A", { headline: "A clearer plan" }), status: "EDITED" }, "return=representation");
+    const ok = await h.service("PATCH", `/offers?id=eq.${id}&org_id=eq.${orgA}`, { content: content("NO_BRAINER_A", { headline: "A clearer plan" }), status: "EDITED" }, "return=representation");
     expect(ok.status, ok.text.slice(0, 200)).toBe(200);
   });
 
