@@ -48,6 +48,8 @@ Next.js (React pages + API routes, TypeScript) hosted on a Hugging Face Space ·
 | M3 | Research pipeline | Queues, pg_cron, Edge Function, robots, domains, Firecrawl, cancel, run log | AC11–AC14, AC33 | M2 🟢; Firecrawl key for real tests |
 | M4 | Evidence & scoring | Claude extraction, snippet check, labels, scoring + UI | AC15–AC18, AC24 | M3 🟢; Claude key for real tests |
 | M4b | Lead discovery & shortlist (CR-006) | Discovery from the verified ICP, company-only filter, best-match ranking, shortlist and confirmation, daily cap, research starts from the confirmed shortlist | AC38–AC45 (draft) | M4 🟢; decision D-15 for the real source |
+| M4c | ICP depth (CR-007, stage 1) | Optional extra fields, customer type, offering separated from customers, sections, qualification criteria built by code, computed confidence, edit and per-section regenerate | AC46 to AC52 (draft) | M4 🟢 |
+| M4d | Offers and selection (CR-007, stage 2) | Exactly three offers, guarantee safety in code, comparison, edit, regenerate, select one, confirmation, hand-off to discovery | AC53 to AC60 (draft) | M4c 🟢 |
 | M5 | Drafting & approval | Draft function, validator, approval view, DE gate, copy/export | AC22, AC23, AC25, AC26, AC28 | M4 🟢 |
 | M6 | Governance & hardening | Logs UI, caps, cancellation runbook, safety scans, accessibility, performance | AC29, AC32, AC34, AC35 | M5 🟢 |
 | M7 | Staging release & alpha readiness | Staging deploy, end-to-end demo, runbooks | All P0 cases | M6 🟢; HF Space, staging keys |

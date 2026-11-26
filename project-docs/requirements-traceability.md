@@ -193,3 +193,20 @@
 | FR-DSC-6 | P0 (CR-006) | Daily discovery cap per organization, visible usage | M4b | BE | AC44 | Planned |
 | FR-DSC-7 | P0 (CR-006) | Discovered companies labelled `source = discovery`; all gates apply (suppression, client, duplicate) | M4b | BE, SEC | AC43 | Planned |
 | FR-DSC-8 | P0 (CR-006) | Run log and audit entries for discovery and filter, no page text; cross-organization = 404 | M4b | SEC, BE | AC45 | Planned |
+
+## Added by change request CR-007 (2026-11-26, verified-only, staged before M4b)
+
+| ID | Priority | Requirement | Milestone | Workstream | Tests | Status |
+|----|----------|-------------|-----------|------------|-------|--------|
+| FR-ICP2-1 | P0 (CR-007) | Optional extra business fields; user input labelled "From you"; targeted questions only for critical missing items | M4c | FE, BE, AI | AC46 | Planned |
+| FR-ICP2-2 | P0 (CR-007) | Customer type (B2B, B2C, B2B2C, other) adapts the fields; no company-only fields for B2C | M4c | BE, FE | AC47 | Planned |
+| FR-ICP2-3 | P0 (CR-007) | The ICP separates what you sell from who you sell to; scoring and discovery match customer industries only | M4c | AI, BE | AC48 | Planned |
+| FR-ICP2-4 | P0 (CR-007) | Every value is Verified on your website, From you, or Not known; no AI hypotheses | M4c | AI, SEC | AC49 | Planned |
+| FR-ICP2-5 | P0 (CR-007) | Qualification criteria (must, good-to-have, disqualifying) built by code and used by scoring and discovery | M4c | BE | AC50 | Planned |
+| FR-ICP2-6 | P0 (CR-007) | Confidence computed by code from evidence, with its inputs shown; missing items and validation recommendations from templates | M4c | BE, FE | AC51 | Planned |
+| FR-ICP2-7 | P0 (CR-007) | Edit any section (new version) and regenerate one section | M4c | FE, BE, AI | AC52 | Planned |
+| FR-OFR-1 | P0 (CR-007) | Exactly three offers (No-Brainer A, B, Regular) from the verified ICP; no invented numbers, prices or results | M4d | AI, BE | AC53 | Planned |
+| FR-OFR-2 | P0 (CR-007) | Guarantee safety in code: forbidden outcome guarantees rejected, conditions required, every risk reversal requires approval and is labelled | M4d | AI, SEC | AC54, AC55 | Planned |
+| FR-OFR-3 | P0 (CR-007) | Comparison cards with badges; view, edit, regenerate one or all, copy, save | M4d | FE | AC56 | Planned |
+| FR-OFR-4 | P0 (CR-007) | Select one offer with a confirmation; stored per ICP version; lead discovery is blocked until chosen | M4d | FE, BE | AC57, AC58 | Planned |
+| FR-OFR-5 | P0 (CR-007) | Selected offer and qualification criteria passed to discovery and drafting; cross-organization = 404 | M4d | BE, SEC | AC59, AC60 | Planned |
