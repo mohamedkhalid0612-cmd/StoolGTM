@@ -91,13 +91,18 @@ describe.skipIf(!!skip)("AC54: guarantee safety", () => {
     expect(templated.length, "the unsafe proposal was replaced by the fixed safe template (if this fails the mock may not be unsafe: check M4D_UNSAFE_MARKER)").toBeGreaterThan(0);
     for (const o of templated) {
       if (o.kind === "REGULAR") continue;
-      expect(o.risk_reversal.type, "the template is REVISIONS").toBe("REVISIONS");
+      // Decision 7: A and B must differ, so the template of A is REVISIONS and the template of B is the next safe type (never the same as A's).
+      if (o.kind === "NO_BRAINER_A") expect(o.risk_reversal.type, "the template of A is REVISIONS").toBe("REVISIONS");
+      else expect(["FREE_AUDIT", "FREE_ONBOARDING", "CANCEL_ANYTIME", "SERVICE_CREDIT"], "the template of B is another safe type").toContain(o.risk_reversal.type);
       expect(o.risk_reversal.requires_approval).toBe(true);
       expect(o.risk_reversal.label).toBe(GUARANTEE_LABEL);
       expect(o.risk_reversal.conditions.length, "generic but real conditions").toBeGreaterThan(0);
       expect(unsafeWording(o.risk_reversal.description)).toEqual([]);
     }
     const saved = await freshOffers(unsafeWs.admin);
+    const typeA = saved.find((o) => o.kind === "NO_BRAINER_A");
+    const typeB = saved.find((o) => o.kind === "NO_BRAINER_B");
+    if (typeA && typeB) expect(typeB.risk_reversal.type, "A and B use different risk reversals").not.toBe(typeA.risk_reversal.type);
     for (const t of templated) {
       const same = saved.find((o) => o.kind === t.kind)!;
       expect(same.kind !== "REGULAR" && same.risk_reversal.is_template, `${t.kind} stays a template when read again`).toBe(true);

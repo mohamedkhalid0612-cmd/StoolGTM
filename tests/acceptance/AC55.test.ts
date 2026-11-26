@@ -84,7 +84,8 @@ describe.skipIf(!!skip)("AC55: no invented numbers or prices", () => {
   it("AC55: numbers the user did give may be used, other numbers may not", async () => {
     expect(offerSetProblems(priced.offers, priced.icp)).toEqual([]);
     // the same offers measured against an ICP WITHOUT the user's numbers must show up as problems only if they used them: the oracle is not vacuous
-    const used = priced.offers.some((o) => offerTexts(o).some((t) => !EXEMPT(t.path) && /48|1,?500/.test(t.text)));
+    // the typed price lives in pricing_model, which has its own check (pricingProblems): only the other fields count here
+    const used = priced.offers.some((o) => offerTexts(o).some((t) => !EXEMPT(t.path) && t.path !== "pricing_model" && /48|1,?500/.test(t.text)));
     if (used) expect(priced.offers.flatMap((o) => numberProblems(o, plain.icp)).length, "using 48 or 1,500 is only legal when the ICP has them").toBeGreaterThan(0);
     expect(offerSetProblems(priced.offers, plain.icp, { allowUserPricing: true }).filter((p) => /the number (?!48|1500)/.test(p)), "no other number appears").toEqual([]);
   });
