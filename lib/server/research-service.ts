@@ -66,11 +66,12 @@ export async function startResearch(ctx: SessionContext, companyId: string): Pro
   // 1. The company must be in the caller's organization (else 404).
   const company = await loadCompany(ctx, store, companyId);
 
-  // 2. An ICP must exist (AC02).
+  // 2. A COMPLETE ICP must exist (AC02, FR-ICP-4, CR-007): `latestIcp` reads the latest complete version only, so an incomplete draft never starts research.
   const icp = await store.latestIcp(org);
   if (!icp) {
     await store.audit({ orgId: org, actor: ctx.user.id, action: "RESEARCH_REFUSED_NO_ICP", targetType: "company", targetId: company.id });
-    throw new ApiError("CONFLICT", "Set up an ICP first");
+    const hasDraft = (await store.listIcpVersions(org)).length > 0;
+    throw new ApiError("CONFLICT", hasDraft ? "Finish your ICP first: add a customer industry and a country" : "Set up an ICP first");
   }
 
   // 3. Gates: suppressed, existing client, duplicate, on hold. Nothing is fetched (AC09, AC19).

@@ -11,7 +11,14 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { IcpEvidence } from "@/lib/contracts";
+import type { IcpEvidence, IcpItem } from "@/lib/contracts";
+
+/** CR-007: what finishing an ICP task needs besides the answer (the user's own items and the regenerate request). Items only, never raw user text. */
+export interface IcpTaskContext {
+  user: { industries: string[]; profile: Record<string, IcpItem[]> };
+  sections: string[];
+  base_version: number | null;
+}
 
 export type AiTaskKind = "icp";
 export type AiTaskStatus = "pending" | "done" | "failed";
@@ -35,6 +42,7 @@ export interface AiTask {
   input: { siteDomain: string; pages: { url: string; text: string }[]; today: string };
   pages_read: number;
   warnings: string[];
+  context?: IcpTaskContext;
   last_error?: string;
   attempts: number;
   finalized?: { icp_id: string; version: number; at: string; evidence_stated: number; evidence_inferred: number };

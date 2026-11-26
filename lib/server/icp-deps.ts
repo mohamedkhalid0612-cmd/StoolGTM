@@ -15,7 +15,7 @@ import { createMockIcpGenerator } from "@/lib/ai/icp-mock";
 import { createFirecrawlFetcher } from "@/lib/research/fetch/firecrawl";
 import { createMockPageFetcher, createMockRobotsFetch } from "@/lib/research/fetch/mock";
 import type { Clock } from "@/lib/research/rate-limit";
-import { createTask, DevQueueDisabledError, queueRoot } from "./dev-ai-queue";
+import { createTask, DevQueueDisabledError, queueRoot, type IcpTaskContext } from "./dev-ai-queue";
 import { ApiError } from "./errors";
 import { assertPublicHost } from "./net-guard";
 import type { IcpGenerationDeps } from "./icp-generation";
@@ -34,6 +34,8 @@ export interface IcpRequestContext {
   orgId: string;
   userId: string;
   website: string;
+  /** CR-007: stored in the task so the finished answer is joined with the user's items and the base version. */
+  finalize?: IcpTaskContext;
 }
 
 /** A generator that never answers directly: it writes a task for Claude Code and reports "pending" (CR-004). */
@@ -55,6 +57,7 @@ export function createQueueIcpGenerator(ctx: IcpRequestContext, root: string): I
         input: { siteDomain: input.siteDomain, pages: [...input.pages], today: input.today },
         pages_read: input.pages.length,
         warnings: [],
+        ...(ctx.finalize ? { context: ctx.finalize } : {}),
       });
       throw new AiTaskPending(id);
     },

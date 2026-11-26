@@ -137,14 +137,15 @@ describe("development AI queue (CR-004): the full loop", () => {
     expect(listTasks(dir)[0].attempts).toBe(2);
   });
 
-  it("an answer that says the site does not tell who the customers are ends the task as failed and is audited", async () => {
+  it("an answer that says the site does not tell who the customers are is saved as an incomplete draft (CR-007), never as the current ICP", async () => {
     const id = await startTask();
     const a = (await goodAnswer()) as Record<string, unknown>;
     writeFileSync(resultFile(dir, id), JSON.stringify({ ...a, industries: [] }));
     const s = IcpTaskStatus.parse(await (await get(id)).json());
-    expect(s.status === "failed" && s.error.code).toBe("ICP_NOT_ENOUGH_INFO");
-    expect(store.audits.map((e) => e.action)).toContain("ICP_GENERATION_FAILED");
-    expect((await (await getIcp()).json()).current).toBeNull();
+    expect(s.status).toBe("done");
+    const state = await (await getIcp()).json();
+    expect(state.current).toBeNull();
+    expect(state.draft).toMatchObject({ complete: false });
   });
 });
 

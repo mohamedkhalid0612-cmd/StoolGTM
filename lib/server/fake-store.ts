@@ -1,9 +1,10 @@
 /** In-memory Store for offline unit tests (no network, no Supabase). Test support only; never imported by app code. */
-import type { CompanyStatus, Finding, HoldReason, IcpEvidence, IcpInput, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
+import { IcpInput } from "@/lib/contracts";
+import type { CompanyStatus, Finding, HoldReason, IcpDraftInput, ImportCounts, ImportRow, ImportSummary, ListEntry, Role, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
 import type { IcpRow } from "@/lib/domain/icp";
 import { isActiveRunStatus, readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
-import type { AuditEvent, AuthUser, CompanyEvidence, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
+import type { AuditEvent, AuthUser, CompanyEvidence, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, IcpInsertExtra, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
 import type { Deps } from "./deps";
 
 interface Mem extends MemberRow {
@@ -90,13 +91,25 @@ export class FakeStore implements Store {
   async listIcpVersions(orgId: string): Promise<IcpRow[]> {
     return this.icps.filter((r) => r.org_id === orgId);
   }
-  async insertIcpVersion(orgId: string, version: number, criteria: IcpInput, createdBy: string, extra?: { source: IcpSource; evidence: IcpEvidence[] }): Promise<InsertIcpResult> {
+  async insertIcpVersion(orgId: string, version: number, criteria: IcpDraftInput, createdBy: string, extra?: IcpInsertExtra): Promise<InsertIcpResult> {
     if (this.stealNextVersions > 0) {
       this.stealNextVersions -= 1;
       this.icps.push({ org_id: orgId, id: this.id("0c0c0c0c"), version, criteria, source: "manual", evidence: [], created_by: "other", created_at: new Date().toISOString() });
     }
     if (this.icps.some((r) => r.org_id === orgId && r.version === version)) return { ok: false, reason: "version_taken" };
-    const row = { org_id: orgId, id: this.id("0c0c0c0c"), version, criteria, source: extra?.source ?? "manual", evidence: extra?.evidence ?? [], created_by: createdBy, created_at: new Date().toISOString() };
+    const row = {
+      org_id: orgId,
+      id: this.id("0c0c0c0c"),
+      version,
+      criteria,
+      source: extra?.source ?? "manual",
+      evidence: extra?.evidence ?? [],
+      ...(extra?.profile ? { profile: extra.profile } : {}),
+      ...(extra?.analysis ? { analysis: extra.analysis } : {}),
+      complete: extra?.complete ?? true,
+      created_by: createdBy,
+      created_at: new Date().toISOString(),
+    };
     this.icps.push(row);
     return { ok: true, row };
   }
@@ -251,8 +264,10 @@ export class FakeStore implements Store {
   private logSeq = 0;
 
   async latestIcp(orgId: string) {
-    const rows = this.icps.filter((r) => r.org_id === orgId).sort((a, b) => b.version - a.version);
-    return rows[0] ? { version: rows[0].version, criteria: rows[0].criteria } : null;
+    const rows = this.icps.filter((r) => r.org_id === orgId && r.complete !== false).sort((a, b) => b.version - a.version);
+    if (!rows[0]) return null;
+    const parsed = IcpInput.safeParse(rows[0].criteria);
+    return parsed.success ? { version: rows[0].version, criteria: parsed.data } : null;
   }
   async getRunCompany(orgId: string, companyId: string): Promise<RunCompany | null> {
     const c = this.companies.find((x) => x.org_id === orgId && x.id === companyId);
