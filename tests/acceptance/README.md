@@ -229,3 +229,61 @@ Offline part (always runs, part of `npm run check`): `npm run test -- tests/supp
 * Resolution: 400 `VALIDATION_FAILED` for an empty `finding_id`; 409 for "nothing to resolve" and for a finding that is not part of the open conflict (a finding of another company in the same organization is used); 403 `FORBIDDEN` for a researcher.
 * Run status after a normal extraction: `RESEARCHED`, `NO_EVIDENCE` or `NEEDS_RESOLUTION`; the company status equals the run status.
 * Not covered here: the development-queue extraction path (needs Claude Code and `.dev-ai/`; coordinator's real-site run), the real paid Claude test (BLOCKED, no key), the draft half of AC22 (M5).
+
+
+---
+
+# Milestone 4c suites (WS-QA, deeper ICP, CR-007)
+
+Same rules as M1 to M4: live, skip cleanly without Supabase credentials or `APP_BASE_URL`, run only by the coordinator after the AI, BE and SEC PRs are merged and the M4c migration is applied. The ICP is **verified-only**: every value is "Verified on your website" (a quote found in code) or "From you"; anything else is "Not known". The app MUST run as a production build live-test server with the mock providers:
+
+```powershell
+$env:STOOL_ALLOW_DEV_PROVIDERS = "1"; $env:AI_PROVIDER = "mock"; $env:RUN_DISPATCHER = "inprocess"
+node node_modules/next/dist/bin/next start -p 3055
+```
+
+## Commands (PowerShell, repo root; Node 22; one file at a time, `--no-file-parallelism`, ERR-CO-027)
+
+```powershell
+$env:APP_BASE_URL = "http://localhost:3055"
+$env:NODE_OPTIONS = "--experimental-websocket"
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC46.test.ts tests/acceptance/AC47.test.ts tests/acceptance/AC48.test.ts tests/acceptance/AC49.test.ts --no-file-parallelism
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC50.test.ts tests/acceptance/AC51.test.ts tests/acceptance/AC52.test.ts --no-file-parallelism
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC01.test.ts tests/acceptance/AC02.test.ts tests/acceptance/CR003-auto-icp.test.ts --no-file-parallelism
+```
+
+Offline part (always runs, part of `npm run check`): `npm run test -- tests/support/m4c-selftest.test.ts` (QA-SELF-13 to 15, 17 tests).
+
+## Suites
+
+| Suite | Requirement / test IDs | Live tests |
+|-------|------------------------|-----------|
+| `AC46.test.ts` | AC46, T-M4c-A46: optional information, From you, injection in pasted text and documents | 5 |
+| `AC47.test.ts` | AC47, T-M4c-A47: customer type B2C / B2B, size question | 4 |
+| `AC48.test.ts` | AC48, T-M4c-A48: offering separate from customer industries, scoring reads customer industries only | 4 |
+| `AC49.test.ts` | AC49, T-M4c-A49, T-M4c-U01, T-M4c-U02: verified-only, client labels ignored | 7 |
+| `AC50.test.ts` | AC50, T-M4c-A50: qualification built by code | 4 |
+| `AC51.test.ts` | AC51, T-M4c-A51: confidence formula, missing questions, validation | 6 |
+| `AC52.test.ts` | AC52, T-M4c-A52: draft versus complete, edit, regenerate one section, cross-organization | 5 |
+| `tests/support/m4c-selftest.test.ts` | QA-SELF-13..15 | 17 offline |
+
+Regression: `AC01` and `AC02` post the old body (an `IcpInput`) and must pass unchanged. `AC50` also saves the old body and expects an `analysis`.
+
+## M4c assumptions (written against `lib/contracts/icp.ts` and the kickoff only; a failure may be a wrong assumption, not a bug)
+
+The BE and AI PRs were not merged when these suites were written. Adjust here first:
+
+1. **Fixture domains** are one table, `M4C_SITES` in `tests/support/m4c.ts`: rich B2B `brightpath.example` (exists), thin `thin.example`, B2C `b2c.example` (both guessed; override with `M4C_THIN_DOMAIN` and `M4C_B2C_DOMAIN`, no code change). The quote check reads the page text from `lib/research/__fixtures__/sites.ts` (`ALL_SITES`): the thin and B2C sites must be in that list, or `verifiedOnlyProblems` reports their quotes as "not on the page". The injection case needs no site: it uses `INJECTION_PASTE` as `pasted_text` and as a document next to BrightPath.
+2. **Generate** answers `201` with a `GenerateIcpResponse` for the mock provider (as in CR-003), also for `business_info` alone with no website and no saved website (AC46), and for a thin site (a draft with `complete = false`, not the old `422 ICP_NOT_ENOUGH_INFO`). If a thin site still answers 422, AC46 (countries), AC51 and AC52 fail and `CR003-auto-icp.test.ts` (`vague.example` expects 422) is the case to compare.
+3. **business_info mapping** (kickoff decision 3, table owned by WS-BE): `offering` lines go to `profile.offering`, `best_customers` lines to `criteria.industries`, `customer_problems` lines to `pain_points`; a leading `-` bullet is removed; each non-empty line is one `FROM_YOU` item. `business_info` has no country field, so a business-info-only ICP is an incomplete draft (AC46).
+4. **Customer industries from the user** carry no evidence entry; the suites read the label of a criteria value with `criteriaLabel` (evidence entry with basis `stated` plus quote and page = verified, otherwise From you).
+5. **Rich fixture (BrightPath)** yields at least one verified profile item (`offering`) and a verified customer type `B2B`; `profile.offering` mentions marketing, paid social or conversion; customer industries include Logistics and Retail; size 20 to 250, expansion signal and a Gambling exclusion are stated.
+6. **Thin fixture** yields confidence level LOW and critical missing entries for each empty critical section; **B2C fixture** gives `customer_type` B2C with a verified quote, no employees, no `decision_roles` items and no `employees` or `decision_roles` entry in `missing`.
+7. **Missing, critical flags**: `critical = true` exactly for `industries`, `countries`, `offering`. Every section without an item or value appears in `analysis.missing`, none that is filled.
+8. **Confidence inputs**: `sections_total = 13`, `sections_missing = 13 - filled sections`, `sections_verified + sections_from_you + sections_missing <= sections_total`; the score equals the kickoff formula within 1 point of rounding, using `items_verified` and `items_from_you` from the inputs.
+9. **Qualification**: one item per field; `C1_industry` and `COUNTRY` must-have; `C2_size` (only with a size range), `C3_expansion` and `C4_hiring` (per signal) good-to-have; each exclusion named in a disqualifying `EXCLUSION` item; each industry named in the `C1_industry` text. The old body (`IcpInput`) also gets an `analysis`.
+10. **Edit** (`POST /api/icp` with `SaveIcpInput` and `base_version`): a client `label`, `snippet` or `source_url` never survives; unchanged text keeps the stored label and quote; an unknown label (`AI_HYPOTHESIS`) answers 400 `VALIDATION_FAILED`; a version saved by hand has `source = "manual"`.
+11. **Regenerate** (`sections` and `base_version` on `POST /api/icp/generate`) answers `201`; only the named section may change; a version from another organization or a `base_version` that does not exist answers 404 (generic `NOT_FOUND`); a researcher answers 403.
+12. **Research without a complete ICP** answers 409 `CONFLICT` with "Set up an ICP first" (as AC02).
+13. **Scoring reads customer industries only** (AC48) is proved with the existing `northwind.example` fixture (industry Logistics): an ICP whose industries are `Retail` and whose offering says `Logistics` must not give C1 `MET`; with `Logistics` as customer industry C1 is `MET`. Sub-domains `a.northwind.example` and `b.northwind.example` keep the duplicate gate quiet.
+14. **Not covered here**: "a run keeps the ICP version it started with" (decision 11; the mock run is too fast to edit during it: the coordinator's real run), size limits (5 documents, 20,000 characters) and "no file is stored" (WS-SEC, `tests/security`), the file picker (WS-FE), and the development-queue path (needs Claude Code).
