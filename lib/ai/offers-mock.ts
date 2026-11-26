@@ -139,6 +139,9 @@ export const UNSAFE_PROPOSAL: OffersProposal = {
   ],
 };
 
+/** Put this text in any ICP offering item to make the mock generator answer with UNSAFE_PROPOSAL on the first AND the second ask (so templates are saved). */
+export const UNSAFE_MARKER = "[[UNSAFE-OFFERS]]";
+
 export type MockOffersMode = "safe" | "unsafe" | "unsafe_then_safe";
 
 export interface MockOffersGenerator extends OffersGenerator {
@@ -155,6 +158,8 @@ export function createMockOffersGenerator(mode: MockOffersMode = "safe"): MockOf
     calls,
     async propose(input) {
       calls.push(input);
+      // Over HTTP the mode cannot be chosen by a caller: an ICP whose offering text contains the marker gets the unsafe proposal on every ask.
+      if (input.icp.profile?.offering.some((o) => o.text.includes(UNSAFE_MARKER))) return UNSAFE_PROPOSAL;
       if (mode === "unsafe") return UNSAFE_PROPOSAL;
       if (mode === "unsafe_then_safe" && !input.feedback) return UNSAFE_PROPOSAL;
       return safeProposalFor(input.icp);
