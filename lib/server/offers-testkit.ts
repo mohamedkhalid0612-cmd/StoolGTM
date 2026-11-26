@@ -1,7 +1,6 @@
 /**
- * STAND-IN for the WS-AI half of M4d (`lib/ai/offers.ts` generateOffers, `lib/ai/offer-guard.ts` checkOffer, `lib/ai/offers-mock.ts`).
- * It exists only so the backend can be built and tested before that PR lands. The coordinator joins the seam: `offers-ai.ts` then calls the
- * real functions and THIS FILE IS DELETED. Nothing outside offers-ai.ts and the tests imports it.
+ * TEST KIT (was the stand-in for the WS-AI half of M4d, replaced by the real functions on 2026-11-26) (`lib/ai/offers.ts` generateOffers, `lib/ai/offer-guard.ts` checkOffer, `lib/ai/offers-mock.ts`).
+ * Tests only: a small deterministic AI half for the backend tests. Production code never imports it.
  *
  * The check below is deliberately small: a few outcome-guarantee patterns. The real guard (WS-AI) is the authority on guarantee safety
  * and on the number rule; the backend only calls it and never saves what it refuses.
@@ -10,7 +9,7 @@ import { Offer, type OfferKind } from "@/lib/contracts";
 import type { OfferIcpInput } from "@/lib/domain/offers";
 import type { OfferBody, OffersAiInput, OffersAiResult } from "./offers-ai";
 
-export type OfferCheck = { ok: true } | { ok: false; reason: string };
+type OfferCheck = { ok: true } | { ok: false; reason: string };
 
 export const UNSAFE_REASON = "This promises a result you cannot control, such as revenue or rankings. Offer a deliverable or a refund window instead.";
 

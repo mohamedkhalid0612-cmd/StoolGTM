@@ -139,7 +139,14 @@ export async function generateOffers(ctx: SessionContext, input: GenerateOffersI
   const kinds = kindsToMake(input.kinds);
   if (!canRegenerate(kinds, await store.listOffers(ctx.org.id), icp.icp_version)) throw new ApiError("CONFLICT", "Make all three offers first, then regenerate single ones.");
 
-  const aiInput: OffersAiInput = { icp_version: icp.icp_version, criteria: icp.criteria, profile: icp.profile, kinds, today: new Date().toISOString().slice(0, 10) };
+  // The offers that stay as they are (a single-kind regenerate): the new one must differ from them.
+  const keep = (await store.listOffers(ctx.org.id))
+    .filter((r) => r.icp_version === icp.icp_version && !kinds.includes(r.kind))
+    .map((r) => {
+      const c = r.content as unknown as { name?: string; headline?: string; risk_reversal?: { type?: string } };
+      return { kind: r.kind, name: String(c.name ?? ""), headline: String(c.headline ?? ""), ...(c.risk_reversal?.type ? { risk_reversal: { type: c.risk_reversal.type as never } } : {}) };
+    });
+  const aiInput: OffersAiInput = { icp_version: icp.icp_version, criteria: icp.criteria, profile: icp.profile, kinds, today: new Date().toISOString().slice(0, 10), ...(keep.length > 0 ? { keep } : {}) };
   const ai = resolveOffersAi({ orgId: ctx.org.id, userId: ctx.user.id, icpVersion: icp.icp_version, kinds }); // AI_NOT_CONFIGURED before anything is counted
 
   // Cost guard: reserved BEFORE the AI is asked. The event is written first and counted afterwards, so parallel requests and still-pending
@@ -267,7 +274,7 @@ export async function editOffer(ctx: SessionContext, id: string, input: EditOffe
   const own = versions.find((v) => v.version === offer.icp_version);
   const icp = own ? icpToOfferInput(own) : null;
   if (!icp) throw new ApiError("INTERNAL", "This offer could not be checked. Please make the offers again.");
-  const verdict = resolveOffersAi({ orgId: ctx.org.id, userId: ctx.user.id, icpVersion: offer.icp_version, kinds: [offer.kind] }).check(parsed.data, icp);
+  const verdict = resolveOffersAi({ orgId: ctx.org.id, userId: ctx.user.id, icpVersion: offer.icp_version, kinds: [offer.kind] }).check(parsed.data, icp, { source: "user" });
   if (!verdict.ok) throw new ApiError("VALIDATION_FAILED", verdict.reason, { _: verdict.reason }); // refused: nothing is saved
 
   const saved = await store.updateOffer(ctx.org.id, id, contentOf(parsed.data));

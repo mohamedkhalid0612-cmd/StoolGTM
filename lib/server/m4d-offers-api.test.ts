@@ -1,12 +1,12 @@
 /**
- * M4d (CR-007) API half: AC53 to AC60. Offline: fake store, a local stand-in for the AI half (offers-standin.ts), no queue unless a test says so.
+ * M4d (CR-007) API half: AC53 to AC60. Offline: fake store, a local stand-in for the AI half (offers-testkit.ts), no queue unless a test says so.
  * When WS-AI's generateOffers and checkOffer are joined, the `ai` helper below is the place that switches to them.
  */
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { GenerateOffersResponse, GUARANTEE_LABEL, LeadGenContext, OffersState, OFFER_GENERATIONS_PER_DAY, type IcpProfile, type OfferKind } from "@/lib/contracts";
+import { GenerateOffersResponse, GUARANTEE_LABEL, LeadGenContext, OffersState, OFFER_GENERATIONS_PER_DAY, type IcpProfile } from "@/lib/contracts";
 import { GET as getOffersRoute } from "@/app/api/offers/route";
 import { POST as postGenerate } from "@/app/api/offers/generate/route";
 import { GET as getTask } from "@/app/api/offers/generate/[taskId]/route";
@@ -18,7 +18,8 @@ import { setDeps } from "./deps";
 import { fakeDeps, FakeStore } from "./fake-store";
 import { setOffersAi, type OffersAi, type OffersAiInput, type OfferBody } from "./offers-ai";
 import { requireSelectedOffer } from "./offers-service";
-import { standInCheckOffer, standInMockGenerate, standInVerify } from "./offers-standin";
+import { safeProposalFor } from "@/lib/ai/offers-mock";
+import { standInCheckOffer, standInMockGenerate, standInVerify } from "./offers-testkit";
 import type { SessionContext } from "./auth";
 
 const ORG = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -367,10 +368,9 @@ describe("development queue (202 and polling)", () => {
     writeFileSync(resultFile(dir, pending.task_id), JSON.stringify({ offers: [] }));
     const rejected = await poll();
     expect(rejected.status).toBe("waiting_for_ai");
-    expect(rejected.last_error).toMatch(/missing/);
-    const kinds: OfferKind[] = ["NO_BRAINER_A", "NO_BRAINER_B", "REGULAR"];
-    const input: OffersAiInput = { icp_version: 1, criteria: { ...criteria }, profile: richProfile(), kinds, today: "2026-11-26" };
-    writeFileSync(resultFile(dir, pending.task_id), JSON.stringify({ offers: standInMockGenerate(input).offers }));
+    expect(rejected.last_error).toMatch(/must be|missing/); // a file that is not a usable answer is sent back with the reason
+    // A well-formed answer in the format of the task (the real offers-v1 answer shape, from the AI half's own mock).
+    writeFileSync(resultFile(dir, pending.task_id), JSON.stringify(safeProposalFor({ version: 1, criteria: { ...criteria }, profile: richProfile() })));
     const done = await poll();
     expect(done.status).toBe("done");
     expect(done.offers).toHaveLength(3);

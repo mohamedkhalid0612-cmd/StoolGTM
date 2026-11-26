@@ -27,7 +27,7 @@ import {
 import { detectInjection } from "../research/injection";
 import { isClaimSupported } from "../research/verify";
 import { AI_MODEL, AiError, type MessagesClientLike } from "./client";
-import { IcpGenerationError, NEGATION, SIGNAL_WORDS, digitsIn, quoteFound, type IcpPage } from "./icp";
+import { IcpGenerationError, SIGNAL_WORDS, digitsIn, quoteFound, type IcpPage } from "./icp";
 import { ICP_TOP_COUNTRIES, ICP_TOP_INDUSTRIES, countCountryMentions, countMentions, countryCodeFrom, countryMentioned, countryNames, rankByMentions } from "./icp-narrow";
 import { DATA_BLOCK_TAG, escapeDataBlock } from "./prompts";
 
