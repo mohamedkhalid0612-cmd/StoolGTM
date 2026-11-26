@@ -794,6 +794,20 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | Re-run of axe at three widths |
 | Prevention | Do not put `aria-label` on non-interactive text elements |
 
+### ERR-FE-016: M4c screenshots at 768 and 375 not captured (browser pane hidden)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-26 |
+| Milestone | M4c |
+| Reported by | WS-FE |
+| Tags | #frontend #evidence #browser |
+| Symptom | After the 1280 screenshots, screenshots at 768 and 375 timed out |
+| Exact error message | `screenshot failed: Screenshot timed out after 5s: the page did not finish rendering in time` |
+| Where | Built-in browser pane, hidden while the session ran in the background |
+| Root cause | The pane was hidden and show_pane could not open it (session not open in a window) |
+| Fix | None yet: 375 and 768 screenshots still to take with the pane visible |
+| Prevention | Take all three widths while the pane is visible |
+
 ## Backend API + DB (ERR-BE-xxx)
 
 ### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote
