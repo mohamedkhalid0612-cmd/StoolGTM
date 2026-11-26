@@ -6,7 +6,7 @@
 
 | Result | Date | Approved by owner |
 |--------|------|-------------------|
-| 🟡 PASS WITH NON-BLOCKING ISSUES (recommended) | 2026-11-26; audited 2026-11-26 | Pending |
+| 🟡 PASS WITH NON-BLOCKING ISSUES | 2026-11-26; audited and fixed 2026-11-26 | **APPROVED by the owner, 2026-11-26** ("Approve M4c") |
 
 ## Exit criteria (coordinator)
 
