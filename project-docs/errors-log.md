@@ -1067,6 +1067,31 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `icp-v4.test.ts` "keeps 3 industries and 3 countries" |
 | Prevention | The narrowing test uses a comma-separated list |
 
+### ERR-AI-014: Guard first draft rejected honest wording and missed three adversarial sentences (M4d)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-26 |
+| Milestone | M4d |
+| Reported by | WS-AI |
+| Tags | #offer-guard #false-rejection |
+| Symptom | First test run: "Your first customers are guaranteed" and "Money back unless your sales go up" passed the guard; "We will deliver a monthly report on your traffic sources" was rejected; "2.50" and "2.5" compared as different numbers |
+| Root cause | "first" was not a customer modifier; "unless" was not treated as a negative condition; the five-word window cut "traffic sources" before its compound word; decimals kept a trailing zero |
+| Fix | Added the modifier, an "unless" rule, a one-word lookahead window and decimal normalisation (`lib/ai/offer-guard.ts`) |
+| Verified by | `lib/ai/offer-guard.test.ts` (unsafe list and 43 honest sentences) |
+| Prevention | Every pattern has an adversarial sentence AND honest neighbours in the test list |
+
+### ERR-AI-015: Two process slips in M4d (shell used for a file edit, shared temp log)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-26 |
+| Milestone | M4d |
+| Reported by | WS-AI |
+| Tags | #process #heredoc |
+| Symptom | One two-line import fix in `offer-guard.ts` was made with a Python heredoc instead of the Edit tool (rule ERR-CO-018); `npm ci` wrote its log to the shared `/tmp/ci.log`, which another session's install also used |
+| Root cause | Habit; a shared log path |
+| Fix | None needed; the result was checked by the typecheck and the full suite. Later edits used Edit |
+| Prevention | Use Edit for file changes; write logs under the scratchpad folder |
+
 ## Security & compliance (ERR-SEC-xxx)
 
 ### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing
