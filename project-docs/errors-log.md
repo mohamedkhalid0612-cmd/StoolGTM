@@ -1012,6 +1012,19 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `npm run typecheck` |
 | Prevention | Variables assigned from closures are declared with a cast, not a narrowing initialiser |
 
+### ERR-AI-013: A customer industry listed after a comma was dropped as "not a customer" (M4c)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-26 |
+| Milestone | M4c |
+| Reported by | WS-AI |
+| Tags | #icp-v4 #verification |
+| Symptom | In "We help alpha, beta, gamma companies", only the first name kept its industry; the others were dropped by the customer-industry check |
+| Root cause | The "serving cue before the name" pattern counted words separated by spaces only, so a comma after the previous name broke the match |
+| Fix | The pattern allows a comma or semicolon after each word and up to six words (`presentedAsCustomer`, `lib/ai/icp-v4.ts`) |
+| Verified by | `icp-v4.test.ts` "keeps 3 industries and 3 countries" |
+| Prevention | The narrowing test uses a comma-separated list |
+
 ## Security & compliance (ERR-SEC-xxx)
 
 ### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing
