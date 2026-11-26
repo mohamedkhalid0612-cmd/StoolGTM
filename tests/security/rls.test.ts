@@ -64,7 +64,7 @@ describe.skipIf(!live)("RLS: cross-organization isolation (live)", () => {
     await makeUser("adminB", orgs.B, ["admin"]);
     await makeUser("researcherB", orgs.B, ["researcher"]);
 
-    const icp = (org: string, by: string) => ({ org_id: org, version: 1, criteria: { test_run: runId }, created_by: by });
+    const icp = (org: string, by: string) => ({ org_id: org, version: 1, criteria: { test_run: runId, industries: ["Logistics"], countries: ["GB"] }, created_by: by }); // M4c guard: a complete ICP needs an industry and a country
     expect((await service.from("icp_versions").insert(icp(orgs.A, users.adminA.id))).error).toBeNull();
     expect((await service.from("icp_versions").insert(icp(orgs.B, users.adminB.id))).error).toBeNull();
     for (const [k, org, by] of [["A", orgs.A, users.adminA.id], ["B", orgs.B, users.adminB.id]] as const) {
@@ -182,7 +182,7 @@ describe.skipIf(!live)("RLS: cross-organization isolation (live)", () => {
 
   it("an admin of A can add an ICP version and an audit event for A, and rename A, but not touch caps or the F1 switch", async () => {
     const a = users.adminA;
-    const icp = await a.client.from("icp_versions").insert({ org_id: orgs.A, version: 2, criteria: { test_run: runId }, created_by: a.id });
+    const icp = await a.client.from("icp_versions").insert({ org_id: orgs.A, version: 2, criteria: { test_run: runId, industries: ["Logistics"], countries: ["GB"] }, created_by: a.id });
     expect(icp.error).toBeNull();
     const aud = await a.client.from("audit_events").insert({ org_id: orgs.A, actor: a.id, action: "TEST_ICP_SAVED", details: { test_run: runId } });
     expect(aud.error).toBeNull();

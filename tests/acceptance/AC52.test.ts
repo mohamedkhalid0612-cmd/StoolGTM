@@ -42,7 +42,7 @@ describe.skipIf(!!skip)("AC52: draft, edit and regenerate one section", () => {
     const companyId = await addCompanyWithDomain(ws.admin, M4_DOMAINS.northwind, "Northwind Logistics Ltd");
     const res = await startResearch(ws.admin, companyId);
     expectApiError(res, 409, "CONFLICT");
-    expect(res.text).toContain("Set up an ICP first");
+    expect(res.text).toMatch(/Finish your ICP first|Set up an ICP first/); // a draft exists: the server says what is missing
     expect(verifiedOnlyProblems(draft)).toEqual([]);
   }, 180_000);
 

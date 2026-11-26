@@ -80,11 +80,14 @@ describe.skipIf(!!appSkip)("CR-003 route: automatic ICP from the website", { tim
     expect(state.current).toBeNull();
   });
 
-  it("T-M1-C03 a site that does not say who the customers are -> 422, nothing saved", async () => {
+  it("T-M1-C03 a site that does not say who the customers are -> an incomplete draft (CR-007, was 422), research stays off", async () => {
     if (!configured) return;
     const res = await admin.app("POST", "/api/icp/generate", { website_url: "vague.example" });
-    expectApiError(res, 422, "ICP_NOT_ENOUGH_INFO");
-    expect((await h.auditEvents(orgId, "ICP_GENERATION_FAILED")).length).toBeGreaterThanOrEqual(1);
+    expect(res.status).toBe(201);
+    const body = JSON.parse(res.text) as { icp: { complete?: boolean; criteria: { industries: string[]; countries: string[] } } };
+    expect(body.icp.complete).toBe(false); // the user is asked for a customer industry and a country; nothing is invented
+    expect(body.icp.criteria.industries).toEqual([]);
+    expect(body.icp.criteria.countries).toEqual([]);
   });
 
   it("T-M1-C05 a private address is refused before anything is fetched", async () => {
