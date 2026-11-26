@@ -113,6 +113,22 @@ Database rules proved by direct tests (live, as the server): `unique (org_id, do
 
 **Database rules proved by direct tests (live, as the server):** `verified_has_provenance` (each of the three missing fields, and an update that strips one), snippet at most 300 characters (300 accepted, 301 refused), the six labels, the five signal types, `resolution` values, `scores.status` values, `scores.reason` at most 300 characters, `usable_facts` not negative, one score per company, the score consistency trigger.
 
+## M4c: icp_versions new columns (CR-007, WS-SEC)
+
+> Migrations: `20261128030000_sec_m4c_icp_grants.sql`, `…030100_sec_m4c_icp_guard.sql`. Source of "who writes what": `lib/contracts/icp.ts` and `m4c-kickoff.md` decision 1 (labels are set by the server). Offline proof: `tests/security/sql-policies-m4c.test.ts`, `icp-m4c.test.ts`, `icp-prompt-m4c.test.ts`. Live proof (coordinator runs it): `tests/security/rls-m4c.test.ts`.
+> **Finding fixed:** sec M1 gave `authenticated` table-level INSERT on `icp_versions` (admin policy). Columns added by M4c (`profile`, `analysis`, `complete`) would have been covered, so an admin could have written `VERIFIED_ON_SITE` with a made-up quote through the Data API and bypassed the server's relabelling. Sec M4c replaces it with a column-level INSERT on the pre-M4c columns only.
+
+| Table | Operation | Admin | Researcher | Reviewer | Anon | Notes |
+|-------|-----------|:-----:|:----------:|:--------:|:----:|-------|
+| `icp_versions` | SELECT (all columns) | ✅ own org | ✅ own org | ✅ own org | ⛔ | Unchanged policy; covers `profile`, `analysis`, `complete`. |
+| | INSERT `org_id, version, criteria, freshness_months, created_by, source, evidence` | ✅ own org, `created_by` = caller | ⛔ | ⛔ | ⛔ | Manual-criteria path kept. |
+| | INSERT `profile`, `analysis`, `complete` | ⛔ | ⛔ | ⛔ | ⛔ | Server only (service role, organization id from the verified session). No column privilege. |
+| | UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | Immutable. |
+
+**Guard trigger** `private.m4c_check_icp_versions()` (SECURITY DEFINER, empty `search_path`, not executable by API roles, `before insert`): every profile item is `VERIFIED_ON_SITE` or `FROM_YOU` (no AI label); a verified item and a verified customer type have a quote and a page; quotes and item texts at most 300 characters; offering at most 10 items, other lists at most 6; `profile` and `analysis` objects of at most 60000 characters; `complete = true` needs a customer industry and a country. It reads the new columns through `to_jsonb(new)`, so it works before and after the WS-BE columns exist.
+
+**Cross-organization:** `base_version` is read inside the caller's organization; another organization's version number answers 404 with the same body as a number that exists nowhere (proved offline against the fake store once WS-BE is merged, live in `rls-m4c.test.ts`).
+
 ## Remaining tables (deny-by-default placeholders until their milestone)
 
 RLS enabled, **no policy, and no privilege for `authenticated`** (revoked in `…030200_sec_m1_grants_review.sql`). Only `service_role` can touch them. Each later milestone adds a `sec` migration with its grants and policies and extends this matrix.
