@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import { ApiError, CreateOrgInput, InviteInput, Member, MemberList, MeResponse, UpdateRolesInput } from "@/lib/contracts/org";
-import { GenerateIcpInput, GenerateIcpPending, GenerateIcpResponse, IcpInput, IcpState, IcpTaskStatus, IcpVersion } from "@/lib/contracts/icp";
+import { GenerateIcpInput, GenerateIcpPending, GenerateIcpResponse, IcpInput, IcpState, IcpTaskStatus, IcpVersion, type SaveIcpInput } from "@/lib/contracts/icp";
 import {
   CompanyDetail,
   CompanyList,
@@ -111,7 +111,8 @@ export const api = {
   updateRoles: (userId: string, input: UpdateRolesInput) => request("PATCH", `/api/members/${encodeURIComponent(userId)}`, Member, input),
   removeMember: (userId: string) => request("DELETE", `/api/members/${encodeURIComponent(userId)}`, null),
   getIcp: () => request("GET", "/api/icp", IcpState),
-  saveIcp: (input: IcpInput) => request("POST", "/api/icp", IcpVersion, input),
+  /** CR-007: a SaveIcpInput (criteria, profile, base_version); the old body (an IcpInput) is still accepted. The server sets every label. */
+  saveIcp: (input: SaveIcpInput | IcpInput) => request("POST", "/api/icp", IcpVersion, input),
   /** Reads the client's own website and saves a new ICP version (CR-003). An empty input uses the website saved at sign-up. */
   generateIcp: (input: GenerateIcpInput = {}) => request("POST", "/api/icp/generate", z.union([GenerateIcpResponse, GenerateIcpPending]), input),
   /** Development queue only (CR-004): status of an ICP task that Claude Code is processing. */

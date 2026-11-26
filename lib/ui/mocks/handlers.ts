@@ -2,7 +2,6 @@
 import { http, HttpResponse } from "msw";
 import { CreateOrgInput, InviteInput, UpdateRolesInput } from "@/lib/contracts/org";
 import type { ApiErrorCode } from "@/lib/contracts/org";
-import { IcpInput } from "@/lib/contracts/icp";
 import {
   CompanyListQuery,
   CreateImportInput,
@@ -16,6 +15,7 @@ import {
 import { FINAL_BLOCKING_STATUSES, type Role } from "@/lib/contracts/status";
 import { manualRow, normalizeDomain, processRow, runImport } from "./intake";
 import { evidenceHandlers } from "./evidence";
+import { icpHandlers } from "./icp";
 import { researchHandlers } from "./research";
 import { mockDb, saveMockDb, type MockDb } from "./state";
 
@@ -79,57 +79,7 @@ export function createHandlers(db: MockDb = mockDb) {
       db.members.splice(i, 1);
       return new HttpResponse(null, { status: 204 });
     }),
-    http.get("*/api/icp", () => {
-      const denied = guard(false);
-      if (denied) return denied;
-      const versions = [...db.icpVersions].sort((a, b) => b.version - a.version);
-      return HttpResponse.json({ current: versions[0] ?? null, versions });
-    }),
-    http.post("*/api/icp/generate", () => {
-      const denied = guard(true);
-      if (denied) return denied;
-      const n = db.icpVersions.length + 1;
-      const icp = {
-        id: `icp_${n}`,
-        version: n,
-        criteria: { industries: ["Logistics", "Retail", "Freight firms"], countries: ["GB", "IE"], employees_min: 20, employees_max: 250, signals: ["expansion" as const], exclusions: ["Gambling", "Tobacco"], freshness_months: 12 },
-        source: "website" as const,
-        evidence: [
-          { field: "industries" as const, basis: "stated" as const, value: "Logistics", mentions: 5, pages: 3, candidates: 4, snippet: "We help growing logistics and retail companies win more customers online.", source_url: "https://brightpath.example/" },
-          { field: "industries" as const, basis: "stated" as const, value: "Retail", mentions: 3, pages: 2, candidates: 4, snippet: "We help growing logistics and retail companies win more customers online.", source_url: "https://brightpath.example/" },
-          { field: "industries" as const, basis: "stated" as const, value: "Freight firms", mentions: 2, pages: 1, candidates: 4, snippet: "Our clients include regional freight firms and online retailers.", source_url: "https://brightpath.example/clients" },
-          { field: "countries" as const, basis: "stated" as const, value: "GB", mentions: 4, pages: 3, candidates: 2, snippet: "serving companies across the UK and Ireland", source_url: "https://brightpath.example/about" },
-          { field: "countries" as const, basis: "stated" as const, value: "IE", mentions: 2, pages: 2, candidates: 2, snippet: "serving companies across the UK and Ireland", source_url: "https://brightpath.example/about" },
-          { field: "employees" as const, basis: "stated" as const, value: "20 to 250", snippet: "small and mid-sized businesses with 20 to 250 employees", source_url: "https://brightpath.example/services" },
-          { field: "signals" as const, basis: "stated" as const, value: "expansion", snippet: "We help growing logistics and retail companies win more customers online.", source_url: "https://brightpath.example/" },
-          { field: "exclusions" as const, basis: "stated" as const, value: "Gambling", snippet: "We do not work with gambling or tobacco companies.", source_url: "https://brightpath.example/clients" },
-          { field: "exclusions" as const, basis: "stated" as const, value: "Tobacco", snippet: "We do not work with gambling or tobacco companies.", source_url: "https://brightpath.example/clients" },
-        ],
-        created_by: db.user.email,
-        created_at: new Date().toISOString(),
-      };
-      db.icpVersions.push(icp);
-      saveMockDb();
-      return HttpResponse.json({ icp, pages_read: 4, warnings: [] }, { status: 201 });
-    }),
-    http.post("*/api/icp", async ({ request }) => {
-      const denied = guard(true);
-      if (denied) return denied;
-      const parsed = IcpInput.safeParse(await request.json());
-      if (!parsed.success) return fail(400, "VALIDATION_FAILED", "Check the highlighted fields.", fieldsFrom(parsed.error.issues));
-      const version = {
-        id: `icp_${db.icpVersions.length + 1}`,
-        version: db.icpVersions.length + 1,
-        criteria: parsed.data,
-        source: "manual" as const,
-        evidence: [],
-        created_by: db.user.email,
-        created_at: new Date().toISOString(),
-      };
-      db.icpVersions.push(version);
-      saveMockDb();
-      return HttpResponse.json(version, { status: 201 });
-    }),
+    ...icpHandlers(db, guard, fail as never, fieldsFrom),
     ...m2Handlers(db),
     ...researchHandlers(db),
     ...evidenceHandlers(db),

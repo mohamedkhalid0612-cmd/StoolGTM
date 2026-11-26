@@ -1,0 +1,127 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { setupServer } from "msw/node";
+import { api, setApiBaseUrl } from "./api";
+import { generateIcpAndWait } from "./icp-generate";
+import { badgeFor, buildSectionSave, checkDocument, initialEditor, sectionItems, sectionsFor, splitLines, toBusinessInfo, EMPTY_BUSINESS_INFO } from "./icp-sections";
+import { createHandlers } from "./mocks/handlers";
+import { createMockDb } from "./mocks/state";
+
+const db = createMockDb({ signedIn: true });
+const server = setupServer(...createHandlers(db));
+beforeAll(() => {
+  setApiBaseUrl("http://localhost:3000");
+  server.listen({ onUnhandledRequest: "error" });
+});
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+beforeEach(() => {
+  db.roles = ["admin"];
+  db.icpVersions = [];
+});
+
+describe("sections and badges (verified-only)", () => {
+  it("shows a rich website ICP with quotes, and offering apart from customer industries", async () => {
+    const { icp } = await generateIcpAndWait({ website_url: "brightpath.example" });
+    expect(badgeFor(sectionItems(icp, "industries"))).toBe("VERIFIED");
+    expect(sectionItems(icp, "industries").map((i) => i.text)).toEqual(["Logistics", "Retail", "Freight firms"]);
+    expect(sectionItems(icp, "offering").map((i) => i.text)).not.toContain("Logistics");
+    for (const s of ["industries", "countries", "offering", "pain_points"] as const) {
+      for (const i of sectionItems(icp, s)) if (i.label === "VERIFIED_ON_SITE") expect(i.snippet && i.source_url).toBeTruthy();
+    }
+    expect(badgeFor(sectionItems(icp, "objections"))).toBe("NOT_KNOWN");
+    expect(icp.analysis?.confidence.level).not.toBe("LOW");
+  });
+
+  it("a thin site is an incomplete draft with questions, and research stays on the older complete version", async () => {
+    const r = await generateIcpAndWait({ website_url: "thin.example" });
+    expect(r.icp.complete).toBe(false);
+    const state = await api.getIcp();
+    expect(state.current).toBeNull();
+    expect(state.draft?.version).toBe(r.icp.version);
+    const crit = state.draft?.analysis?.missing.filter((m) => m.critical).map((m) => m.section);
+    expect(crit).toEqual(expect.arrayContaining(["industries", "countries"]));
+    expect(state.draft?.analysis?.confidence.level).toBe("LOW");
+  });
+
+  it("answering the missing questions saves From you values and completes the draft", async () => {
+    const { icp } = await generateIcpAndWait({ website_url: "thin.example" });
+    const a = buildSectionSave(icp, "industries", { ...initialEditor(icp, "industries"), text: "Food manufacturing\nPackaging" });
+    expect(a.ok).toBe(true);
+    if (!a.ok) return;
+    const v2 = await api.saveIcp(a.input);
+    expect(sectionItems(v2, "industries").every((i) => i.label === "FROM_YOU" && !i.snippet)).toBe(true);
+    expect(v2.complete).toBe(false);
+    const b = buildSectionSave(v2, "countries", { ...initialEditor(v2, "countries"), text: "gb, ie" });
+    if (!b.ok) throw new Error(b.error);
+    const v3 = await api.saveIcp(b.input);
+    expect(v3.criteria.countries).toEqual(["GB", "IE"]);
+    expect(v3.complete).toBe(true);
+    expect((await api.getIcp()).current?.version).toBe(v3.version);
+  });
+
+  it("editing one item keeps the other quotes and marks the edited item From you", async () => {
+    const { icp } = await generateIcpAndWait({});
+    const r = buildSectionSave(icp, "offering", { ...initialEditor(icp, "offering"), text: "Website design and build\nBrand strategy" });
+    if (!r.ok) throw new Error(r.error);
+    const saved = await api.saveIcp(r.input);
+    const items = sectionItems(saved, "offering");
+    expect(items[0]).toMatchObject({ label: "VERIFIED_ON_SITE" });
+    expect(items[1]).toMatchObject({ text: "Brand strategy", label: "FROM_YOU" });
+    expect(items[1]?.snippet).toBeUndefined();
+    expect(sectionItems(saved, "industries").every((i) => i.label === "VERIFIED_ON_SITE")).toBe(true);
+    expect(saved.analysis?.qualification.some((q) => q.kind === "must_have")).toBe(true);
+  });
+
+  it("regenerating one section keeps the other sections, including From you edits", async () => {
+    const first = await generateIcpAndWait({});
+    const edit = buildSectionSave(first.icp, "pain_points", { ...initialEditor(first.icp, "pain_points"), text: "Slow quotes" });
+    if (!edit.ok) throw new Error(edit.error);
+    const v2 = await api.saveIcp(edit.input);
+    const r = await generateIcpAndWait({ sections: ["offering"], base_version: v2.version });
+    expect(r.icp.version).toBe(v2.version + 1);
+    expect(sectionItems(r.icp, "pain_points")).toEqual(sectionItems(v2, "pain_points"));
+    expect((await api.getIcp()).versions).toHaveLength(3);
+  });
+
+  it("business information becomes From you items; nothing is required", async () => {
+    const r = await generateIcpAndWait({ business_info: { offering: "Bookkeeping for tradespeople", best_customers: "Plumbers\nElectricians", customer_problems: "Late invoices", documents: [] } });
+    expect(sectionItems(r.icp, "offering").some((i) => i.text === "Bookkeeping for tradespeople" && i.label === "FROM_YOU")).toBe(true);
+    expect(sectionItems(r.icp, "industries").some((i) => i.text === "Plumbers" && i.label === "FROM_YOU")).toBe(true);
+    expect(toBusinessInfo(EMPTY_BUSINESS_INFO)).toBeUndefined();
+  });
+
+  it("a consumer business has no size or company roles section", async () => {
+    const { icp } = await generateIcpAndWait({ website_url: "b2c.example" });
+    expect(sectionsFor(icp)).not.toContain("employees");
+    expect(sectionsFor(icp)).not.toContain("decision_roles");
+    expect(icp.analysis?.missing.some((m) => m.section === "employees")).toBe(false);
+  });
+
+  it("the old POST body still works", async () => {
+    const v = await api.saveIcp({ industries: ["Logistics"], countries: ["GB"], signals: [], exclusions: [], freshness_months: 12 });
+    expect(v.version).toBe(1);
+  });
+});
+
+describe("editing rules and files", () => {
+  it("rejects a bad country code and half a size range", async () => {
+    const { icp } = await generateIcpAndWait({});
+    expect(buildSectionSave(icp, "countries", { ...initialEditor(icp, "countries"), text: "GB, United Kingdom" }).ok).toBe(false);
+    expect(buildSectionSave(icp, "employees", { ...initialEditor(icp, "employees"), min: "10", max: "" }).ok).toBe(false);
+    expect(buildSectionSave(icp, "employees", { ...initialEditor(icp, "employees"), min: "10", max: "5" }).ok).toBe(false);
+  });
+
+  it("splits lines, drops bullets and duplicates", () => {
+    expect(splitLines("- a\n* A\n\n• b")).toEqual(["a", "b"]);
+  });
+
+  it("accepts only .txt and .md files, up to 5 of 20,000 characters", () => {
+    expect(checkDocument("notes.md", "hello", []).ok).toBe(true);
+    expect(checkDocument("deck.pdf", "hello", []).ok).toBe(false);
+    expect(checkDocument("big.txt", "x".repeat(20001), []).ok).toBe(false);
+    expect(checkDocument("empty.txt", "  ", []).ok).toBe(false);
+    expect(checkDocument("a.txt", "x", [{ name: "a.txt" }]).ok).toBe(false);
+    const five = Array.from({ length: 5 }, (_, i) => ({ name: `f${i}.txt` }));
+    expect(checkDocument("six.txt", "x", five).ok).toBe(false);
+  });
+});

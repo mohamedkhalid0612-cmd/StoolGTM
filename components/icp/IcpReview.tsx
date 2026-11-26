@@ -1,0 +1,168 @@
+"use client";
+
+import { CircleCheck, ClipboardCheck, Gauge, ListChecks, MessageCircleQuestion, TriangleAlert } from "lucide-react";
+import type { IcpAnalysis, IcpVersion } from "@/lib/contracts/icp";
+import { SECTION_META } from "@/lib/ui/icp-sections";
+import { Badge, type BadgeTone } from "@/components/ui/Badge";
+import { Card } from "@/components/ui/Card";
+import { Alert } from "@/components/ui/States";
+import { SectionEditor } from "./SectionEditor";
+
+const LEVEL: Record<IcpAnalysis["confidence"]["level"], { tone: BadgeTone; label: string; text: string }> = {
+  HIGH: { tone: "success", label: "High confidence", text: "Most of the key information is known." },
+  MEDIUM: { tone: "info", label: "Medium confidence", text: "Some key information is still missing." },
+  LOW: { tone: "warning", label: "Low confidence", text: "Much of the key information is missing." },
+};
+
+/** Confidence is computed by code from what is backed. It is never an AI opinion, and its inputs are shown. */
+export function ConfidenceCard({ analysis }: { analysis: IcpAnalysis }) {
+  const c = analysis.confidence;
+  const i = c.inputs;
+  const level = LEVEL[c.level];
+  const rows: [string, number][] = [
+    ["Sections in this ICP", i.sections_total],
+    ["Sections fully verified on your website", i.sections_verified],
+    ["Sections with something from you", i.sections_from_you],
+    ["Sections not known", i.sections_missing],
+    ["Items verified on your website", i.items_verified],
+    ["Items from you", i.items_from_you],
+  ];
+  return (
+    <Card aria-labelledby="confidence-heading" className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 id="confidence-heading" className="text-lg">
+          How complete and backed this ICP is
+        </h3>
+        <Badge tone={level.tone} icon={Gauge} label={level.label} description={level.text} />
+      </div>
+      <p className="text-3xl font-semibold text-ink">
+        {c.score}
+        <span className="text-base font-normal text-muted-aa"> out of 100</span>
+      </p>
+      <div aria-hidden className="h-2 w-full overflow-hidden rounded-full bg-line">
+        <div className="h-full rounded-full bg-primary" style={{ width: `${c.score}%` }} />
+      </div>
+      <p className="text-sm text-ink">{c.explanation}</p>
+      <div>
+        <h4 className="mb-2 text-sm font-medium text-ink">What this is based on</h4>
+        <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+          {rows.map(([k, n]) => (
+            <div key={k} className="contents">
+              <dt className="text-muted-aa">{k}</dt>
+              <dd className="text-right font-medium text-ink">{n}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <details className="rounded-control border border-line bg-background p-3">
+        <summary className="min-h-6 cursor-pointer text-sm font-medium text-ink">How this is calculated</summary>
+        <div className="mt-2 space-y-2 text-sm text-muted-aa">
+          <p>The number is worked out by code from the counts above. No AI decides it.</p>
+          <p className="text-ink">Score = 100 × (0.5 × key sections filled ÷ 3 + 0.3 × other sections filled ÷ 10 + 0.2 × share of items verified on your website)</p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>The three key sections are customer industries, customer countries and what you sell.</li>
+            <li>The other ten sections count when they have at least one value.</li>
+            <li>The verified share is verified items divided by verified items plus items from you.</li>
+            <li>High is 75 or more, medium is 45 or more, and low is anything below.</li>
+          </ul>
+        </div>
+      </details>
+    </Card>
+  );
+}
+
+/** What the site did not state and the user has not supplied. Answering a question saves a From you value as a new version. */
+export function MissingCard({ version, analysis, canEdit, onSaved }: { version: IcpVersion; analysis: IcpAnalysis; canEdit: boolean; onSaved: (v: IcpVersion) => void }) {
+  const items = [...analysis.missing].sort((a, b) => Number(b.critical) - Number(a.critical));
+  if (items.length === 0) {
+    return (
+      <Alert tone="success" title="Nothing important is missing">
+        Every section has a value, from your website or from you.
+      </Alert>
+    );
+  }
+  return (
+    <Card aria-labelledby="missing-heading" className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <MessageCircleQuestion aria-hidden className="size-5 text-secondary" />
+        <h3 id="missing-heading" className="text-lg">
+          What we still need from you
+        </h3>
+      </div>
+      <p className="text-sm text-muted-aa">Your website does not say these things. Anything you answer is saved as a new version and marked From you.</p>
+      <ul className="space-y-4">
+        {items.map((m) => (
+          <li key={m.section} className="rounded-control border border-line bg-background p-3">
+            <p className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
+              {SECTION_META[m.section].title}
+              {m.critical ? <Badge tone="warning" icon={TriangleAlert} label="Needed for research" description="Research stays off until this is filled in." /> : <span className="text-muted-aa">Optional</span>}
+            </p>
+            {canEdit ? (
+              <SectionEditor version={version} section={m.section} label={m.question} submitLabel="Save my answer" onSaved={onSaved} />
+            ) : (
+              <p className="text-sm text-muted-aa">{m.question} Ask an admin to answer.</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+const KIND_TITLE = { must_have: "Must have", good_to_have: "Good to have", disqualifying: "Rules a company out" } as const;
+
+/** Qualification criteria built by code from the fields above. */
+export function QualificationCard({ analysis }: { analysis: IcpAnalysis }) {
+  const kinds = ["must_have", "good_to_have", "disqualifying"] as const;
+  return (
+    <Card aria-labelledby="qual-heading" className="space-y-4">
+      <div className="flex items-center gap-3">
+        <ListChecks aria-hidden className="size-5 text-secondary" />
+        <h3 id="qual-heading" className="text-lg">
+          How a company qualifies
+        </h3>
+      </div>
+      <p className="text-sm text-muted-aa">Built by code from the sections above. Scoring and company discovery use these rules. Edit a section and they change.</p>
+      {analysis.qualification.length === 0 ? <p className="text-sm text-muted-aa">No rules yet. Fill in the customer industries and countries.</p> : null}
+      {kinds.map((k) => {
+        const rows = analysis.qualification.filter((q) => q.kind === k);
+        if (rows.length === 0) return null;
+        return (
+          <div key={k}>
+            <h4 className="mb-1 text-sm font-medium text-ink">{KIND_TITLE[k]}</h4>
+            <ul className="space-y-1 text-sm text-ink">
+              {rows.map((q) => (
+                <li key={`${q.criterion}-${q.text}`} className="rounded-control border border-line bg-background px-3 py-2">
+                  {q.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </Card>
+  );
+}
+
+/** Fixed recommendations chosen by what is missing. They are templates, not AI text. */
+export function ValidationCard({ analysis }: { analysis: IcpAnalysis }) {
+  if (analysis.validation.length === 0) return null;
+  return (
+    <Card aria-labelledby="validation-heading" className="space-y-3">
+      <div className="flex items-center gap-3">
+        <ClipboardCheck aria-hidden className="size-5 text-secondary" />
+        <h3 id="validation-heading" className="text-lg">
+          Ways to check this ICP
+        </h3>
+      </div>
+      <ul className="space-y-2">
+        {analysis.validation.map((v) => (
+          <li key={v.id} className="flex gap-2 text-sm text-ink">
+            <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+            <span>{v.text}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
