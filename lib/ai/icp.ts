@@ -156,14 +156,14 @@ export interface VerifiedIcp {
   injectionSuspected: boolean;
 }
 
-const SIGNAL_WORDS: Record<"expansion" | "hiring", RegExp> = {
+export const SIGNAL_WORDS: Record<"expansion" | "hiring", RegExp> = {
   expansion: /\b(grow|growing|growth|expand|expanding|expansion|scal(?:e|ing)|scale-?up|fast-growing|new offices?|opening)\b/i,
   hiring: /\b(hir(?:e|ing)|recruit\w*|staffing|talent|vacanc\w*|build(?:ing)? (?:out )?(?:their|your) teams?|scal(?:e|ing) (?:their|your) teams?)\b/i,
 };
-const NEGATION = /\b(not|never|don't|do not|doesn't|does not|no|without|exclude|excluding|except)\b/i;
+export const NEGATION = /\b(not|never|don't|do not|doesn't|does not|no|without|exclude|excluding|except)\b/i;
 
 /** Does the quote appear on the page whose url it names? (whitespace, quotes and ellipses are normalized) */
-function quoteFound(snippet: string, sourceUrl: string, pages: readonly IcpPage[]): boolean {
+export function quoteFound(snippet: string, sourceUrl: string, pages: readonly IcpPage[]): boolean {
   const wanted = normalizeText(snippet).replace(/^(\.{3}|…)+|(\.{3}|…)+$/g, "").trim();
   if (wanted.length < 8) return false;
   const base = (u: string): string => u.replace(/[#?].*$/, "").replace(/\/+$/, "").toLowerCase();
@@ -171,7 +171,7 @@ function quoteFound(snippet: string, sourceUrl: string, pages: readonly IcpPage[
   return page ? normalizeText(page.text).includes(wanted) : false;
 }
 
-const digitsIn = (s: string): Set<number> => new Set((s.match(/\d[\d,]*/g) ?? []).map((n) => Number(n.replace(/,/g, ""))));
+export const digitsIn = (s: string): Set<number> => new Set((s.match(/\d[\d,]*/g) ?? []).map((n) => Number(n.replace(/,/g, ""))));
 
 /**
  * Turns the model's raw answer into a validated, VERIFIED and NARROWED ICP plus one evidence entry per kept value (CR-005).
