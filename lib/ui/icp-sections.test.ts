@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { setupServer } from "msw/node";
 import { api, setApiBaseUrl } from "./api";
 import { generateIcpAndWait } from "./icp-generate";
-import { badgeFor, buildSectionSave, checkDocument, initialEditor, sectionItems, sectionsFor, splitLines, toBusinessInfo, EMPTY_BUSINESS_INFO } from "./icp-sections";
+import { badgeFor, hasEarlier, buildSectionSave, checkDocument, initialEditor, sectionItems, sectionsFor, splitLines, toBusinessInfo, EMPTY_BUSINESS_INFO } from "./icp-sections";
 import { createHandlers } from "./mocks/handlers";
 import { createMockDb } from "./mocks/state";
 
@@ -123,5 +123,28 @@ describe("editing rules and files", () => {
     expect(checkDocument("a.txt", "x", [{ name: "a.txt" }]).ok).toBe(false);
     const five = Array.from({ length: 5 }, (_, i) => ({ name: `f${i}.txt` }));
     expect(checkDocument("six.txt", "x", five).ok).toBe(false);
+  });
+});
+
+describe("values saved by an earlier method as AI guesses (M4c audit D2)", () => {
+  it("are shown as 'earlier version', never as From you, and are not counted as the user's", () => {
+    const v = {
+      id: "i1",
+      version: 1,
+      criteria: { industries: ["Logistics", "Retail"], countries: ["GB"], signals: [], exclusions: [], freshness_months: 12 },
+      source: "website" as const,
+      evidence: [
+        { field: "industries" as const, basis: "stated" as const, value: "Logistics", snippet: "We serve logistics.", source_url: "https://x.example/" },
+        { field: "industries" as const, basis: "inferred" as const, value: "Retail", note: "AI guess" },
+      ],
+      created_by: null,
+      created_at: "2026-11-26T10:00:00.000Z",
+    };
+    const items = sectionItems(v, "industries");
+    expect(items.map((i) => i.label)).toEqual(["VERIFIED_ON_SITE", "EARLIER_VERSION"]);
+    expect(hasEarlier(items)).toBe(true);
+    expect(badgeFor(items)).toBe("VERIFIED"); // the earlier value does not make it 'From you'
+    expect(badgeFor(items.filter((i) => i.label === "EARLIER_VERSION"))).toBe("EARLIER");
+    expect(sectionItems(v, "countries").map((i) => i.label)).toEqual(["FROM_YOU"]); // no evidence at all: the user's own
   });
 });

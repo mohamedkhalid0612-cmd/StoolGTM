@@ -61,6 +61,11 @@ function backed(evidence: readonly IcpEvidence[], field: IcpEvidence["field"], v
   return evidence.some((e) => e.field === field && evidenceBacked(e) && (value === undefined || e.value === undefined || norm(e.value) === norm(value)));
 }
 
+/** M4c audit D2: a value an earlier version of the method saved as an AI guess (`basis: "inferred"`). It is not verified and the user did not give it. */
+export function unverifiedEarlier(evidence: readonly IcpEvidence[], field: IcpEvidence["field"], value: string | undefined): boolean {
+  return evidence.some((e) => e.field === field && e.basis === "inferred" && (value === undefined || e.value === undefined || norm(e.value) === norm(value)));
+}
+
 export interface SectionCount {
   verified: number;
   fromYou: number;
@@ -70,7 +75,8 @@ export function sectionCount(section: IcpSection, body: IcpBody): SectionCount {
   const { criteria: c, profile: p, evidence: ev } = body;
   const fromList = (values: readonly string[], field: IcpEvidence["field"]): SectionCount => {
     const verified = values.filter((v) => backed(ev, field, v)).length;
-    return { verified, fromYou: values.length - verified };
+    const earlier = values.filter((v) => !backed(ev, field, v) && unverifiedEarlier(ev, field, v)).length; // counted as neither verified nor From you
+    return { verified, fromYou: values.length - verified - earlier };
   };
   const fromItems = (list: readonly IcpItem[]): SectionCount => {
     const verified = list.filter((i) => i.label === "VERIFIED_ON_SITE" && !!i.snippet && !!i.source_url).length;
@@ -87,7 +93,8 @@ export function sectionCount(section: IcpSection, body: IcpBody): SectionCount {
       return fromList(c.exclusions, "exclusions");
     case "employees": {
       if (c.employees_min === undefined || c.employees_max === undefined) return { verified: 0, fromYou: 0 };
-      return backed(ev, "employees", undefined) ? { verified: 1, fromYou: 0 } : { verified: 0, fromYou: 1 };
+      if (backed(ev, "employees", undefined)) return { verified: 1, fromYou: 0 };
+      return unverifiedEarlier(ev, "employees", undefined) ? { verified: 0, fromYou: 0 } : { verified: 0, fromYou: 1 };
     }
     case "customer_type": {
       const t = p.customer_type;
@@ -416,7 +423,8 @@ export function addUserItems(body: IcpBody, user: UserSectionItems): IcpBody {
   for (const k of PROFILE_LISTS) {
     const cap = k === "offering" ? 10 : 6;
     const siteTexts = new Set(profile[k].map((i) => norm(i.text)));
-    const mine = user.profile[k].filter((i) => !siteTexts.has(norm(i.text)));
+    // M4c audit D9: whatever a task file says, user items are From you with no quote (the labels in a context file are never trusted)
+    const mine: IcpItem[] = user.profile[k].filter((i) => !siteTexts.has(norm(i.text))).map((i) => ({ text: i.text, label: "FROM_YOU" as const }));
     profile[k] = [...mine, ...profile[k]].slice(0, cap);
   }
   const have = new Set(body.criteria.industries.map(norm));

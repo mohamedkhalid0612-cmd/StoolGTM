@@ -16,14 +16,17 @@ import {
   type IcpVersion,
 } from "@/lib/contracts/icp";
 
+/** `EARLIER_VERSION` (UI only): an earlier version of the method saved this as an AI guess. Not verified, and not from the user. */
+export type DisplayLabel = IcpLabel | "EARLIER_VERSION";
+
 export interface DisplayItem {
   text: string;
-  label: IcpLabel;
+  label: DisplayLabel;
   snippet?: string;
   source_url?: string;
 }
 
-export type SectionBadge = "VERIFIED" | "FROM_YOU" | "MIXED" | "NOT_KNOWN";
+export type SectionBadge = "VERIFIED" | "FROM_YOU" | "MIXED" | "NOT_KNOWN" | "EARLIER";
 
 export type SectionKind = "lines" | "countries" | "employees" | "signals" | "customer_type";
 
@@ -96,6 +99,9 @@ export function sectionsFor(version: IcpVersion): IcpSection[] {
   return SECTION_ORDER.filter((s) => !(type === "B2C" && (s === "employees" || s === "decision_roles")));
 }
 
+const earlierFor = (version: IcpVersion, field: "industries" | "countries" | "employees" | "signals" | "exclusions", value?: string): boolean =>
+  version.evidence.some((e) => e.field === field && e.basis === "inferred" && (value === undefined || e.value === undefined || e.value.toLowerCase() === value.toLowerCase()));
+
 const verifiedFor = (version: IcpVersion, field: "industries" | "countries" | "employees" | "signals" | "exclusions", value?: string) =>
   version.evidence.find((e) => e.field === field && e.basis === "stated" && !!e.snippet && (value === undefined || e.value === undefined || e.value.toLowerCase() === value.toLowerCase()));
 
@@ -103,7 +109,8 @@ function fromEvidence(version: IcpVersion, field: "industries" | "countries" | "
   return values.map((v) => {
     const ev = verifiedFor(version, field, v);
     // An item with no evidence entry that has a quote is shown as From you (kickoff design decision 1).
-    return ev && ev.value !== undefined ? { text: text(v), label: "VERIFIED_ON_SITE", snippet: ev.snippet, source_url: ev.source_url } : { text: text(v), label: "FROM_YOU" };
+    if (ev && ev.value !== undefined) return { text: text(v), label: "VERIFIED_ON_SITE", snippet: ev.snippet, source_url: ev.source_url };
+    return { text: text(v), label: earlierFor(version, field, v) ? "EARLIER_VERSION" : "FROM_YOU" };
   });
 }
 
@@ -124,7 +131,7 @@ export function sectionItems(version: IcpVersion, section: IcpSection): DisplayI
       if (c.employees_min === undefined || c.employees_max === undefined) return [];
       const ev = verifiedFor(version, "employees");
       const text = `${c.employees_min} to ${c.employees_max} employees`;
-      return [ev ? { text, label: "VERIFIED_ON_SITE", snippet: ev.snippet, source_url: ev.source_url } : { text, label: "FROM_YOU" }];
+      return [ev ? { text, label: "VERIFIED_ON_SITE", snippet: ev.snippet, source_url: ev.source_url } : { text, label: earlierFor(version, "employees") ? "EARLIER_VERSION" : "FROM_YOU" }];
     }
     case "customer_type": {
       const t = p?.customer_type;
@@ -137,11 +144,16 @@ export function sectionItems(version: IcpVersion, section: IcpSection): DisplayI
 }
 
 export function badgeFor(items: DisplayItem[]): SectionBadge {
+  const counted = items.filter((i) => i.label !== "EARLIER_VERSION"); // values from an earlier method get their own badge, not "From you"
   if (items.length === 0) return "NOT_KNOWN";
-  const verified = items.filter((i) => i.label === "VERIFIED_ON_SITE").length;
-  if (verified === items.length) return "VERIFIED";
+  if (counted.length === 0) return "EARLIER";
+  const verified = counted.filter((i) => i.label === "VERIFIED_ON_SITE").length;
+  if (verified === counted.length) return "VERIFIED";
   return verified === 0 ? "FROM_YOU" : "MIXED";
 }
+
+/** True when some value in the section was saved by an earlier version of the method as an AI guess. */
+export const hasEarlier = (items: DisplayItem[]): boolean => items.some((i) => i.label === "EARLIER_VERSION");
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Editing one section

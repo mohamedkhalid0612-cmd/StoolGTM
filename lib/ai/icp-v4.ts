@@ -256,8 +256,8 @@ export interface GeneratedIcp {
 }
 
 const CUSTOMER_TYPE_WORDS: Record<CustomerType, RegExp> = {
-  B2B: /\b(b2b|business(?:es)?|compan(?:y|ies)|enterprises?|organi[sz]ations?|firms|teams|employers|clients|agencies|merchants|retailers|manufacturers|operators)\b/i,
-  B2C: /\b(b2c|consumers?|shoppers|homeowners|households|families|individuals|people|parents|pet owners|patients|students|travell?ers|guests|members|everyday)\b/i,
+  B2B: /\b(b2b|business(?:es)?|compan(?:y|ies)|enterprises?|organi[sz]ations?|firms|employers|agencies|merchants|retailers|manufacturers|operators)\b/i,
+  B2C: /\b(b2c|consumers?|shoppers|homeowners|households|families|individuals|parents|pet owners|patients|students|travell?ers)\b/i,
   B2B2C: /\bb2b2c\b/i,
   OTHER: /\b(government|public sector|nonprofits?|non-profits?|charit(?:y|ies)|schools?|universities|municipalit(?:y|ies)|councils?|associations?)\b/i,
 };

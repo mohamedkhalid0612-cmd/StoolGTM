@@ -222,11 +222,6 @@ const hasUserItems = (u: UserSectionItems): boolean => u.industries.length > 0 |
 export async function generateIcp(ctx: SessionContext, input: GenerateIcpInput): Promise<GenerateIcpOutcome> {
   const { store } = await getDeps();
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const used =
-    (await store.countAuditEvents(ctx.org.id, "ICP_AUTO_GENERATED", since)) +
-    (await store.countAuditEvents(ctx.org.id, "ICP_REGENERATED_SECTION", since)) +
-    (await store.countAuditEvents(ctx.org.id, "ICP_GENERATION_FAILED", since));
-  if (used >= ICP_GENERATIONS_PER_DAY) throw new ApiError("RATE_LIMITED", "You have reached today's limit for reading your website. Please try again tomorrow, or adjust the ICP by hand.");
 
   const sections = [...new Set(input.sections ?? [])];
   if (sections.length > 0 && input.base_version === undefined) throw new ApiError("VALIDATION_FAILED", "Regenerating a section needs the version it starts from.", { base_version: "Required to regenerate a section" });
@@ -247,6 +242,13 @@ export async function generateIcp(ctx: SessionContext, input: GenerateIcpInput):
 
   const finalize: IcpTaskContext = { user: { industries: user.industries, profile: user.profile }, sections, base_version: input.base_version ?? null };
   const deps = resolveIcpDeps({ orgId: ctx.org.id, userId: ctx.user.id, website: website ?? "", finalize }); // throws AI_NOT_CONFIGURED when the AI is not set up (no audit: nothing was read)
+
+  // M4c audit D10: the daily limit is reserved BEFORE anything is read, so parallel requests and still-pending development tasks all count.
+  // The event is written first and counted afterwards; of several simultaneous requests at most the allowed number get through.
+  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "ICP_GENERATION_STARTED", targetType: "organization", targetId: ctx.org.id });
+  if ((await store.countAuditEvents(ctx.org.id, "ICP_GENERATION_STARTED", since)) > ICP_GENERATIONS_PER_DAY) {
+    throw new ApiError("RATE_LIMITED", "You have reached today's limit for reading your website. Please try again tomorrow, or adjust the ICP by hand.");
+  }
   let result;
   try {
     result = await generateIcpFromWebsite(website, deps, { userPages, warnings, sections, knownCustomerType: base?.profile.customer_type?.value ?? null });

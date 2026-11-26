@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { CircleHelp, Globe, Pencil, RefreshCw, User } from "lucide-react";
 import type { IcpSection, IcpVersion } from "@/lib/contracts/icp";
-import { badgeFor, SECTION_META, sectionItems, type DisplayItem } from "@/lib/ui/icp-sections";
+import { badgeFor, hasEarlier, SECTION_META, sectionItems, type DisplayItem } from "@/lib/ui/icp-sections";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -15,11 +15,15 @@ export function VerifiedBadge() {
 export function FromYouBadge() {
   return <Badge tone="info" icon={User} label="From you" description="You typed or supplied this. It has not been checked against your website." />;
 }
+export function EarlierBadge() {
+  return <Badge tone="warning" icon={CircleHelp} label="From an earlier version, not verified" description="An earlier version of the method saved this without a quote on your website. Read your website again to check it." />;
+}
 export function NotKnownBadge() {
   return <Badge tone="neutral" icon={CircleHelp} label="Not known" description="Your website does not say this and you have not told us yet." />;
 }
 
 function ItemBadge({ item }: { item: DisplayItem }) {
+  if (item.label === "EARLIER_VERSION") return <EarlierBadge />;
   return item.label === "VERIFIED_ON_SITE" ? <VerifiedBadge /> : <FromYouBadge />;
 }
 
@@ -68,6 +72,7 @@ export function IcpSectionCard({
         <div className="flex flex-wrap gap-2">
           {badge === "VERIFIED" || badge === "MIXED" ? <VerifiedBadge /> : null}
           {badge === "FROM_YOU" || badge === "MIXED" ? <FromYouBadge /> : null}
+          {hasEarlier(items) ? <EarlierBadge /> : null}
           {badge === "NOT_KNOWN" ? <NotKnownBadge /> : null}
         </div>
       </div>
@@ -95,7 +100,7 @@ export function IcpSectionCard({
             <li key={`${i.text}-${i.label}`} className="rounded-control border border-line bg-background p-3">
               <p className="flex flex-wrap items-center gap-2 text-base text-ink">
                 <span>{i.text}</span>
-                {badge === "MIXED" ? <ItemBadge item={i} /> : null}
+                {badge === "MIXED" || i.label === "EARLIER_VERSION" ? <ItemBadge item={i} /> : null}
               </p>
               {i.snippet ? (
                 <blockquote className="mt-2 border-l-4 border-line pl-3 text-sm text-muted-aa">

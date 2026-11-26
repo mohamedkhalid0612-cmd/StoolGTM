@@ -12,6 +12,8 @@ import {
   mergeSections,
   missingFor,
   relabelOnSave,
+  sectionCount,
+  unverifiedEarlier,
   splitLines,
   validationFor,
   type IcpBody,
@@ -268,5 +270,22 @@ describe("draft versus complete (decision 4)", () => {
     expect(toIcpState([row(1, false), row(2, true)])).toMatchObject({ current: { version: 2 }, draft: null });
     expect(toIcpState([row(1)])).toMatchObject({ current: { version: 1, complete: true }, draft: null });
     expect(toIcpState([])).toEqual({ current: null, draft: null, versions: [] });
+  });
+});
+
+describe("values an earlier method saved as AI guesses (M4c audit D2)", () => {
+  it("count as neither verified nor From you, so they do not raise the confidence", () => {
+    const body: IcpBody = {
+      criteria: { ...emptyCriteria(), industries: ["Logistics", "Retail"], countries: ["GB"] },
+      profile: emptyProfile(),
+      evidence: [
+        { field: "industries", basis: "stated", value: "Logistics", snippet: "We serve logistics.", source_url: "https://x.example/" },
+        { field: "industries", basis: "inferred", value: "Retail", note: "AI guess" },
+      ],
+    };
+    expect(sectionCount("industries", body)).toEqual({ verified: 1, fromYou: 0 });
+    expect(unverifiedEarlier(body.evidence, "industries", "Retail")).toBe(true);
+    expect(unverifiedEarlier(body.evidence, "industries", "Logistics")).toBe(false);
+    expect(sectionCount("countries", body)).toEqual({ verified: 0, fromYou: 1 }); // no entry at all: the user's own
   });
 });

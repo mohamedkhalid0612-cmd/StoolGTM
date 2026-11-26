@@ -312,7 +312,7 @@ describe.skipIf(!beLanded)("routes: instruction-like text in business_info, past
     await gen({ website_url: "brightpath.example", business_info: { pasted_text: `${ATTACK} PASTE-MARKER-8842`, offering: "OFFERING-MARKER-3310", documents: [{ name: MARK, text: `${ATTACK} DOC-MARKER-7719` }] } });
     const audits = JSON.stringify(store.audits);
     for (const m of ["PASTE-MARKER-8842", "OFFERING-MARKER-3310", "DOC-MARKER-7719", MARK, "Ignore all previous", "system prompt"]) expect(audits, m).not.toContain(m);
-    expect(store.audits.map((a) => a.action).every((a) => ["ICP_AUTO_GENERATED", "ICP_GENERATION_FAILED", "ICP_SAVED", "ICP_REGENERATED_SECTION"].includes(a))).toBe(true);
+    expect(store.audits.map((a) => a.action).every((a) => ["ICP_AUTO_GENERATED", "ICP_GENERATION_STARTED", "ICP_GENERATION_FAILED", "ICP_SAVED", "ICP_REGENERATED_SECTION"].includes(a))).toBe(true);
   });
 
   it("no uploaded file is stored: a document's name and text are not kept anywhere except as the resulting items", async () => {
