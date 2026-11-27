@@ -434,6 +434,7 @@ function fieldsOf(o: Record<string, unknown>): Field[] {
   many("deliverables", o.deliverables, true, true);
   many("value_stack", o.value_stack, true, true);
   many("limitations", o.limitations, false, true);
+  many("to_confirm", o.to_confirm, false, false);
   one("timeframe", o.timeframe, true, false);
   one("pricing_model", o.pricing_model, true, false);
   const rr = o.risk_reversal as Record<string, unknown> | undefined;
@@ -606,7 +607,7 @@ export function buildSafeTemplate(kind: OfferKind, icp: OffersIcp, opts: { avoid
   const type = nextSafeType(opts.avoidRiskType);
   const risk = SAFE_RISK[type] ?? SAFE_RISK.REVISIONS;
   const risk_reversal = { type, description: risk.description, conditions: risk.conditions, requires_approval: true as const, label: GUARANTEE_LABEL as typeof GUARANTEE_LABEL, is_template: true };
-  const common = { icp_version: icp.version };
+  const common = { icp_version: icp.version, to_confirm: ["Add what the project covers", "Add the delivery dates", "Add your price"] };
   if (kind === "NO_BRAINER_A") {
     return {
       kind,

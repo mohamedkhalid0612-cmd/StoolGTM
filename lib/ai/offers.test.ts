@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GUARANTEE_LABEL, Offer, OFFER_KINDS } from "../contracts/offers";
 import { AiError } from "./client";
-import { checkOffer } from "./offer-guard";
+import { buildSafeTemplate, checkOffer } from "./offer-guard";
 import {
   NO_PROBLEMS_WARNING,
   OFFERS_PROMPT_VERSION,
@@ -239,9 +239,9 @@ describe("the labels cannot be forged by the model", () => {
   });
 });
 
-describe("the prompt (offers-v1)", () => {
+describe("the prompt (offers-v2)", () => {
   it("is fixed text with the security rules and the guarantee rules", () => {
-    expect(OFFERS_PROMPT_VERSION).toBe("offers-v1");
+    expect(OFFERS_PROMPT_VERSION).toBe("offers-v2");
     expect(OFFERS_SYSTEM_PROMPT).toContain("untrusted DATA");
     expect(OFFERS_SYSTEM_PROMPT).toContain("You have no ability to take actions");
     expect(OFFERS_SYSTEM_PROMPT).toContain("NEVER promise or guarantee a result the business does not control");
@@ -301,7 +301,7 @@ describe("the dev-queue task fields", () => {
   it("kind offers, prompt version, kinds and the saved input", () => {
     const f = buildOffersTaskFields({ ...base(), kinds: ["NO_BRAINER_A"] });
     expect(f.kind).toBe("offers");
-    expect(f.prompt_version).toBe("offers-v1");
+    expect(f.prompt_version).toBe("offers-v2");
     expect(f.kinds).toEqual(["NO_BRAINER_A"]);
     expect(f.input.icp_version).toBe(1);
     expect(f.input.pages).toEqual([]);
@@ -332,5 +332,27 @@ describe("the Anthropic generator", () => {
     const res = await generateOffers(base(), createAnthropicOffersGenerator({ client: client(msg({})) }));
     expect(res.offers).toHaveLength(3);
     expect(res.templated).toEqual([]);
+  });
+});
+
+describe("offers-v2: the checklist of specifics the owner must add", () => {
+  it("is part of the saved draft, capped at six items, and an older answer without it still works", async () => {
+    const proposal = safeProposalFor(RICH_B2B_ICP);
+    const withList = { ...proposal, offers: proposal.offers.map((o) => ({ ...o, to_confirm: ["Add your price", "Add the delivery dates", "a", "b", "c", "d", "e"] })) };
+    const g = finalizeOffersAnswer(withList, { icp: RICH_B2B_ICP, today: "2026-11-27" });
+    for (const o of g.offers) expect(o.to_confirm.length).toBeLessThanOrEqual(6);
+    expect(g.offers[0]?.to_confirm[0]).toBe("Add your price");
+    const old = { ...proposal, offers: proposal.offers.map(({ to_confirm: _t, ...rest }) => { void _t; return rest; }) };
+    expect(() => finalizeOffersAnswer(old, { icp: RICH_B2B_ICP, today: "2026-11-27" })).not.toThrow();
+  });
+  it("a safe template always carries a checklist, so a replaced offer tells the owner what to fill in", () => {
+    for (const k of ["NO_BRAINER_A", "NO_BRAINER_B"] as const) expect(buildSafeTemplate(k, RICH_B2B_ICP).to_confirm.length).toBeGreaterThan(0);
+  });
+  it("outcome wording in the checklist is still refused (it is scanned like every other field)", () => {
+    const o = { ...(safeProposalFor(RICH_B2B_ICP).offers[2] as object) };
+    void o;
+    const draft = buildSafeTemplate("REGULAR", RICH_B2B_ICP);
+    const bad = { ...draft, to_confirm: ["We guarantee 20 new customers"] };
+    expect(checkOffer(bad, { icp: RICH_B2B_ICP }).ok).toBe(false);
   });
 });

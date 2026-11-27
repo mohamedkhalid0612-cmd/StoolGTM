@@ -249,7 +249,7 @@ export async function editOffer(ctx: SessionContext, id: string, input: EditOffe
   const offer = toOffer(row);
   if (!offer) throw new ApiError("INTERNAL", "This offer could not be read. Please make the offers again.");
 
-  const allowed = new Set(["name", "headline", "description", "customer_benefits", "deliverables", "limitations", "cta", "why_compelling", ...(offer.kind === "NO_BRAINER_A" ? ["promise", "timeframe", "risk_reversal"] : []), ...(offer.kind === "NO_BRAINER_B" ? ["value_stack", "risk_reversal"] : []), ...(offer.kind === "REGULAR" ? ["pricing_model"] : [])]);
+  const allowed = new Set(["name", "headline", "description", "customer_benefits", "deliverables", "limitations", "cta", "why_compelling", "to_confirm", ...(offer.kind === "NO_BRAINER_A" ? ["promise", "timeframe", "risk_reversal"] : []), ...(offer.kind === "NO_BRAINER_B" ? ["value_stack", "risk_reversal"] : []), ...(offer.kind === "REGULAR" ? ["pricing_model"] : [])]);
   const fields: Record<string, string> = {};
   for (const k of Object.keys(input)) if (!allowed.has(k)) fields[k] = "This field does not apply to this kind of offer";
   if (Object.keys(fields).length > 0) throw new ApiError("VALIDATION_FAILED", "Some fields do not apply to this offer.", fields);

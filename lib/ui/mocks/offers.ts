@@ -54,6 +54,7 @@ export function buildOffers(icp: IcpVersion, run: number, now = new Date().toISO
       customer_benefits: [`Addresses ${pain.toLowerCase()}`, "One clear owner on our side", "A plan you approve before work starts"],
       deliverables: [what, "A written brief you approve", "A hand-over session"],
       limitations: ["Works best when you can give feedback within two working days", "Does not cover work outside the agreed brief"],
+      to_confirm: ["Add your price", "Add the delivery dates"],
       cta: "Book a 30-minute call to agree the brief.",
       why_compelling: "It starts from the problem your customers already have, and you approve the brief before anything is built.",
       based_on: basedOn,
@@ -75,6 +76,7 @@ export function buildOffers(icp: IcpVersion, run: number, now = new Date().toISO
       customer_benefits: ["Low commitment to start", "See how we work before you decide"],
       deliverables: ["Review or pilot as agreed", "A short report"],
       limitations: ["Only one pilot or audit per customer"],
+      to_confirm: ["Add your price", "Add the delivery dates"],
       cta: "Ask for your free review.",
       based_on: [...basis("offering", p?.offering), ...basis("objections", p?.objections)],
       risk_reversal: {
@@ -94,6 +96,7 @@ export function buildOffers(icp: IcpVersion, run: number, now = new Date().toISO
       customer_benefits: ["Predictable scope and schedule", "Regular progress updates"],
       deliverables: [what, "Monthly progress review"],
       limitations: ["Scope changes are agreed in writing"],
+      to_confirm: ["Add your price", "Add the delivery dates"],
       cta: "Request a proposal.",
       why_compelling: "A realistic, sustainable offer without special conditions.",
       based_on: basis("offering", p?.offering),

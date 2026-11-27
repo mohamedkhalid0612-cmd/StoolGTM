@@ -1,5 +1,5 @@
 /**
- * Offers from the verified ICP (CR-007, M4d). Prompt version `offers-v1`.
+ * Offers from the verified ICP (CR-007, M4d). Prompt version `offers-v2` (v2: precise wording and a to_confirm checklist).
  *
  *   ICP (untrusted DATA in marked blocks) -> the model proposes up to three offers (no tools, JSON only) ->
  *   CODE checks every proposal (offer-guard.ts) -> a rejected kind is asked again ONCE with the reason ->
@@ -36,7 +36,7 @@ import {
 
 export type { OfferDraft, OffersIcp } from "./offer-guard";
 
-export const OFFERS_PROMPT_VERSION = "offers-v1";
+export const OFFERS_PROMPT_VERSION = "offers-v2";
 export const OFFERS_MAX_TOKENS = 6000;
 /** Shown when the ICP states no customer problem and no desired outcome (decision 6). The backend adds it to the response. */
 export const NO_PROBLEMS_WARNING = "Your ICP has no stated customer problems, so these offers are built from what you sell. Add problems to your ICP for sharper offers.";
@@ -122,6 +122,8 @@ export const OfferProposalItem = z.object({
   pricing_model: Text.nullable(),
   risk_reversal: z.object({ type: RiskReversalType, description: Text, conditions: TextList }).nullable(),
   based_on: z.array(OfferBasis.extend({ text: Text })).max(12),
+  /** Specifics the owner must add (price, dates, rounds ...). Absent in older answers. */
+  to_confirm: TextList.optional(),
 });
 export type OfferProposalItem = z.infer<typeof OfferProposalItem>;
 
@@ -143,6 +145,16 @@ WHAT TO MAKE (only the kinds listed after "Kinds wanted" in the user message):
 - NO_BRAINER_B (Reduced-Risk / Value-Stacked): a DIFFERENT strategy from A. For example a free audit, a paid pilot credited to the full price, milestone payments, or a value stack. Fields: name, headline, description, value_stack (the stacked items, at least one), customer_benefits, deliverables, limitations, cta, why_compelling, risk_reversal.
 - REGULAR (Standard Offer): realistic and sustainable, an equal alternative, with NO aggressive risk reversal (set risk_reversal to null). Fields: name, headline, description, customer_benefits, deliverables, limitations, cta, why_compelling, pricing_model.
 - Fields that do not belong to a kind are null or an empty list. Keep every text short and plain: name up to 100 characters, headline up to 200, description up to 800, promise up to 400, each list item up to 200 characters (benefits and limitations: up to 6 items; deliverables and value_stack: up to 8), cta up to 150, why_compelling up to 400.
+
+PRECISION (an offer must read as specific and trustworthy to the customer and to the owner, never vague):
+- description: three or four short sentences. Say WHO it is for (use the customer type, industries and countries in the ICP, for example "for B2B startups in India, the UAE and Malaysia"), WHAT they get, HOW it works in order (first, then, finally) and what the customer does.
+- headline: say what the customer gets, in plain words. No slogans and no empty adjectives ("seamless", "best", "world-class", "powerful", "clear", "consistent", "dependable").
+- deliverables: one item per thing, in the order it is delivered. Each names the thing and what it contains or what it is for, for example "Competitor audit: a written comparison of your online presence with the competitors you choose". Use only what the business sells (the OFFERING items).
+- customer_benefits: concrete things the customer can see or use, tied to a deliverable. Not feelings and not slogans.
+- limitations: what is NOT included, and what the customer must provide (materials, approvals, access, timely feedback).
+- cta: the exact next step and who takes it, for example "Book a call with us to scope the audit".
+- risk_reversal conditions: who does what by when, written so the customer can check them. Digits are allowed there.
+- to_confirm (every kind): two to five short items naming the specifics the owner must fill in before the offer is used, because the ICP does not state them: the price, the delivery dates or duration, the number of revision rounds, what a pilot covers, who the contact is. Each starts with "Add". NEVER fill these in yourself and never invent a number: a gap goes into to_confirm, not into a vague promise.
 
 RULES FOR EVERY OFFER (code checks all of them and rejects an offer that breaks one):
 - NEVER promise or guarantee a result the business does not control: revenue, sales, income, profit, ROI, number of customers or leads or bookings, search rankings or positions, traffic, "double" or "10x" or any multiplier, or any result that depends on the customer's budget, market or sales process. Promise only what the business does: deliverables, timelines, revisions, quality checks, support, a refund window, a credit, a free audit, a pilot.
@@ -279,6 +291,7 @@ function toDraft(p: OfferProposalItem, version: number): { draft: OfferDraft } |
     cta: p.cta,
     why_compelling: orUndef(p.why_compelling),
     based_on: p.based_on.slice(0, 6),
+    to_confirm: list(p.to_confirm ?? [], 6),
   };
   const rr = p.risk_reversal ? { type: p.risk_reversal.type, description: p.risk_reversal.description, conditions: list(p.risk_reversal.conditions, 6), requires_approval: true, label: GUARANTEE_LABEL } : undefined;
   const candidate =

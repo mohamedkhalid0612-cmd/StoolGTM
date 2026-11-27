@@ -127,6 +127,7 @@ export function OfferEditor({
         </fieldset>
       )}
       <TextAreaField label="Limitations" hint="One per line." value={d.limitations} onChange={(e) => set("limitations", e.target.value)} {...f("limitations")} />
+      <TextAreaField label="Fill these in before you use this offer" hint="One per line. Delete a line once you have added that detail to the offer." value={d.to_confirm} onChange={(e) => set("to_confirm", e.target.value)} {...f("to_confirm")} />
       <TextField label="Call to action" value={d.cta} onChange={(e) => set("cta", e.target.value)} maxLength={150} {...f("cta")} />
       <TextAreaField label="Why it is attractive (optional)" value={d.why_compelling} onChange={(e) => set("why_compelling", e.target.value)} maxLength={400} {...f("why_compelling")} />
       <div className="flex flex-wrap gap-3">

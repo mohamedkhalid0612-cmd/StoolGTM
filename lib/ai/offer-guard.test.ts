@@ -252,7 +252,7 @@ const based = [{ section: "pain_points" as const, text: "Paid ads cost too much 
 function offerA(over: Record<string, unknown> = {}): OfferDraft {
   return {
     kind: "NO_BRAINER_A",
-    icp_version: 1,
+    icp_version: 1, to_confirm: [],
     name: "Lead Quality Starter",
     headline: "A clear plan for the logistics buyers you want",
     description: "We rebuild your campaign setup around qualified enquiries.",
@@ -270,7 +270,7 @@ function offerA(over: Record<string, unknown> = {}): OfferDraft {
 function offerB(over: Record<string, unknown> = {}): OfferDraft {
   return {
     kind: "NO_BRAINER_B",
-    icp_version: 1,
+    icp_version: 1, to_confirm: [],
     name: "Pilot First Package",
     headline: "Start with a small paid pilot",
     description: "A different way in.",
@@ -285,7 +285,7 @@ function offerB(over: Record<string, unknown> = {}): OfferDraft {
   } as OfferDraft;
 }
 function regular(over: Record<string, unknown> = {}): OfferDraft {
-  return { kind: "REGULAR", icp_version: 1, name: "Monthly Partner", headline: "Ongoing work on a rolling contract", description: "Standard work.", customer_benefits: [], deliverables: ["Monthly reporting"], limitations: [], cta: "Get in touch", based_on: [], pricing_model: null, ...over } as OfferDraft;
+  return { kind: "REGULAR", icp_version: 1, to_confirm: [], name: "Monthly Partner", headline: "Ongoing work on a rolling contract", description: "Standard work.", customer_benefits: [], deliverables: ["Monthly reporting"], limitations: [], cta: "Get in touch", based_on: [], pricing_model: null, ...over } as OfferDraft;
 }
 const rr = (over: Record<string, unknown>) => ({ ...((offerA() as { risk_reversal: object }).risk_reversal), ...over });
 const codes = (o: OfferDraft, opts?: Parameters<typeof checkOffer>[2], c = ctx) => checkOffer(o, c, opts).problems.map((p) => p.code);

@@ -62,7 +62,7 @@ export function offerToText(offer: Offer, notice: string, guaranteeLabel: string
     lines.push("", `Pricing: ${offer.pricing_model}`);
   }
   if (offer.why_compelling) lines.push("", `Why it is attractive: ${offer.why_compelling}`);
-  lines.push(...bullets("Limitations", offer.limitations), "", `Next step: ${offer.cta}`, "", notice);
+  lines.push(...bullets("Limitations", offer.limitations), ...bullets("Fill these in before you use this offer", offer.to_confirm ?? []), "", `Next step: ${offer.cta}`, "", notice);
   return lines.join("\n");
 }
 
@@ -81,6 +81,8 @@ export interface OfferDraft {
   customer_benefits: string;
   deliverables: string;
   limitations: string;
+  /** Specifics the owner must add before the offer is used, one per line (the owner removes a line once it is filled in). */
+  to_confirm: string;
   cta: string;
   why_compelling: string;
   promise: string;
@@ -101,6 +103,7 @@ export function draftFrom(offer: Offer): OfferDraft {
     customer_benefits: toLines(offer.customer_benefits),
     deliverables: toLines(offer.deliverables),
     limitations: toLines(offer.limitations),
+    to_confirm: toLines(offer.to_confirm ?? []),
     cta: offer.cta,
     why_compelling: offer.why_compelling ?? "",
     promise: offer.kind === "NO_BRAINER_A" ? offer.promise : "",
@@ -126,13 +129,14 @@ export function editFromDraft(offer: Offer, d: OfferDraft): EditOfferInput {
   text("description", offer.description);
   text("cta", offer.cta);
   if (d.why_compelling.trim() !== (offer.why_compelling ?? "") && d.why_compelling.trim() !== "") out.why_compelling = d.why_compelling.trim();
-  const list = (key: "customer_benefits" | "deliverables" | "limitations", cur: readonly string[]) => {
+  const list = (key: "customer_benefits" | "deliverables" | "limitations" | "to_confirm", cur: readonly string[]) => {
     const next = fromLines(d[key]);
     if (!same(next, cur)) out[key] = next;
   };
   list("customer_benefits", offer.customer_benefits);
   list("deliverables", offer.deliverables);
   list("limitations", offer.limitations);
+  list("to_confirm", offer.to_confirm ?? []);
   if (offer.kind === "NO_BRAINER_A") {
     if (d.promise.trim() !== offer.promise) out.promise = d.promise.trim();
     if (d.timeframe.trim() !== (offer.timeframe ?? "") && d.timeframe.trim() !== "") out.timeframe = d.timeframe.trim();
@@ -164,6 +168,7 @@ export function draftFieldFor(serverField: string): keyof OfferDraft | null {
     customer_benefits: "customer_benefits",
     deliverables: "deliverables",
     limitations: "limitations",
+    to_confirm: "to_confirm",
     cta: "cta",
     why_compelling: "why_compelling",
     promise: "promise",

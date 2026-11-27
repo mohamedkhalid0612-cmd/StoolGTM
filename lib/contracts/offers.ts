@@ -87,6 +87,11 @@ const common = {
   cta: z.string().trim().min(1).max(150),
   why_compelling: z.string().trim().max(400).optional(),
   based_on: z.array(OfferBasis).max(6).default([]),
+  /**
+   * Specifics the ICP does not state and the owner must add before the offer is used (a price, delivery dates, the number of revision
+   * rounds, what a pilot covers). The AI lists them instead of inventing them or hiding the gap behind a vague promise. Shown on the card.
+   */
+  to_confirm: list(6, 200),
 };
 
 /** No-Brainer A: built around the customer's most important problem and desired outcome. */
@@ -189,6 +194,8 @@ export const EditOfferInput = z
     why_compelling: z.string().trim().max(400).optional(),
     promise: z.string().trim().min(1).max(400).optional(),
     timeframe: z.string().trim().max(100).optional(),
+    /** The owner removes an item once the specific is filled in. */
+    to_confirm: z.array(z.string().trim().min(1).max(200)).max(6).optional(),
     value_stack: z.array(z.string().trim().min(1).max(200)).min(1).max(8).optional(),
     pricing_model: z.string().trim().max(300).nullable().optional(),
     /** The label and the approval flag are never sent: the server sets them. */

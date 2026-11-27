@@ -180,6 +180,17 @@ export function OfferCard({
               </div>
             ) : null}
             <List title="Limitations" items={offer.limitations} />
+            {(offer.to_confirm ?? []).length > 0 ? (
+              <div className="rounded-control border border-line bg-background p-4 text-sm text-ink">
+                <p className="font-medium">Fill these in before you use this offer</p>
+                <p className="mt-1 text-muted-aa">Your ICP does not state these, so they are left for you instead of guessed.</p>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {(offer.to_confirm ?? []).map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <div>
               <h4 className="mb-1 text-sm font-medium text-ink">Next step for the customer</h4>
               <p className="text-sm text-ink">{offer.cta}</p>

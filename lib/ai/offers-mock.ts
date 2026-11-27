@@ -70,7 +70,7 @@ const basis = (icp: OffersIcp, ...picks: [keyof NonNullable<OffersIcp["profile"]
     return item ? [{ section: section as "pain_points", text: item.text }] : [];
   });
 
-const blank = { promise: null, timeframe: null, value_stack: [] as string[], pricing_model: null, risk_reversal: null, why_compelling: null as string | null };
+const blank = { promise: null, timeframe: null, value_stack: [] as string[], pricing_model: null, risk_reversal: null, why_compelling: null as string | null, to_confirm: ["Add your price", "Add the delivery dates"] };
 
 /** A safe proposal for any ICP: honest wording, no guarantee of a result, no number outside the risk reversal, pricing only from a From you item. */
 export function safeProposalFor(icp: OffersIcp): OffersProposal {
