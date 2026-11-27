@@ -42,6 +42,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-032 | AC16 no `STALE_EVIDENCE` log event; sub-domain company got no facts | PRD events and mock matching | #logging |
 | ERR-CO-033 | `lib/ai/dev-queue-fs.ts imports node:fs` (security static review) | Two briefs collided | #security-review |
 | ERR-CO-034 | `Intl.DisplayNames` returned "UK" and "ZZ"; broad service words outranked core services | CR-005 narrowing | #intl #ranking |
+| ERR-CO-035 | A guard rule never fired after a Python edit (backspace character in a regex) | `\b` in a non-raw Python string | #process #python #regex |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -566,6 +567,18 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | (1) Intl accepts non-country region codes. (2) Phrase counting is too strict for reworded names. |
 | Fix | (1) A fixed list of non-country codes is excluded, "Unknown Region" is rejected, UK maps to GB. (2) A name is counted by its key words: the lowest total among them, so a common word cannot inflate it. |
 | Prevention | Test code lists with the odd cases (UK, EU, ZZ); show the counts on the page so a wrong ranking is visible |
+
+### ERR-CO-035: A backspace character in a regex after a Python edit (the guard silently never matched)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-27 |
+| Milestone | M4d |
+| Reported by | Coordinator |
+| Tags | #process #python #regex |
+| Symptom | A guard rule added through a Python script never fired: "We never miss a deadline and guarantee more sales" was still accepted. No error anywhere. |
+| Root cause | In a non-raw Python string, `` is the BACKSPACE character (0x08), not a regex word boundary, so the written regex required a backspace character after the match. The earlier ERR-CO-019 (escaped Python strings) in another form. |
+| Fix | Replaced the control character by a real backslash-b; found by printing the function's `negatedAt` inputs and the raw bytes of the line (`od -c`). |
+| Prevention | Write regexes with the Write or Edit tool, or in a raw Python string (r"...") or with chr(92); after a scripted edit, search the file for control characters (`s.count(chr(8))`) and always add a test for the new rule. |
 
 ## Frontend (ERR-FE-xxx)
 

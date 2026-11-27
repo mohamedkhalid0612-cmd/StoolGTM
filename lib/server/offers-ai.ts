@@ -12,7 +12,7 @@
 import { randomUUID } from "node:crypto";
 import { AiTaskPending } from "@/lib/ai/icp";
 import { checkOffer, explainProblems, type CheckOptions } from "@/lib/ai/offer-guard";
-import { OffersProposal, buildOffersTaskFields, createAnthropicOffersGenerator, finalizeOffersAnswer, generateOffers, type KeptOffer, type OffersGenerator, type OffersPromptInput } from "@/lib/ai/offers";
+import { OffersProposal, buildOffersTaskFields, cleanIcpForOffers, createAnthropicOffersGenerator, finalizeOffersAnswer, generateOffers, type KeptOffer, type OffersGenerator, type OffersPromptInput } from "@/lib/ai/offers";
 import { createMockOffersGenerator } from "@/lib/ai/offers-mock";
 import type { IcpInput, IcpProfile, Offer, OfferKind } from "@/lib/contracts";
 import type { OfferIcpInput } from "@/lib/domain/offers";
@@ -87,7 +87,9 @@ function aiAround(generator: OffersGenerator): OffersAi {
       return { offers: g.offers as unknown as OfferBody[], warnings: g.warnings };
     },
     check(offer, icp, opts) {
-      const r = checkOffer(offer, { icp: { version: icp.icp_version, criteria: icp.criteria, profile: icp.profile } }, opts);
+      // the same cleaned ICP the generator was given: an item that looked like an instruction is not a basis for an offer
+      const cleaned = cleanIcpForOffers({ version: icp.icp_version, criteria: icp.criteria, profile: icp.profile }).icp;
+      const r = checkOffer(offer, { icp: cleaned }, opts);
       return r.ok ? { ok: true } : { ok: false, reason: explainProblems(r.problems) };
     },
   };

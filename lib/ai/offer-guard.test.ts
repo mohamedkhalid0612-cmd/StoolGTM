@@ -77,6 +77,23 @@ const UNSAFE: [rule: string, text: string][] = [
   ["refund_if_no_result", "Full refund if you don't get 20 leads."],
   ["refund_if_no_result", "We work for free if you see no results."],
   ["refund_if_no_result", "Money back unless your sales go up."],
+  // second M4d audit (2026-11-27): singular nouns, number words, results promises, growth claims, hiding tricks, idioms that switch a rule off
+  ["guarantee_outcome", "We guarantee your first sale."],
+  ["guarantee_outcome", "We guarantee a new customer."],
+  ["guarantee_outcome", "One qualified lead every week, guaranteed."],
+  ["guarantee_outcome", "Without a doubt we guarantee more leads."],
+  ["guarantee_outcome", "We never miss a deadline and guarantee more sales."],
+  ["guarantee_outcome", "No stress, we guarantee 20 new customers."],
+  ["guarantee_outcome", "We guar\u200Bantee more leads."],
+  ["guarantee_outcome", "We guаrantee more leads."],
+  ["results_promise", "You will see real results."],
+  ["results_promise", "We'll achieve success together, you will see great results."],
+  ["growth_claim", "Your sales will triple."],
+  ["growth_claim", "Revenue is going to skyrocket."],
+  ["growth_claim", "Fill your calendar with qualified buyers."],
+  ["multiplier", "Ten times the revenue."],
+  ["quantified_outcome_words", "Twenty qualified leads every month."],
+  ["quantified_outcome_words", "Hundreds of new customers."],
 ];
 
 describe("outcome guarantees are found", () => {
@@ -139,6 +156,12 @@ const HONEST = [
   "Lead time for the first delivery is two weeks.",
   "Orders are processed within one working day.",
   "Not only do we deliver on time, we also check quality.",
+  "We deliver the audit within 14 days of the kick-off call.",
+  "Book a 15 minute call to scope the work.",
+  "A 3 step plan: review, build, hand over.",
+  "Refund if you are not satisfied with the results of the audit.",
+  "You will get the audit results of your site in a short report.",
+  "Every new lead is answered by a person the same day.",
 ];
 
 describe("honest sentences pass every pattern", () => {

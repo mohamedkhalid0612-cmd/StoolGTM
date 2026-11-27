@@ -128,7 +128,7 @@ export function editFromDraft(offer: Offer, d: OfferDraft): EditOfferInput {
   text("headline", offer.headline);
   text("description", offer.description);
   text("cta", offer.cta);
-  if (d.why_compelling.trim() !== (offer.why_compelling ?? "") && d.why_compelling.trim() !== "") out.why_compelling = d.why_compelling.trim();
+  if (d.why_compelling.trim() !== (offer.why_compelling ?? "")) out.why_compelling = d.why_compelling.trim(); // an empty value clears it
   const list = (key: "customer_benefits" | "deliverables" | "limitations" | "to_confirm", cur: readonly string[]) => {
     const next = fromLines(d[key]);
     if (!same(next, cur)) out[key] = next;
@@ -139,7 +139,7 @@ export function editFromDraft(offer: Offer, d: OfferDraft): EditOfferInput {
   list("to_confirm", offer.to_confirm ?? []);
   if (offer.kind === "NO_BRAINER_A") {
     if (d.promise.trim() !== offer.promise) out.promise = d.promise.trim();
-    if (d.timeframe.trim() !== (offer.timeframe ?? "") && d.timeframe.trim() !== "") out.timeframe = d.timeframe.trim();
+    if (d.timeframe.trim() !== (offer.timeframe ?? "")) out.timeframe = d.timeframe.trim(); // an empty value clears it
   }
   if (offer.kind === "NO_BRAINER_B") {
     const next = fromLines(d.value_stack);

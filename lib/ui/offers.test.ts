@@ -7,7 +7,7 @@ import { createHandlers } from "./mocks/handlers";
 import { createMockDb } from "./mocks/state";
 import { seedM4d, UNSAFE_REASON } from "./mocks/offers";
 import { draftFrom, editFromDraft, fromLines, needsPricing, offerToText, orderedOffers } from "./offers";
-import { generateOffersAndWait } from "./offers-generate";
+import { generateOffersAndWait, pendingOffersTask, resumeOffersTask } from "./offers-generate";
 
 const db = createMockDb({ signedIn: true });
 const server = setupServer(...createHandlers(db));
@@ -146,5 +146,65 @@ describe("helpers", () => {
   it("shows offer text as text: markup in a name stays inert text in the copy", () => {
     const text = offerToText({ kind: "REGULAR", name: "<img src=x onerror=alert(1)>", headline: "h", description: "d", customer_benefits: [], deliverables: [], limitations: [], cta: "c", pricing_model: null } as never, "n", "g");
     expect(text).toContain("<img src=x onerror=alert(1)>");
+  });
+});
+
+describe("M4d audit fixes: a reload while the AI step runs, and clearing a field", () => {
+  const TASK = "6f1c1d5e-1b1c-4c53-9d0a-0f7d0a2f9b11";
+  let store: Record<string, string>;
+  beforeEach(() => {
+    store = {};
+    Object.defineProperty(globalThis, "sessionStorage", {
+      configurable: true,
+      value: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => void (store[k] = v), removeItem: (k: string) => void delete store[k] },
+    });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, "sessionStorage");
+  });
+
+  it("remembers the waiting task, and a reload picks it up again instead of starting a second request", async () => {
+    await api.generateOffers({}); // three valid offers exist in the mock database
+    const done = { icp_version: 1, offers: (await api.getOffers()).offers, warnings: [] };
+    expect(done.offers).toHaveLength(3);
+    server.use(
+      http.post("*/api/offers/generate", () => HttpResponse.json({ status: "waiting_for_ai", task_id: TASK, message: "Waiting" }, { status: 202 })),
+      http.get("*/api/offers/generate/:id", () => HttpResponse.json({ status: "waiting_for_ai", task_id: TASK, message: "Waiting" })),
+    );
+    // the first page starts the request and is "closed" while it waits
+    const first = generateOffersAndWait({}, undefined, { sleep: () => new Promise((r) => setTimeout(r, 5)), maxMs: 40 });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(pendingOffersTask()).toBe(TASK);
+    await first.catch(() => undefined);
+    store["offers-pending-task"] = TASK; // (the first page was reloaded before it finished)
+    // the new page resumes: no POST this time
+    let posts = 0;
+    server.use(
+      http.post("*/api/offers/generate", () => {
+        posts += 1;
+        return HttpResponse.json({ status: "waiting_for_ai", task_id: "x", message: "no" }, { status: 202 });
+      }),
+      http.get("*/api/offers/generate/:id", () => HttpResponse.json({ status: "done", ...done })),
+    );
+    const res = await resumeOffersTask(undefined, { sleep: async () => undefined });
+    expect(res?.offers).toHaveLength(3);
+    expect(posts).toBe(0);
+    expect(pendingOffersTask()).toBeNull(); // done: nothing left to resume
+  });
+
+  it("returns nothing when no task is waiting, and forgets a task that no longer exists", async () => {
+    expect(await resumeOffersTask(undefined, { sleep: async () => undefined })).toBeNull();
+    store["offers-pending-task"] = TASK;
+    server.use(http.get("*/api/offers/generate/:id", () => HttpResponse.json({ error: { code: "NOT_FOUND", message: "Not found" } }, { status: 404 })));
+    expect(await resumeOffersTask(undefined, { sleep: async () => undefined })).toBeNull();
+    expect(pendingOffersTask()).toBeNull();
+  });
+
+  it("emptying the timeframe or the 'why it is attractive' line sends an empty value so it is cleared", async () => {
+    await api.generateOffers({});
+    const a = (await api.getOffers()).offers.find((o) => o.kind === "NO_BRAINER_A")!;
+    const d = draftFrom(a);
+    expect(editFromDraft(a, { ...d, timeframe: "", why_compelling: "" })).toMatchObject({ timeframe: "", why_compelling: "" });
+    expect(editFromDraft(a, d)).toEqual({});
   });
 });

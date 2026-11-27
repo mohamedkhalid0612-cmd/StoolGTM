@@ -98,10 +98,25 @@ interface Finalize {
   ai: OffersAi;
 }
 
+/** The offers of this ICP version that are NOT being regenerated (name, headline and risk reversal type), so a new one differs from them. */
+function keptOffers(rows: readonly OfferRow[], version: number, kinds: readonly OfferKind[]): { kind: OfferKind; name: string; headline: string; risk_reversal?: { type: never } }[] {
+  return rows
+    .filter((r) => r.icp_version === version && !kinds.includes(r.kind))
+    .map((r) => {
+      const c = r.content as unknown as { name?: string; headline?: string; risk_reversal?: { type?: string } };
+      return { kind: r.kind, name: String(c.name ?? ""), headline: String(c.headline ?? ""), ...(c.risk_reversal?.type ? { risk_reversal: { type: c.risk_reversal.type as never } } : {}) };
+    });
+}
+
 /** Saves a verified answer: replaces the offers of these kinds for the ICP version and records one audit event without any offer text. */
 async function saveGenerated(ctx: SessionContext, f: Finalize): Promise<GenerateOffersResponse> {
   const { store } = await getDeps();
   const prepared = prepare(f.result, f.icp, f.kinds, f.ai, new Date().toISOString());
+  // M4d audit: regenerating the selected offer replaces it with a new row, so the selection no longer points at anything. Say so, instead of silently losing it.
+  const before = await store.listOffers(ctx.org.id);
+  const chosen = currentSelection(await store.listSelections(ctx.org.id, f.icp.icp_version), f.icp.icp_version);
+  const chosenKind = chosen ? before.find((r) => r.id === chosen.offer_id)?.kind : undefined;
+  const selectionReplaced = !!chosenKind && f.kinds.includes(chosenKind);
   await store.replaceOffers(ctx.org.id, f.icp.icp_version, f.kinds, prepared, ctx.user.id);
   const rows = (await store.listOffers(ctx.org.id)).filter((r) => r.icp_version === f.icp.icp_version);
   const offers = rows.map(toOffer).filter((o): o is Offer => o !== null);
@@ -112,9 +127,10 @@ async function saveGenerated(ctx: SessionContext, f: Finalize): Promise<Generate
     action: "OFFERS_GENERATED",
     targetType: "icp_version",
     targetId: String(f.icp.icp_version),
-    details: { icp_version: f.icp.icp_version, kinds: f.kinds, templates },
+    details: { icp_version: f.icp.icp_version, kinds: f.kinds, templates, ...(selectionReplaced ? { selection_replaced: true } : {}) },
   });
   const warnings = [...f.result.warnings];
+  if (selectionReplaced) warnings.push("The offer you had chosen was replaced, so please choose your offer again.");
   if (!f.icp.hasProblems && !warnings.includes(NO_PROBLEMS_WARNING)) warnings.push(NO_PROBLEMS_WARNING);
   const order = new Map(["NO_BRAINER_A", "NO_BRAINER_B", "REGULAR"].map((k, i) => [k, i]));
   offers.sort((a, b) => (order.get(a.kind) ?? 0) - (order.get(b.kind) ?? 0));
@@ -139,13 +155,7 @@ export async function generateOffers(ctx: SessionContext, input: GenerateOffersI
   const kinds = kindsToMake(input.kinds);
   if (!canRegenerate(kinds, await store.listOffers(ctx.org.id), icp.icp_version)) throw new ApiError("CONFLICT", "Make all three offers first, then regenerate single ones.");
 
-  // The offers that stay as they are (a single-kind regenerate): the new one must differ from them.
-  const keep = (await store.listOffers(ctx.org.id))
-    .filter((r) => r.icp_version === icp.icp_version && !kinds.includes(r.kind))
-    .map((r) => {
-      const c = r.content as unknown as { name?: string; headline?: string; risk_reversal?: { type?: string } };
-      return { kind: r.kind, name: String(c.name ?? ""), headline: String(c.headline ?? ""), ...(c.risk_reversal?.type ? { risk_reversal: { type: c.risk_reversal.type as never } } : {}) };
-    });
+  const keep = keptOffers(await store.listOffers(ctx.org.id), icp.icp_version, kinds); // the offers that stay as they are: the new one must differ from them
   const aiInput: OffersAiInput = { icp_version: icp.icp_version, criteria: icp.criteria, profile: icp.profile, kinds, today: new Date().toISOString().slice(0, 10), ...(keep.length > 0 ? { keep } : {}) };
   const ai = resolveOffersAi({ orgId: ctx.org.id, userId: ctx.user.id, icpVersion: icp.icp_version, kinds }); // AI_NOT_CONFIGURED before anything is counted
 
@@ -218,13 +228,17 @@ export async function getOffersTask(ctx: SessionContext, taskId: string): Promis
     return pending();
   }
   if (raw === null) return pending();
+  const requested = task.offers.kinds as OfferKind[];
+  const changedSince = (await store.listOffers(ctx.org.id)).some((r) => r.icp_version === version && requested.includes(r.kind) && r.updated_at > task.created_at);
+  if (changedSince) return { status: "failed", error: { code: "CONFLICT", message: "Your offers changed after this request was made, so this answer was not used. Ask again if you still want new offers." } };
   if (finalizing.has(task.id)) return pending();
   finalizing.add(task.id);
   try {
     const started = Date.now();
-    const kinds = task.offers.kinds as OfferKind[];
+    const kinds = requested;
     const ai = resolveOffersAi({ orgId: ctx.org.id, userId: ctx.user.id, icpVersion: version, kinds });
-    const aiInput: OffersAiInput = { icp_version: version, criteria: icp.criteria, profile: icp.profile, kinds, today: task.input.today };
+    const keep = keptOffers(await store.listOffers(ctx.org.id), version, kinds);
+    const aiInput: OffersAiInput = { icp_version: version, criteria: icp.criteria, profile: icp.profile, kinds, today: task.input.today, ...(keep.length > 0 ? { keep } : {}) };
     let saved: GenerateOffersResponse;
     try {
       const result = ai.verify(raw, aiInput);
@@ -274,7 +288,13 @@ export async function editOffer(ctx: SessionContext, id: string, input: EditOffe
   const own = versions.find((v) => v.version === offer.icp_version);
   const icp = own ? icpToOfferInput(own) : null;
   if (!icp) throw new ApiError("INTERNAL", "This offer could not be checked. Please make the offers again.");
-  const verdict = resolveOffersAi({ orgId: ctx.org.id, userId: ctx.user.id, icpVersion: offer.icp_version, kinds: [offer.kind] }).check(parsed.data, icp, { source: "user" });
+  // The other no-brainer of the same ICP version: an edit must not make A and B the same (name, headline or risk reversal type).
+  const otherKind: OfferKind | null = offer.kind === "NO_BRAINER_A" ? "NO_BRAINER_B" : offer.kind === "NO_BRAINER_B" ? "NO_BRAINER_A" : null;
+  const counterpart = otherKind ? keptOffers(await store.listOffers(ctx.org.id), offer.icp_version, [offer.kind]).find((k) => k.kind === otherKind) : undefined;
+  const verdict = resolveOffersAi({ orgId: ctx.org.id, userId: ctx.user.id, icpVersion: offer.icp_version, kinds: [offer.kind] }).check(parsed.data, icp, {
+    source: "user",
+    ...(counterpart ? { counterpart } : {}),
+  });
   if (!verdict.ok) throw new ApiError("VALIDATION_FAILED", verdict.reason, { _: verdict.reason }); // refused: nothing is saved
 
   const saved = await store.updateOffer(ctx.org.id, id, contentOf(parsed.data));

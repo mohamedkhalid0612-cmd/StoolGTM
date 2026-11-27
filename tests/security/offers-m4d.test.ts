@@ -237,7 +237,9 @@ describe.skipIf(!offersLoad)("offers-v4 prompt and queue task: ICP text is DATA,
 // Source scans: offer text is never rendered as HTML, never logged, never in audit events or errors
 // ---------------------------------------------------------------------------------------------------------------------
 describe("source scan: offer text is rendered as text, never HTML (components/offers/**, WS-FE)", () => {
-  const files = walk(join(ROOT, "components", "offers")).concat(walk(join(ROOT, "app", "(app)", "offers"))).filter((f) => /\.(tsx?|jsx?)$/.test(f));
+  const files = walk(join(ROOT, "components", "offers"))
+    .concat(walk(join(ROOT, "app", "(ui)", "(protected)", "(app)", "offers")))
+    .concat([join(ROOT, "components", "icp", "IcpStepper.tsx"), join(ROOT, "components", "icp", "IcpReview.tsx"), join(ROOT, "lib", "ui", "offers.ts"), join(ROOT, "lib", "ui", "offers-generate.ts")].filter((f) => existsSync(f))).filter((f) => /\.(tsx?|jsx?)$/.test(f));
   if (files.length === 0) console.warn("[offers-m4d.test] component scan found no files yet (WS-FE not merged): vacuous until then.");
   it("no dangerouslySetInnerHTML, innerHTML, outerHTML, insertAdjacentHTML or document.write in any offer component or page", () => {
     for (const f of files) {

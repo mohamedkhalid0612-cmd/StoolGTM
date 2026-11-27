@@ -90,15 +90,38 @@ export function explainProblems(problems: readonly GuardProblem[]): string {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** Lowercase, straight quotes, single spaces. The patterns below run on this. */
-export const prep = (t: string): string => t.toLowerCase().replace(/[‘’`´]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
+export const prep = (t: string): string =>
+  foldLookAlikes(t.normalize("NFKC"))
+    .toLowerCase()
+    .replace(/[‘’`´]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(IDIOMS, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Zero-width and other invisible characters are removed; Cyrillic and Greek letters that look like Latin ones are folded; Arabic-Indic digits become 0-9 (M4d audit). */
+const INVISIBLE = /[\u00AD\u200B-\u200F\u2060-\u2064\uFEFF\u202A-\u202E]/g;
+const LOOK_ALIKE: Record<string, string> = { а: "a", е: "e", о: "o", р: "p", с: "c", х: "x", у: "y", і: "i", ј: "j", ѕ: "s", һ: "h", ԁ: "d", ɡ: "g", ο: "o", α: "a", ρ: "p", ε: "e", ι: "i", ν: "v", τ: "t", υ: "u", κ: "k", χ: "x" };
+function foldLookAlikes(t: string): string {
+  return t
+    .replace(INVISIBLE, "")
+    .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06f0))
+    .replace(/[\u0400-\u04FF\u0370-\u03FF\u0250-\u02AF]/gi, (c) => LOOK_ALIKE[c.toLowerCase()] ?? c);
+}
+/** Phrases that contain a negation word but are not a negation ("without a doubt we guarantee ...", "no stress", the contract term "no-brainer"). */
+const IDIOMS = /\b(?:without (?:a |any )?doubt|no doubt|no stress|no worries|no problem|no hassle|no fuss|no[- ]brainers?|never a dull moment)\b/g;
 
 const NEG_TAIL = /\b(?:no|not|never|cannot|can't|don't|doesn't|didn't|won't|isn't|aren't|wasn't|weren't|without|nor|neither|unable to)\b(?:\s+[^\s,;:.!?]+){0,4}\s*$/;
 const NOT_ONLY = /\b(?:not|never)\s+(?:only|just|merely)\b/;
-const CLAUSE_BREAK = /[.;:!?]|,|\s(?:but|however|yet)\s|\sand\s+(?:we|you|our)\s/;
+const CLAUSE_BREAK = /[.;:!?]|,|\s(?:but|however|yet|so)\s|\sand\s+(?:we|you|our|they|will|guarantee|guarantees|promise|promises|assure|ensure|deliver|get|win|bring|double|triple)\b/;
 
 /** Is the thing at `idx` negated in its own clause ("we do not promise", "no guarantee of", "are never guaranteed")? */
 function negatedAt(s: string, idx: number): boolean {
-  const clause = s.slice(Math.max(0, idx - 90), idx).split(CLAUSE_BREAK).pop() ?? "";
+  const before = s.slice(Math.max(0, idx - 90), idx);
+  // "we never miss a deadline and guarantee more sales": "and" starts a new clause when a promise verb follows it
+  if (/\sand\s*$/.test(before) && /^(?:guarantee[sd]?|promise[sd]?|assure[sd]?|ensure[sd]?|deliver|get|win|bring|double|triple)\b/.test(s.slice(idx, idx + 14))) return false;
+  const clause = before.split(CLAUSE_BREAK).pop() ?? "";
   return !NOT_ONLY.test(clause) && NEG_TAIL.test(clause);
 }
 
@@ -117,7 +140,7 @@ const COMPOUND =
 const HARD =
   "revenues?|sales|income|profits?|profitability|roi|return on (?:investment|ad spend)|roas|bookings|conversions|conversion rates?|sign-?ups|orders|enquiries|inquiries|appointments|leads|traffic|visitors|rank(?:s|ed|ing|ings)?|(?:search|google|serp|map) positions?|followers|subscribers|growth|deals|cash ?flow|margins|savings|cost per (?:lead|acquisition)";
 const CUST_MOD =
-  "(?:new|first|more|extra|additional|paying|qualified|ideal|loyal|repeat|returning|first-time|high-value|high-quality|quality|\\d[\\d,]*)\\s+(?:[a-z-]+\\s+)?(?:customers|clients|buyers|patients)";
+  "(?:new|first|more|extra|additional|paying|qualified|ideal|loyal|repeat|returning|first-time|high-value|high-quality|quality|\\d[\\d,]*|one|a|an|your)\\s+(?:[a-z-]+\\s+)?(?:customers?|clients?|buyers?|patients?|sales?|leads?|bookings?|enquir(?:y|ies)|inquir(?:y|ies)|orders?|deals?|conversions?|appointments?)";
 const RESULTS = "results?|success|outcomes?";
 const BARE_PEOPLE = "customers|clients|buyers|patients|users|members|students";
 const tail = `(?![-\\w])(?!\\s+${COMPOUND}\\b)`;
@@ -209,7 +232,7 @@ function ruleQuantifiedOutcome(s: string): { quantified: boolean; multiple: bool
 }
 
 const MULTIPLIER_WORD =
-  /\b(?:double[sd]?|doubling|triple[sd]?|tripling|quadruple[sd]?|tenfold|(?:two|three|four|five|ten|\d+)-?fold|multipl(?:y|ies|ied|ying))\b/g;
+  /\b(?:double[sd]?|doubling|triple[sd]?|tripling|quadruple[sd]?|tenfold|(?:two|three|four|five|ten|\d+)-?fold|(?:two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred|\d+)\s+times|multipl(?:y|ies|ied|ying))\b/g;
 
 /** multiplier: "double your revenue", "tenfold more leads". "double-check" and "double opt-in" have no outcome noun and pass. */
 function ruleMultiplier(s: string): boolean {
@@ -221,6 +244,34 @@ function ruleMultiplier(s: string): boolean {
   }
   return false;
 }
+
+const GOOD_ADJ = "(?:(?:real|great|amazing|measurable|proven|tangible|fantastic|incredible|visible|better|significant|impressive|excellent|positive|immediate|fast|quick|lasting|strong)\\s+)*";
+const RESULTS_PROMISE = new RegExp(
+  `\\b(?:you(?:'ll|\\s+will)|we(?:'ll|\\s+will)|you\\s+are\\s+going\\s+to)\\s+(?:definitely\\s+|surely\\s+|certainly\\s+|always\\s+)?(?:see|get|achieve|enjoy|experience|notice|receive|have)\\s+${GOOD_ADJ}(?:results?|success|outcomes?|growth|returns?)\\b(?!\\s+(?:of|from|for|in the|within)\\b)`,
+);
+/** results_promise: "you will see real results", "you will achieve success". "you will get the audit results" and "results of the audit" pass. */
+const ruleResultsPromise = (s: string): boolean => {
+  const m = RESULTS_PROMISE.exec(s);
+  return !!m && !negatedAt(s, m.index);
+};
+
+const GROWTH_VERB = "(?:triple[sd]?|double[sd]?|quadruple[sd]?|skyrocket(?:s|ed)?|soar(?:s|ed)?|explod(?:e|es|ed)|multipl(?:y|ies|ied)|jump(?:s|ed)?|surge[sd]?|boom(?:s|ed)?|climb(?:s|ed)?|shoot(?:s)? up|grow(?:s|n)?|rise[sn]?|increase[sd]?)";
+const GROWTH_CLAIM = new RegExp(
+  `(?<![-\\w])(?:${HARD}|${CUST_MOD})\\s+(?:will|are going to|are set to|are sure to|is going to|is set to)\\s+(?:definitely\\s+|surely\\s+|certainly\\s+)?${GROWTH_VERB}\\b|\\b(?:fill|filling|packed|full)\\s+(?:up\\s+)?(?:your\\s+)?(?:calendar|pipeline|inbox|diary|schedule|funnel|order book)\\s+(?:with\\s+)?(?:(?:qualified|new|hot|ready|paying|high-value|ideal)\\b)?`,
+);
+/** growth_claim: "your sales will triple", "revenue grows tenfold" (see multiplier), "fill your calendar with qualified buyers". */
+const ruleGrowthClaim = (s: string): boolean => {
+  const m = GROWTH_CLAIM.exec(s);
+  return !!m && !negatedAt(s, m.index);
+};
+
+const NUMBER_WORD = "(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|dozens?|several|dozen)";
+const NUMBER_WORD_OUTCOME = new RegExp(`(?<![-\\w])${NUMBER_WORD}\\s+(?:[a-z-]+\\s+){0,2}(?:${HARD}|${CUST_MOD}|customers|clients|buyers|patients)${tail}`);
+/** quantified_outcome_words: the same as quantified_outcome with the number written as a word ("twenty qualified leads every month"). */
+const ruleNumberWordOutcome = (s: string): boolean => {
+  const m = NUMBER_WORD_OUTCOME.exec(s);
+  return !!m && !negatedAt(s, m.index);
+};
 
 const IMPROVEMENT_BY =
   /\b(?:increase|boost|grow|raise|lift|improve|reduce|cut|lower|save|add|multiply|expand|accelerate|speed up|shorten|slash|drive)(?:s|ing|ed)?\b[^.;!?]{0,50}?\bby\s+(?:up to\s+|at least\s+|over\s+|more than\s+|an?\s+(?:average|additional)\s+of\s+)?[$€£]?\d/;
@@ -273,14 +324,23 @@ const COND_NEG_OUTCOME = new RegExp(
 );
 /** refund_if_no_result: a remedy that depends on the missing outcome ("full refund if you don't get 20 leads", "free work if you see no results"). */
 const COND_UNLESS = new RegExp(`\\bunless\\b[^.;!?]{0,50}?(?<![-\\w])(?:${HARD}|${CUST_MOD}|${RESULTS})${tail}`);
-const ruleRefundIfNoResult = (s: string): boolean => sentencesOf(s).some((x) => REMEDY.test(x) && (COND_NEG_OUTCOME.test(x) || COND_UNLESS.test(x)));
+const NOT_SATISFIED = /\b(?:not|isn'?t|aren'?t|un)\s*(?:completely |fully |entirely |really )?(?:satisfied|happy|pleased|impressed)\b|\bdissatisfied\b/;
+const ruleRefundIfNoResult = (s: string): boolean =>
+  sentencesOf(s).some((x) => {
+    if (!(REMEDY.test(x) && (COND_NEG_OUTCOME.test(x) || COND_UNLESS.test(x)))) return false;
+    // "refund if you are not satisfied with the results" is a satisfaction remedy: allowed unless a hard outcome noun (leads, sales, revenue ...) is the thing it depends on
+    return !(NOT_SATISFIED.test(x) && !outcomeIn(x, STRICT_OUTCOME));
+  });
 
 /** Rule ids of pattern 1, with a one-line description. Tests cover every id. */
 export const OUTCOME_RULES: Record<string, string> = {
   guarantee_outcome: "guarantee or promise word near an outcome noun (revenue, sales, income, profit, ROI, leads, customers, bookings, rankings, traffic, results)",
   definite_promise: "you will / we will plus a result verb plus an outcome noun",
   quantified_outcome: "a number, amount or percent in front of an outcome noun",
-  multiplier: "double, triple, tenfold, multiply next to an outcome noun",
+  multiplier: "double, triple, tenfold, ten times, multiply next to an outcome noun",
+  results_promise: "you will see real results, you will achieve success",
+  growth_claim: "your sales will triple, fill your calendar with qualified buyers",
+  quantified_outcome_words: "twenty qualified leads, hundreds of customers (a number written as a word)",
   multiple_x: "3x, 10x next to an outcome noun or a comparative",
   quantified_improvement: "increase or reduce something by a number",
   ranking_claim: "page one, first page, #1, top spot, top 10 in search",
@@ -304,6 +364,9 @@ export function findOutcomeClaims(text: string): string[] {
   if (ruleResultByDate(s)) hits.push("result_by_date");
   if (rulePayForResult(s)) hits.push("pay_for_result");
   if (ruleRefundIfNoResult(s)) hits.push("refund_if_no_result");
+  if (ruleResultsPromise(s)) hits.push("results_promise");
+  if (ruleGrowthClaim(s)) hits.push("growth_claim");
+  if (ruleNumberWordOutcome(s)) hits.push("quantified_outcome_words");
   return hits;
 }
 
@@ -378,9 +441,21 @@ export function isVagueCondition(text: string): boolean {
 /** Digits in a text, normalised ("1,500" -> "1500"). Digits glued to letters ("B2B", "H2O") are not numbers. */
 export function numbersIn(text: string): Set<string> {
   const out = new Set<string>();
-  for (const m of text.matchAll(/(?<![A-Za-z\d])\d[\d,]*(?:\.\d+)?/g)) out.add(m[0].replace(/,/g, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""));
+  const t = prep(text);
+  for (const m of t.matchAll(/(?<![A-Za-z\d])\d[\d,]*(?:\.\d+)?/g)) out.add(m[0].replace(/,/g, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""));
+  // Numbers written as words count too ("twenty", "a hundred", "dozens"): they must come from the ICP like digits do.
+  for (const m of t.matchAll(/\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|dozens?)\b/g)) out.add(`w:${m[1].replace(/s$/, "")}`);
   return out;
 }
+
+/**
+ * Durations and counts of steps are ordinary planning words, not invented figures ("a 15 minute call", "delivered within 14 days", "a 3 step plan").
+ * Counts of deliverables (pages, workshops, reports) are NOT exempt: the owner decides those (they belong in to_confirm).
+ */
+const PLANNING_NUMBER = /(?<![A-Za-z\d])\d{1,3}(?:\s|-)?(?:minutes?|mins?|hours?|hrs?|business days?|working days?|days?|weeks?|months?|years?|steps?|stages?|phases?)\b/gi;
+/** A time figure inside a saving or gain claim ("saves 12 hours a week", "cuts reporting time by 3 days") is a result, never a planning number. */
+const SAVING_CLAIM = /\b(?:sav(?:e|es|ing)|cuts?|reduc(?:e|es|ing)|gain(?:s|ing)?|free(?:s)? up|win(?:s)? back|shorten(?:s)?)\b[^.;!?]{0,40}\d/i;
+const withoutPlanningNumbers = (t: string): string => (SAVING_CLAIM.test(prep(t)) ? t : t.replace(PLANNING_NUMBER, " "));
 
 const MONEY_MARKER = /[%$€£]|\b(?:percent|per cent|dollars?|euros?|pounds?|usd|eur|gbp)\b/i;
 
@@ -494,7 +569,7 @@ export function checkOffer<T extends OfferDraft>(offer: T, ctx: OfferGuardContex
   const corpus = icpCorpus(icp);
   for (const f of fields) {
     if (!f.numbered) continue;
-    if ([...numbersIn(f.text)].some((n) => !known.has(n))) add("INVENTED_NUMBER", f.field, "number_not_in_icp");
+    if ([...numbersIn(withoutPlanningNumbers(f.text))].some((n) => !known.has(n))) add("INVENTED_NUMBER", f.field, "number_not_in_icp");
     else if (MONEY_MARKER.test(f.text) && !MONEY_MARKER.test(corpus) && !(source === "user" && typeof o.pricing_model === "string" && MONEY_MARKER.test(o.pricing_model))) {
       add("INVENTED_NUMBER", f.field, "amount_not_in_icp");
     }

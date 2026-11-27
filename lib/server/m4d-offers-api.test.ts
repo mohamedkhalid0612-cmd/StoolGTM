@@ -31,6 +31,7 @@ const ADMIN_B = "22222222-0000-4000-8000-000000000001";
 let store: FakeStore;
 let proposals: (input: OffersAiInput) => OfferBody[] = (i) => standInMockGenerate(i).offers;
 let asked: OffersAiInput[] = [];
+let checks: { source?: string; counterpart?: { kind: string; name: string } }[] = [];
 
 const ai: OffersAi = {
   async generate(input) {
@@ -38,7 +39,10 @@ const ai: OffersAi = {
     return { offers: proposals(input), warnings: [] };
   },
   verify: standInVerify,
-  check: standInCheckOffer,
+  check: (offer, icp, opts) => {
+    checks.push(opts ?? {});
+    return standInCheckOffer(offer, icp);
+  },
 };
 
 const as = (id: string | null) => setDeps(fakeDeps(store, id ? { id, email: `${id}@example.test` } : null));
@@ -79,6 +83,7 @@ beforeEach(async () => {
   store.addMember(ORG_B, ADMIN_B, ["admin"]);
   proposals = (i) => standInMockGenerate(i).offers;
   asked = [];
+  checks = [];
   setOffersAi(ai);
   as(ADMIN);
   await seedIcp(ORG, 1, richProfile());
@@ -380,5 +385,57 @@ describe("development queue (202 and polling)", () => {
     as(ADMIN_B);
     const other = await getTask(new Request("http://x"), { params: Promise.resolve({ taskId: pending.task_id }) });
     expect(other.status).toBe(404);
+  });
+});
+
+describe("M4d audit fixes (2026-11-27)", () => {
+  it("regenerating the selected offer says so: a warning, and the audit records it without text", async () => {
+    const [, b] = (await make()).offers;
+    await select({ offer_id: b!.id, confirm: true });
+    const again = await make({ kinds: ["NO_BRAINER_B"] });
+    expect(again.warnings.join(" ")).toMatch(/replaced, so please choose your offer again/);
+    expect(audits("OFFERS_GENERATED").at(-1)?.details).toMatchObject({ selection_replaced: true });
+    // regenerating a kind that was NOT selected gives no such warning
+    await select({ offer_id: (await state()).offers.find((o) => o.kind === "REGULAR")!.id, confirm: true });
+    const other = await make({ kinds: ["NO_BRAINER_A"] });
+    expect(other.warnings.join(" ")).not.toMatch(/please choose your offer again/);
+  });
+
+  it("regenerating one offer tells the AI about the other two, so the new one can differ from them", async () => {
+    await make();
+    asked = [];
+    await make({ kinds: ["NO_BRAINER_B"] });
+    const keep = asked.at(-1)?.keep ?? [];
+    expect(keep.map((k) => k.kind).sort()).toEqual(["NO_BRAINER_A", "REGULAR"]);
+    expect(keep.find((k) => k.kind === "NO_BRAINER_A")?.name).toBeTruthy();
+    expect(keep.find((k) => k.kind === "NO_BRAINER_A")?.risk_reversal?.type).toBeTruthy();
+  });
+
+  it("an edit of one no-brainer is checked as the user's own and against the other no-brainer", async () => {
+    const [a, b] = (await make()).offers;
+    checks = [];
+    const res = await edit(b!.id, { headline: "A new headline for B" });
+    expect(res.status).toBe(200);
+    expect(checks.at(-1)?.source).toBe("user");
+    expect(checks.at(-1)?.counterpart?.kind).toBe("NO_BRAINER_A");
+    expect(checks.at(-1)?.counterpart?.name).toBe(a!.name);
+  });
+
+  it("an answer that arrives after the offers were edited is not used (a stale task cannot overwrite newer work)", async () => {
+    const all = await make(); // three offers exist
+    setOffersAi(null);
+    const dir = mkdtempSync(path.join(tmpdir(), "stool-offers-stale-"));
+    process.env.AI_PROVIDER = "claude-code";
+    process.env.DEV_AI_DIR = dir;
+    const res = await generate({ kinds: ["NO_BRAINER_A"] });
+    expect(res.status).toBe(202);
+    const pending = await res.json();
+    await new Promise((r) => setTimeout(r, 15));
+    expect((await edit(all.offers[0]!.id, { headline: "Edited after the request" })).status).toBe(200);
+    writeFileSync(resultFile(dir, pending.task_id), JSON.stringify(safeProposalFor({ version: 1, criteria: { ...criteria }, profile: richProfile() })));
+    const out = await (await getTask(new Request("http://x"), { params: Promise.resolve({ taskId: pending.task_id }) })).json();
+    expect(out.status).toBe("failed");
+    expect(out.error.message).toMatch(/changed after this request/);
+    expect((await state()).offers.find((o) => o.kind === "NO_BRAINER_A")?.headline).toBe("Edited after the request");
   });
 });

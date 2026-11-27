@@ -12,7 +12,7 @@ After the ICP is reviewed, the platform drafts exactly three offers for the cust
 |----|-------------|------------|
 | FR-OFR-1 | Exactly three offers from the verified ICP; no invented numbers, prices or results | AC53, AC55 |
 | FR-OFR-2 | Guarantee safety in code; every risk reversal requires approval, has the fixed label and conditions | AC54 |
-| FR-OFR-3 | Comparison cards with badges; view, edit, regenerate one or all, copy, save | AC56 |
+| FR-OFR-3 | Comparison cards with badges; view, edit (saved with the Save changes button), regenerate one or all, copy | AC56 |
 | FR-OFR-4 | Select one offer with a confirmation; stored per ICP version; discovery blocked until chosen | AC57, AC58 |
 | FR-OFR-5 | Selected offer and qualification criteria passed to discovery and drafting; cross-organization = 404 | AC59, AC60 |
 

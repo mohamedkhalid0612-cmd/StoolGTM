@@ -6,7 +6,7 @@ import { FileQuestion, RefreshCw, Sparkles } from "lucide-react";
 import { OFFER_KINDS, SELECT_CONFIRMATION, type Offer, type OfferKind, type OffersState } from "@/lib/contracts/offers";
 import { api } from "@/lib/ui/api";
 import type { WaitingInfo } from "@/lib/ui/icp-generate";
-import { generateOffersAndWait } from "@/lib/ui/offers-generate";
+import { generateOffersAndWait, pendingOffersTask, resumeOffersTask } from "@/lib/ui/offers-generate";
 import { orderedOffers, type OfferDraft } from "@/lib/ui/offers";
 import { Button } from "@/components/ui/Button";
 import { FadeIn, PageHeader } from "@/components/ui/Card";
@@ -18,7 +18,7 @@ import { OfferCard } from "./OfferCard";
 import { OfferCompare } from "./OfferCompare";
 import { OffersWorking } from "./OffersWaiting";
 
-type Regen = { kinds: OfferKind[]; label: string } | null;
+type Regen = { kinds: OfferKind[]; label: string; selected?: boolean; typing?: boolean } | null;
 
 /**
  * Offers page (CR-007, M4d), step 4 after Business information, ICP and Review. Exactly three AI-drafted offers for the current ICP version:
@@ -64,6 +64,31 @@ export function OffersView() {
     setTimeout(() => noticeRef.current?.focus(), 80);
   };
 
+  // A reload while the AI step was running: pick the task up again instead of letting the page offer to start (and count) a second one.
+  useEffect(() => {
+    if (!pendingOffersTask()) return;
+    let cancelled = false;
+    (async () => {
+      setBusy({ what: "your offers", waiting: null });
+      try {
+        const res = await resumeOffersTask((w) => !cancelled && setBusy({ what: "your offers", waiting: w }));
+        if (res && !cancelled) {
+          await refresh();
+          announce({ title: "Your offers are ready", lines: res.warnings });
+        }
+      } catch (e) {
+        if (!cancelled) setActionError(e instanceof Error ? e.message : "We could not make the offers. Please try again.");
+      } finally {
+        if (!cancelled) setBusy(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Runs once on mount; `refresh` is stable and `announce` only sets state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function run(kinds: OfferKind[], what: string, done: string) {
     setActionError(null);
     setNotice(null);
@@ -81,7 +106,9 @@ export function OffersView() {
   }
 
   function askRegenerate(kinds: OfferKind[], label: string, replacesEdits: boolean) {
-    if (replacesEdits) setRegen({ kinds, label });
+    // Ask when the new draft would replace an edit, the offer you chose, or text you are still typing in an editor.
+    const hitsSelected = !!state?.selected_offer_id && kinds.includes((state.offers.find((o) => o.id === state.selected_offer_id)?.kind ?? "REGULAR") as OfferKind) && state.offers.some((o) => o.id === state.selected_offer_id);
+    if (replacesEdits || hitsSelected || editing !== null) setRegen({ kinds, label, selected: hitsSelected, typing: editing !== null });
     else void run(kinds, kinds.length === 3 ? "your three offers" : "this offer", kinds.length === 3 ? "Your three offers were made again" : "One offer was made again. The other two did not change");
   }
 
@@ -96,6 +123,7 @@ export function OffersView() {
     } catch (e) {
       setSelecting(null);
       setActionError(e instanceof Error ? e.message : "We could not save your choice. Please try again.");
+      await refresh().catch(() => undefined); // the offers may have changed in another tab: show what is really there
     } finally {
       setSelectBusy(false);
     }
@@ -253,6 +281,8 @@ export function OffersView() {
         {regen && regen.kinds.length === 3
           ? "The new offers replace all three, including any changes you made, and the offer you selected. The old ones are not kept."
           : `“${regen?.label ?? ""}” is replaced by a new draft. The changes you made to it are lost. The other two offers do not change.`}
+        {regen?.selected ? " You chose this offer, so you will need to choose again." : ""}
+        {regen?.typing ? " Anything you are typing in an editor that you have not saved is lost." : ""}
       </ConfirmDialog>
 
       <ConfirmDialog
