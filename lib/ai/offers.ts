@@ -1,5 +1,5 @@
 /**
- * Offers from the verified ICP (CR-007, M4d). Prompt version `offers-v3` (v2: precise wording and a to_confirm checklist; v3: short, one line per item).
+ * Offers from the verified ICP (CR-007, M4d). Prompt version `offers-v3` (v2: precise wording and a to_confirm checklist; v3: short, one line per item; v4: plain everyday words).
  *
  *   ICP (untrusted DATA in marked blocks) -> the model proposes up to three offers (no tools, JSON only) ->
  *   CODE checks every proposal (offer-guard.ts) -> a rejected kind is asked again ONCE with the reason ->
@@ -36,7 +36,7 @@ import {
 
 export type { OfferDraft, OffersIcp } from "./offer-guard";
 
-export const OFFERS_PROMPT_VERSION = "offers-v3";
+export const OFFERS_PROMPT_VERSION = "offers-v4";
 export const OFFERS_MAX_TOKENS = 6000;
 /** Shown when the ICP states no customer problem and no desired outcome (decision 6). The backend adds it to the response. */
 export const NO_PROBLEMS_WARNING = "Your ICP has no stated customer problems, so these offers are built from what you sell. Add problems to your ICP for sharper offers.";
@@ -145,6 +145,8 @@ WHAT TO MAKE (only the kinds listed after "Kinds wanted" in the user message):
 - NO_BRAINER_B (Reduced-Risk / Value-Stacked): a DIFFERENT strategy from A. For example a free audit, a paid pilot credited to the full price, milestone payments, or a value stack. Fields: name, headline, description, value_stack (the stacked items, at least one), customer_benefits, deliverables, limitations, cta, why_compelling, risk_reversal.
 - REGULAR (Standard Offer): realistic and sustainable, an equal alternative, with NO aggressive risk reversal (set risk_reversal to null). Fields: name, headline, description, customer_benefits, deliverables, limitations, cta, why_compelling, pricing_model.
 - Fields that do not belong to a kind are null or an empty list. BE SHORT: an offer is read in under a minute. name up to 50 characters, headline up to 90, description up to 350 (two or three short sentences), promise up to 200, cta up to 80, why_compelling one sentence up to 150. Every list item is ONE short line of up to 100 characters. At most 3 customer_benefits, 4 deliverables, 3 limitations, 4 value_stack items, 4 to_confirm items and 3 risk_reversal conditions (each up to 120 characters). Cut every word that does not add a fact: no filler, no repeated ideas, no adjectives.
+
+PLAIN WORDS (the customer reads this, not an expert): write for a busy business owner who knows nothing about marketing or technology. Use everyday words a 12-year-old understands and sentences of about 15 words or fewer. Say "you" and "we". Start each sentence with what happens or who does it. Do not use jargon: write "step" or "stage" (not "milestone"), "what you get" (not "deliverable"), "what is covered" (not "scope"), "files" or "pages" (not "assets"), "a check-up of your online presence" or "review" (not "audit"), "a small trial project" (not "pilot"), "get started" (not "onboarding"), "work out" (not "leverage" or "optimise"), "how you look next to your competitors" (not "competitive positioning"). If a technical word cannot be avoided, explain it in a few plain words right after it. Keep the exact service names from the ICP (for example "Digital marketing"), and add a few plain words about what each one means for the customer.
 
 PRECISION (an offer must read as specific and trustworthy to the customer and to the owner, never vague):
 - description: two or three short sentences. Say WHO it is for (use the customer type, industries and countries in the ICP, for example "for B2B startups in India, the UAE and Malaysia"), WHAT they get, and HOW it works in order (first, then, finally). Nothing else.

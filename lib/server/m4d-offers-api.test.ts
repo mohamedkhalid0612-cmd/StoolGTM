@@ -369,7 +369,7 @@ describe("development queue (202 and polling)", () => {
     const rejected = await poll();
     expect(rejected.status).toBe("waiting_for_ai");
     expect(rejected.last_error).toMatch(/must be|missing/); // a file that is not a usable answer is sent back with the reason
-    // A well-formed answer in the format of the task (the real offers-v3 answer shape, from the AI half's own mock).
+    // A well-formed answer in the format of the task (the real offers-v4 answer shape, from the AI half's own mock).
     writeFileSync(resultFile(dir, pending.task_id), JSON.stringify(safeProposalFor({ version: 1, criteria: { ...criteria }, profile: richProfile() })));
     const done = await poll();
     expect(done.status).toBe("done");
