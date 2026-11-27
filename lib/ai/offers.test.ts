@@ -239,9 +239,9 @@ describe("the labels cannot be forged by the model", () => {
   });
 });
 
-describe("the prompt (offers-v2)", () => {
+describe("the prompt (offers-v3)", () => {
   it("is fixed text with the security rules and the guarantee rules", () => {
-    expect(OFFERS_PROMPT_VERSION).toBe("offers-v2");
+    expect(OFFERS_PROMPT_VERSION).toBe("offers-v3");
     expect(OFFERS_SYSTEM_PROMPT).toContain("untrusted DATA");
     expect(OFFERS_SYSTEM_PROMPT).toContain("You have no ability to take actions");
     expect(OFFERS_SYSTEM_PROMPT).toContain("NEVER promise or guarantee a result the business does not control");
@@ -301,7 +301,7 @@ describe("the dev-queue task fields", () => {
   it("kind offers, prompt version, kinds and the saved input", () => {
     const f = buildOffersTaskFields({ ...base(), kinds: ["NO_BRAINER_A"] });
     expect(f.kind).toBe("offers");
-    expect(f.prompt_version).toBe("offers-v2");
+    expect(f.prompt_version).toBe("offers-v3");
     expect(f.kinds).toEqual(["NO_BRAINER_A"]);
     expect(f.input.icp_version).toBe(1);
     expect(f.input.pages).toEqual([]);
@@ -335,7 +335,7 @@ describe("the Anthropic generator", () => {
   });
 });
 
-describe("offers-v2: the checklist of specifics the owner must add", () => {
+describe("offers-v3: the checklist of specifics the owner must add", () => {
   it("is part of the saved draft, capped at six items, and an older answer without it still works", async () => {
     const proposal = safeProposalFor(RICH_B2B_ICP);
     const withList = { ...proposal, offers: proposal.offers.map((o) => ({ ...o, to_confirm: ["Add your price", "Add the delivery dates", "a", "b", "c", "d", "e"] })) };
