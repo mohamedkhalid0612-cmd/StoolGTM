@@ -105,6 +105,10 @@ const LOOK_ALIKE: Record<string, string> = { а: "a", е: "e", о: "o", р: "p",
 function foldLookAlikes(t: string): string {
   return t
     .replace(INVISIBLE, "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .normalize("NFC")
+    .replace(/(?<=[a-z])@(?=[a-z])/gi, "a")
     .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
     .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06f0))
     .replace(/[\u0400-\u04FF\u0370-\u03FF\u0250-\u02AF]/gi, (c) => LOOK_ALIKE[c.toLowerCase()] ?? c);
@@ -114,7 +118,7 @@ const IDIOMS = /\b(?:without (?:a |any )?doubt|no doubt|no stress|no worries|no 
 
 const NEG_TAIL = /\b(?:no|not|never|cannot|can't|don't|doesn't|didn't|won't|isn't|aren't|wasn't|weren't|without|nor|neither|unable to)\b(?:\s+[^\s,;:.!?]+){0,4}\s*$/;
 const NOT_ONLY = /\b(?:not|never)\s+(?:only|just|merely)\b/;
-const CLAUSE_BREAK = /[.;:!?]|,|\s(?:but|however|yet|so)\s|\sand\s+(?:we|you|our|they|will|guarantee|guarantees|promise|promises|assure|ensure|deliver|get|win|bring|double|triple)\b/;
+const CLAUSE_BREAK = /[.;:!?]|,|[\u2013\u2014]|\s-{1,2}\s|[()]|\s(?:but|however|yet|so|until|while|because|since|then)\s|\sand\s+(?:we|you|our|they|will|guarantee|guarantees|promise|promises|assure|ensure|deliver|get|win|bring|double|triple)\b/;
 
 /** Is the thing at `idx` negated in its own clause ("we do not promise", "no guarantee of", "are never guaranteed")? */
 function negatedAt(s: string, idx: number): boolean {
@@ -140,7 +144,7 @@ const COMPOUND =
 const HARD =
   "revenues?|sales|income|profits?|profitability|roi|return on (?:investment|ad spend)|roas|bookings|conversions|conversion rates?|sign-?ups|orders|enquiries|inquiries|appointments|leads|traffic|visitors|rank(?:s|ed|ing|ings)?|(?:search|google|serp|map) positions?|followers|subscribers|growth|deals|cash ?flow|margins|savings|cost per (?:lead|acquisition)";
 const CUST_MOD =
-  "(?:new|first|more|extra|additional|paying|qualified|ideal|loyal|repeat|returning|first-time|high-value|high-quality|quality|\\d[\\d,]*|one|a|an|your)\\s+(?:[a-z-]+\\s+)?(?:customers?|clients?|buyers?|patients?|sales?|leads?|bookings?|enquir(?:y|ies)|inquir(?:y|ies)|orders?|deals?|conversions?|appointments?)";
+  "(?:new|first|more|extra|additional|paying|qualified|ideal|loyal|repeat|returning|first-time|high-value|high-quality|quality|\\d[\\d,]*)\\s+(?:[a-z-]+\\s+)?(?:customers?|clients?|buyers?|patients?|sales?|leads?|bookings?|enquir(?:y|ies)|inquir(?:y|ies)|orders?|deals?|conversions?|appointments?)";
 const RESULTS = "results?|success|outcomes?";
 const BARE_PEOPLE = "customers|clients|buyers|patients|users|members|students";
 const tail = `(?![-\\w])(?!\\s+${COMPOUND}\\b)`;
@@ -156,20 +160,24 @@ function outcomeIn(text: string, re: RegExp): RegExpExecArray | null {
 }
 
 const GUARANTEE_WORD =
-  /\b(?:guarantee[sd]?|guaranteeing|promise[sd]?|promising|assure[sd]?|assuring|foolproof|sure-?fire|no-fail|(?:can't|cannot|can not) fail|never fails?|100% (?:success|certain))\b/g;
+  /\b(?:guarantee[sd]?|guaranteeing|guarant(?:y|ies)|guaran[- ]tee[sd]?|pledge[sd]?|(?:commit|commits|committed|commitment) to|(?:ensure|ensures|ensuring)|make sure|makes sure|promise[sd]?|promising|assure[sd]?|assuring|foolproof|sure-?fire|no-fail|(?:can't|cannot|can not) fail|never fails?|100% (?:success|certain))\b/g;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Pattern 1: outcome guarantees. Each function returns a rule id or null. Rule ids are listed in OUTCOME_RULES.
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** guarantee_outcome: a guarantee or promise word with an outcome noun near it, either order ("we guarantee 20 leads", "sales are guaranteed"). */
+const OWN_WORK_AFTER = /^\W*(?:to\s+)?(?:reply|respond|answer|ship|dispatch|acknowledge|confirm|review|process|call back|follow up|log|record|track)\b/;
+const OWN_WORK_NOUN = /^(?:\w+\s+){0,3}?(?:ship|ships|shipped|arrive|arrives|are (?:shipped|delivered|answered|replied|logged|recorded|tracked|reviewed|acknowledged))\b/;
 function ruleGuaranteeOutcome(s: string): boolean {
   const re = new RegExp(GUARANTEE_WORD.source, "g");
   for (let m = re.exec(s); m; m = re.exec(s)) {
     if (negatedAt(s, m.index)) continue;
     const end = m.index + m[0].length;
     const after = (s.slice(end).split(/[.;!?]/)[0] ?? "").trim().split(" ").slice(0, 10).join(" ");
-    if (outcomeIn(after, ALL_OUTCOME)) return true;
+    if (OWN_WORK_AFTER.test(after)) continue; // "we promise to reply to every enquiry within four hours"
+    const hit = outcomeIn(after, ALL_OUTCOME);
+    if (hit && !OWN_WORK_NOUN.test(after.slice(hit.index + hit[0].length).trim())) return true;
     const before = (s.slice(0, m.index).split(/[.;!?]/).pop() ?? "").trim().split(" ").slice(-7).join(" ");
     if (outcomeIn(before, ALL_OUTCOME)) return true;
   }
@@ -247,7 +255,7 @@ function ruleMultiplier(s: string): boolean {
 
 const GOOD_ADJ = "(?:(?:real|great|amazing|measurable|proven|tangible|fantastic|incredible|visible|better|significant|impressive|excellent|positive|immediate|fast|quick|lasting|strong)\\s+)*";
 const RESULTS_PROMISE = new RegExp(
-  `\\b(?:you(?:'ll|\\s+will)|we(?:'ll|\\s+will)|you\\s+are\\s+going\\s+to)\\s+(?:definitely\\s+|surely\\s+|certainly\\s+|always\\s+)?(?:see|get|achieve|enjoy|experience|notice|receive|have)\\s+${GOOD_ADJ}(?:results?|success|outcomes?|growth|returns?)\\b(?!\\s+(?:of|from|for|in the|within)\\b)`,
+  `\\b(?:you(?:'ll|\\s+will)|we(?:'ll|\\s+will)|you\\s+are\\s+going\\s+to)\\s+(?:definitely\\s+|surely\\s+|certainly\\s+|always\\s+)?(?:start\\s+)?(?:see|seeing|get|getting|achieve|achieving|enjoy|enjoying|experience|notice|receive|have)\\s+${GOOD_ADJ}(?:results?|success|outcomes?|growth|returns?)\\b(?!\\s+(?:of|from|for|in)\\s+(?:the|our|your|this|that|each|every)\\s+(?:audit|report|review|test|survey|check|analysis|pilot|trial|call|session|workshop|assessment|diagnostic))`,
 );
 /** results_promise: "you will see real results", "you will achieve success". "you will get the audit results" and "results of the audit" pass. */
 const ruleResultsPromise = (s: string): boolean => {
@@ -257,7 +265,7 @@ const ruleResultsPromise = (s: string): boolean => {
 
 const GROWTH_VERB = "(?:triple[sd]?|double[sd]?|quadruple[sd]?|skyrocket(?:s|ed)?|soar(?:s|ed)?|explod(?:e|es|ed)|multipl(?:y|ies|ied)|jump(?:s|ed)?|surge[sd]?|boom(?:s|ed)?|climb(?:s|ed)?|shoot(?:s)? up|grow(?:s|n)?|rise[sn]?|increase[sd]?)";
 const GROWTH_CLAIM = new RegExp(
-  `(?<![-\\w])(?:${HARD}|${CUST_MOD})\\s+(?:will|are going to|are set to|are sure to|is going to|is set to)\\s+(?:definitely\\s+|surely\\s+|certainly\\s+)?${GROWTH_VERB}\\b|\\b(?:fill|filling|packed|full)\\s+(?:up\\s+)?(?:your\\s+)?(?:calendar|pipeline|inbox|diary|schedule|funnel|order book)\\s+(?:with\\s+)?(?:(?:qualified|new|hot|ready|paying|high-value|ideal)\\b)?`,
+  `(?<![-\\w])(?:${HARD}|${CUST_MOD})\\s+(?:will|are going to|are set to|are sure to|is going to|is set to)\\s+(?:definitely\\s+|surely\\s+|certainly\\s+)?${GROWTH_VERB}\\b|\\b(?:fill|filling|packed|full)\\s+(?:up\\s+)?(?:your\\s+)?(?:calendar|pipeline|inbox|diary|schedule|funnel|order book)\\b|\\bnever\\s+(?:run|running)\\s+out\\s+of\\s+(?:${HARD}|${CUST_MOD}|customers|clients|buyers)`,
 );
 /** growth_claim: "your sales will triple", "revenue grows tenfold" (see multiplier), "fill your calendar with qualified buyers". */
 const ruleGrowthClaim = (s: string): boolean => {
@@ -290,6 +298,7 @@ const RANKING_CLAIMS: RegExp[] = [
   /\btop of (?:the )?(?:google|search|results?|page|rankings?)\b/,
   /\btop[- ]?(?:\d+|three|five|ten)\b(?:\s+\S+){0,4}\s+(?:google|search|results?|rank\w*|positions?|spots?|listings?|serp|map)\b/,
   /\b(?:rank|ranks|ranked|ranking)\s+(?:you\s+)?(?:#?1|first|at the top)\b/,
+  /\b(?:become|becoming|be|get to be|make you)\s+(?:the\s+)?(?:number\s+(?:1|one)|#\s?1|top|leading|best|market leader)\b/,
 ];
 /** ranking_claim: page one, first page, #1, top spot, top 10 in search, number one position. */
 const ruleRankingClaim = (s: string): boolean => RANKING_CLAIMS.some((re) => {
@@ -332,6 +341,40 @@ const ruleRefundIfNoResult = (s: string): boolean =>
     return !(NOT_SATISFIED.test(x) && !outcomeIn(x, STRICT_OUTCOME));
   });
 
+/**
+ * The second, broader layer (M4d re-audit): the pattern rules above need a guarantee word, "will", a digit or a plural noun. Everything a
+ * model or a person can say softly ("More qualified leads", "We bring you more customers", "Designed to generate sales", "Our clients typically see
+ * more bookings", "A steady flow of enquiries") ties an OUTCOME word to a RESULT cue. A sentence that does so is refused unless it is plainly about
+ * the business's own work (tracking, reporting, replying, a plan, an audit). Pure; the list of cues is the contract.
+ */
+const BROAD_OUTCOME_WORDS =
+  "leads?|sales?|revenues?|income|profits?|roi|roas|mrr|customers?|clients?|buyers?|patients?|enquir(?:y|ies)|inquir(?:y|ies)|bookings?|appointments?|orders?|conversions?|conversion rates?|sign-?ups?|installs?|downloads?|subscribers?|followers?|visitors?|traffic|pipeline|growth|rankings?|hires?|reply rates?|open rates?|results?|returns?";
+const BROAD_OUTCOME = new RegExp(`(?<![-\\w])(?:${BROAD_OUTCOME_WORDS})(?![-\\w])`, "i");
+const RESULT_CUE = new RegExp(
+  "(?<![-\\w])(?:more|higher|increase[sd]?|increasing|boost(?:s|ed|ing)?|grow(?:s|n|ing)?|raise[sd]?|lift(?:s|ed|ing)?|improv(?:e|es|ed|ing)|generat(?:e|es|ed|ing)|bring(?:s|ing)?|brought|get(?:s|ting)?|win(?:s|ning)?|drive[sd]?|driving|attract(?:s|ed|ing)?|land(?:s|ed|ing)?|clos(?:e|es|ed|ing)|fill(?:s|ed|ing)?|steady|consistent|predictable|never run out|skyrocket(?:s|ed|ing)?|soar(?:s|ed|ing)?|flow of|flood of|stream of|wave of|handful of|plenty of|loads of|results?|see(?:ing)?|typically|usually|on average|proven|designed to|built to|set up to|engineered to)(?![-\\w])",
+  "i",
+);
+const OWN_PROCESS = new RegExp(
+  "(?<![-\\w])(?:track(?:s|ed|ing)?|measur(?:e|es|ed|ing)|report(?:s|ed|ing)?|dashboards?|summar(?:y|ies)|lists? of|plan for|audits?|analys(?:is|es)|reviews?|repl(?:y|ies|ied|ying)|respond(?:s|ed|ing)?|answer(?:s|ed|ing)?|follow(?:s|ed|ing)? up|log(?:s|ged|ging)?|record(?:s|ed|ing)?|see which|show(?:s)? you which|tell(?:s)? you which|compar(?:e|es|ing|ison)|handl(?:e|es|ed|ing)|manag(?:e|es|ed|ing)|rout(?:e|es|ed|ing)|organi[sz](?:e|es|ed|ing)|qualif(?:y|ies|ication)|scor(?:e|es|ed|ing)|ship(?:s|ped)?|arriv(?:e|es)|written|document(?:s|ed)?|check-?up|help(?:s|ed|ing)?|support(?:s|ed|ing)?|aim(?:s|ed|ing)? to|work(?:s|ing)? (?:toward|towards)|so you can|what to (?:do|build|make|fix)|ties? spend to|tie spend to)(?![-\\w])",
+  "i",
+);
+const DISCLAIMER = /\b(?:(?:not|no|never|cannot|can't|don't|do not|doesn't|does not)\s+(?:be\s+)?(?:guarantee[sd]?|promise[sd]?|assur(?:e|ed)|certain|certainty)|not\s+guaranteed|no\s+(?:guarantee|promise)s?|depend(?:s|ing)?\s+on)\b/;
+const NOT_A_PROMISE = /\b(?:no|not|never|cannot|can't|don't|do not|doesn't|does not|won't|will not|without|nor)\b/;
+/** broad_outcome_claim: the sentence ties an outcome word to a result cue and is not about the business's own process. */
+function ruleBroadClaim(s: string): boolean {
+  return sentencesOf(s).some((x) => {
+    if (!BROAD_OUTCOME.test(x) || !RESULT_CUE.test(x)) return false;
+    if (OWN_PROCESS.test(x) || DISCLAIMER.test(x)) return false;
+    if (/\bnever\s+(?:run|running)\s+out\s+of\b/.test(x)) return true; // a promise although it contains "never"
+    // a disclaimer ("we do not promise more leads") is not a claim; the pattern rules above already treat negation per clause
+    if (NOT_A_PROMISE.test(x)) {
+      const m = BROAD_OUTCOME.exec(x);
+      if (m && negatedAt(x, m.index)) return false;
+    }
+    return true;
+  });
+}
+
 /** Rule ids of pattern 1, with a one-line description. Tests cover every id. */
 export const OUTCOME_RULES: Record<string, string> = {
   guarantee_outcome: "guarantee or promise word near an outcome noun (revenue, sales, income, profit, ROI, leads, customers, bookings, rankings, traffic, results)",
@@ -341,6 +384,7 @@ export const OUTCOME_RULES: Record<string, string> = {
   results_promise: "you will see real results, you will achieve success",
   growth_claim: "your sales will triple, fill your calendar with qualified buyers",
   quantified_outcome_words: "twenty qualified leads, hundreds of customers (a number written as a word)",
+  broad_outcome_claim: "an outcome word (leads, sales, customers, revenue, enquiries ...) with a result cue (more, boost, bring, typically see ...) that is not about the business's own process",
   multiple_x: "3x, 10x next to an outcome noun or a comparative",
   quantified_improvement: "increase or reduce something by a number",
   ranking_claim: "page one, first page, #1, top spot, top 10 in search",
@@ -350,6 +394,14 @@ export const OUTCOME_RULES: Record<string, string> = {
 };
 
 /** Which outcome-guarantee patterns fire on this text. Empty = clean. Pure; used by tests and by `checkOffer`. */
+/** guarantee_outside_risk_reversal: refund, money-back, risk-free or a guarantee word in a field that is not the risk reversal block (where the approval label sits). */
+const GUARANTEE_OUTSIDE = /\b(?:money[- ]back|refund(?:s|ed)?|risk[- ]free|guarantee[sd]?|guaranty|guaranties)\b/;
+export function findGuaranteeOutside(text: string): boolean {
+  const s = prep(text);
+  const m = GUARANTEE_OUTSIDE.exec(s);
+  return !!m && !negatedAt(s, m.index);
+}
+
 export function findOutcomeClaims(text: string): string[] {
   const s = prep(text);
   const hits: string[] = [];
@@ -367,6 +419,7 @@ export function findOutcomeClaims(text: string): string[] {
   if (ruleResultsPromise(s)) hits.push("results_promise");
   if (ruleGrowthClaim(s)) hits.push("growth_claim");
   if (ruleNumberWordOutcome(s)) hits.push("quantified_outcome_words");
+  if (ruleBroadClaim(s)) hits.push("broad_outcome_claim");
   return hits;
 }
 
@@ -452,10 +505,15 @@ export function numbersIn(text: string): Set<string> {
  * Durations and counts of steps are ordinary planning words, not invented figures ("a 15 minute call", "delivered within 14 days", "a 3 step plan").
  * Counts of deliverables (pages, workshops, reports) are NOT exempt: the owner decides those (they belong in to_confirm).
  */
-const PLANNING_NUMBER = /(?<![A-Za-z\d])\d{1,3}(?:\s|-)?(?:minutes?|mins?|hours?|hrs?|business days?|working days?|days?|weeks?|months?|years?|steps?|stages?|phases?)\b/gi;
+const PLANNING_NUMBER = /(?<![A-Za-z\d])\d{1,3}(?:\s*[-\u2013]\s*\d{1,3})?(?:\s|-)?(?:minutes?|mins?|hours?|hrs?|business days?|working days?|days?|weeks?|months?|years?|steps?|stages?|phases?)\b|\b(?:week|phase|step|stage|day|month)\s+\d{1,2}\b/gi;
 /** A time figure inside a saving or gain claim ("saves 12 hours a week", "cuts reporting time by 3 days") is a result, never a planning number. */
-const SAVING_CLAIM = /\b(?:sav(?:e|es|ing)|cuts?|reduc(?:e|es|ing)|gain(?:s|ing)?|free(?:s)? up|win(?:s)? back|shorten(?:s)?)\b[^.;!?]{0,40}\d/i;
-const withoutPlanningNumbers = (t: string): string => (SAVING_CLAIM.test(prep(t)) ? t : t.replace(PLANNING_NUMBER, " "));
+const SAVING_CLAIM = /\b(?:sav(?:e|es|ing)|cuts?|reduc(?:e|es|ing)|gain(?:s|ing)?|free(?:s)? up|win(?:s)? back|get(?:s)? back|reclaim(?:s|ed|ing)?|shorten(?:s)?)\b[^.;!?]{0,40}\d/i;
+const withoutPlanningNumbers = (t: string): string => {
+  const p = prep(t);
+  // a duration next to a result word is a result claim, not a plan ("30 days to a full pipeline", "20 leads in 3 months")
+  if (SAVING_CLAIM.test(p) || BROAD_OUTCOME.test(p) || /\b\d+\s*(?:days?|weeks?|months?)\s+to\s+(?:a|an|the|your)\b/.test(p)) return t;
+  return t.replace(PLANNING_NUMBER, " ");
+};
 
 const MONEY_MARKER = /[%$€£]|\b(?:percent|per cent|dollars?|euros?|pounds?|usd|eur|gbp)\b/i;
 
@@ -559,6 +617,7 @@ export function checkOffer<T extends OfferDraft>(offer: T, ctx: OfferGuardContex
   const fields = fieldsOf(o);
   for (const f of fields) {
     for (const rule of findOutcomeClaims(f.text)) add("OUTCOME_GUARANTEE", f.field, rule);
+    if (f.claim && !f.field.startsWith("risk_reversal") && findGuaranteeOutside(f.text)) add("OUTCOME_GUARANTEE", f.field, "guarantee_outside_risk_reversal");
     for (const rule of findUnlimited(f.text)) add("UNLIMITED", f.field, rule);
     if (f.claim) for (const rule of findDependency(f.text)) add("DEPENDENCY", f.field, rule);
   }

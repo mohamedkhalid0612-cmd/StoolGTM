@@ -94,6 +94,30 @@ const UNSAFE: [rule: string, text: string][] = [
   ["multiplier", "Ten times the revenue."],
   ["quantified_outcome_words", "Twenty qualified leads every month."],
   ["quantified_outcome_words", "Hundreds of new customers."],
+  // third review (2026-11-27): soft wording, noun phrases, dashes, other result nouns
+  ["broad_outcome_claim", "More qualified leads."],
+  ["broad_outcome_claim", "Higher conversion."],
+  ["broad_outcome_claim", "Boost your revenue."],
+  ["broad_outcome_claim", "Get more customers."],
+  ["broad_outcome_claim", "We bring you more customers every month."],
+  ["broad_outcome_claim", "Our clients typically see more bookings."],
+  ["broad_outcome_claim", "A steady flow of enquiries."],
+  ["broad_outcome_claim", "Designed to generate sales."],
+  ["broad_outcome_claim", "Proven to increase revenue."],
+  ["broad_outcome_claim", "You will never run out of leads."],
+  ["definite_promise", "No lock-in — you'll get more customers."],
+  ["guarantee_outcome", "We never stop until we guarantee more sales."],
+  ["guarantee_outcome", "We guaranty more leads."],
+  ["guarantee_outcome", "We guaran-tee more leads."],
+  ["guarantee_outcome", "We guar@ntee more leads."],
+  ["guarantee_outcome", "We pledge more sales."],
+  ["guarantee_outcome", "We make sure you get more leads."],
+  ["growth_claim", "Fill your pipeline."],
+  ["growth_claim", "Fill your calendar."],
+  ["results_promise", "You will see results for your business."],
+  ["results_promise", "You'll get results from day one."],
+  ["results_promise", "You'll start seeing results."],
+  ["ranking_claim", "You will become number one in your area."],
 ];
 
 describe("outcome guarantees are found", () => {
@@ -162,6 +186,16 @@ const HONEST = [
   "Refund if you are not satisfied with the results of the audit.",
   "You will get the audit results of your site in a short report.",
   "Every new lead is answered by a person the same day.",
+  "We promise to reply to all enquiries within 4 business hours.",
+  "We guarantee orders ship within 2 days.",
+  "You will get a clear report on your customers.",
+  "You will receive a weekly lead summary.",
+  "Delivered in 1-2 weeks.",
+  "Week 1: audit. Week 2: build.",
+  "Results are not guaranteed and depend on many factors.",
+  "We help you reach more customers with clearer messaging.",
+  "Reporting that ties spend to enquiries.",
+  "We track every enquiry and tell you which ones came from which channel.",
 ];
 
 describe("honest sentences pass every pattern", () => {
