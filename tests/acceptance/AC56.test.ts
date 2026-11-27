@@ -66,10 +66,11 @@ describe.skipIf(!!skip)("AC56: compare, edit and regenerate", () => {
     expect(offerSetProblems(after, await currentIcp(ws.admin))).toEqual([]);
     // a list field and the risk reversal: only the sent parts change
     const b = kindOf(after, "NO_BRAINER_B");
-    const res2 = await editOfferRaw(ws.admin, b.id, { name: EDITED_NAME_B, risk_reversal: { type: "FREE_AUDIT", description: "A free audit of your current set-up before you commit to anything.", conditions: ["The audit covers one website and one advertising account."] } });
+    const res2 = await editOfferRaw(ws.admin, b.id, { name: EDITED_NAME_B, risk_reversal: { type: "SERVICE_CREDIT", description: "A service credit if an agreed deliverable is late through our fault.", conditions: ["The credit applies only to deliverables with a date agreed in writing."] } });
+    // (not FREE_AUDIT: that is the risk reversal of A, and an edit may not make A and B the same, decision 7)
     expect(res2.status, `HTTP ${res2.status}: ${res2.text.slice(0, 200)}`).toBe(200);
     const b2 = kindOf(await freshOffers(ws.admin), "NO_BRAINER_B");
-    expect(b2.kind === "NO_BRAINER_B" && b2.risk_reversal.type).toBe("FREE_AUDIT");
+    expect(b2.kind === "NO_BRAINER_B" && b2.risk_reversal.type).toBe("SERVICE_CREDIT");
     expect(b2.kind === "NO_BRAINER_B" && b2.risk_reversal.requires_approval).toBe(true);
     expect(b2.kind === "NO_BRAINER_B" && b2.value_stack, "the value stack was not sent, so it stays").toEqual(b.kind === "NO_BRAINER_B" ? b.value_stack : null);
   }, 120_000);
@@ -146,4 +147,29 @@ describe.skipIf(!!skip)("AC56: compare, edit and regenerate", () => {
     await generateOffers(ws.admin, {});
     expect(differenceProblems(await freshOffers(ws.admin)), "after regenerating all").toEqual([]);
   }, 180_000);
+});
+
+// M4d audit fix (2026-11-27): an edit may not make the two no-brainer offers the same (decision 7).
+describe.skipIf(!!skip)("AC56: an edit cannot make A and B the same", () => {
+  let h: Harness;
+  let ws: Workspace;
+  beforeAll(async () => {
+    h = createHarness(live!, { appBase });
+    ws = await makeWorkspace(h, "ac56same");
+    await saveIcp(ws.admin, richInput());
+    await generateOffers(ws.admin);
+  }, 180_000);
+  afterAll(async () => { await h?.cleanup(); }, 120_000);
+
+  it("giving B the same risk reversal type, name or headline as A is refused with a plain reason and nothing changes", async () => {
+    const before = await freshOffers(ws.admin);
+    const a = kindOf(before, "NO_BRAINER_A");
+    const b = kindOf(before, "NO_BRAINER_B");
+    const sameType = await editOfferRaw(ws.admin, b.id, { risk_reversal: { type: a.kind === "NO_BRAINER_A" ? a.risk_reversal.type : "REVISIONS" } });
+    expectPlainRefusal(sameType, "same risk reversal type as A");
+    expect(sameType.text).toMatch(/too similar/i);
+    const sameName = await editOfferRaw(ws.admin, b.id, { name: a.name });
+    expectPlainRefusal(sameName, "same name as A");
+    expect(snapshot(kindOf(await freshOffers(ws.admin), "NO_BRAINER_B")), "the saved offer is unchanged").toBe(snapshot(b));
+  }, 120_000);
 });
