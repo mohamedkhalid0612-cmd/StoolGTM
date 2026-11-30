@@ -276,7 +276,7 @@ export function buildSectionSave(version: IcpVersion, section: IcpSection, state
 
 export const MAX_DOCUMENTS = 5;
 export const MAX_DOC_CHARS = 20000;
-export const DOC_EXTENSIONS = [".txt", ".md"];
+export const DOC_EXTENSIONS = [".txt", ".md", ".pdf"];
 
 export interface BusinessInfoValues {
   offering: string;
@@ -315,15 +315,25 @@ export function toBusinessInfo(v: BusinessInfoValues): BusinessInfo | undefined 
   return Object.keys(out).length > 0 ? (out as unknown as BusinessInfo) : undefined;
 }
 
-export type DocCheck = { ok: true; doc: { name: string; text: string } } | { ok: false; error: string };
+export type DocCheck = { ok: true; doc: { name: string; text: string }; notice?: string } | { ok: false; error: string };
 
-/** Checks one file chosen in the browser (D-19: .txt and .md only, up to 5 files of 20,000 characters). Nothing is uploaded. */
-export function checkDocument(name: string, text: string, existing: { name: string }[]): DocCheck {
+/**
+ * Checks one file chosen in the browser (D-19 / P-35: text, Markdown or PDF files, up to 5 files of 2 MB; the text used is at most 20,000 characters).
+ * Nothing is uploaded; a PDF's text is read in the browser (lib/ui/pdf-text.ts). `text` of a PDF is its extracted text.
+ * `pagesCut` is true when a long PDF was read only up to its page limit.
+ */
+export function checkDocument(name: string, text: string, existing: { name: string }[], opts: { bytes?: number; pagesCut?: boolean } = {}): DocCheck {
   const lower = name.toLowerCase();
-  if (!DOC_EXTENSIONS.some((e) => lower.endsWith(e))) return { ok: false, error: `${name}: only .txt and .md files can be used for now.` };
+  if (!DOC_EXTENSIONS.some((e) => lower.endsWith(e))) return { ok: false, error: `${name}: only .txt, .md and .pdf files can be used.` };
+  if ((opts.bytes ?? 0) > 2 * 1024 * 1024) return { ok: false, error: `${name}: the file is larger than 2 MB.` };
   if (existing.length >= MAX_DOCUMENTS) return { ok: false, error: `${name}: you can add up to ${MAX_DOCUMENTS} files.` };
   if (existing.some((d) => d.name === name)) return { ok: false, error: `${name} is already added.` };
   if (text.trim() === "") return { ok: false, error: `${name}: the file is empty.` };
+  if (lower.endsWith(".pdf")) {
+    const cut = text.length > MAX_DOC_CHARS;
+    const notes = [cut ? `only the first ${MAX_DOC_CHARS.toLocaleString("en-GB")} characters are used` : "", opts.pagesCut ? "only the first pages were read" : ""].filter(Boolean);
+    return { ok: true, doc: { name: name.slice(0, 200), text: cut ? text.slice(0, MAX_DOC_CHARS) : text }, notice: notes.length ? `${name}: ${notes.join("; ")}.` : undefined };
+  }
   if (text.length > MAX_DOC_CHARS) return { ok: false, error: `${name}: the file is longer than ${MAX_DOC_CHARS.toLocaleString("en-GB")} characters. Paste the part that matters instead.` };
   return { ok: true, doc: { name: name.slice(0, 200), text } };
 }

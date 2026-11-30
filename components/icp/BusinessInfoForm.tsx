@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { FileText, X } from "lucide-react";
+import { extractPdfText, loadPdfLib } from "@/lib/ui/pdf-text";
 import { checkDocument, MAX_DOC_CHARS, MAX_DOCUMENTS, type BusinessInfoValues } from "@/lib/ui/icp-sections";
 import { Button } from "@/components/ui/Button";
 import { TextAreaField, TextField } from "@/components/ui/Field";
@@ -15,19 +16,40 @@ export function BusinessInfoForm({ values, onChange, disabled }: { values: Busin
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const [fileErrors, setFileErrors] = useState<string[]>([]);
+  const [fileNotes, setFileNotes] = useState<string[]>([]);
   const set = <K extends keyof BusinessInfoValues>(k: K, v: BusinessInfoValues[K]) => onChange({ ...values, [k]: v });
 
   async function onFiles(list: FileList | null) {
     if (!list || list.length === 0) return;
     const docs = [...values.documents];
     const errors: string[] = [];
+    const notes: string[] = [];
     for (const file of Array.from(list)) {
-      const text = await file.text().catch(() => "");
-      const r = checkDocument(file.name, text, docs);
-      if (r.ok) docs.push(r.doc);
-      else errors.push(r.error);
+      if (file.size > 2 * 1024 * 1024) {
+        errors.push(`${file.name}: the file is larger than 2 MB.`);
+        continue;
+      }
+      let text = "";
+      let pagesCut = false;
+      if (file.name.toLowerCase().endsWith(".pdf")) {
+        const pdf = await extractPdfText(await file.arrayBuffer().catch(() => new ArrayBuffer(0)), await loadPdfLib().catch(() => null as never)).catch(() => null);
+        if (!pdf || !pdf.ok) {
+          errors.push(`${file.name}: ${pdf && !pdf.ok ? pdf.error : "the file could not be read. Paste the text instead."}`);
+          continue;
+        }
+        text = pdf.text;
+        pagesCut = pdf.cutPages;
+      } else {
+        text = await file.text().catch(() => "");
+      }
+      const r = checkDocument(file.name, text, docs, { bytes: file.size, pagesCut });
+      if (r.ok) {
+        docs.push(r.doc);
+        if (r.notice) notes.push(r.notice);
+      } else errors.push(r.error);
     }
     setFileErrors(errors);
+    setFileNotes(notes);
     onChange({ ...values, documents: docs });
     if (fileRef.current) fileRef.current.value = "";
   }
@@ -56,16 +78,16 @@ export function BusinessInfoForm({ values, onChange, disabled }: { values: Busin
       />
       <div className="space-y-2">
         <label htmlFor={`${id}-files`} className="block text-sm font-medium text-ink">
-          Add text files
+          Add files
         </label>
         <p id={`${id}-files-hint`} className="text-sm text-muted-aa">
-          .txt and .md files, up to {MAX_DOCUMENTS} files of {MAX_DOC_CHARS.toLocaleString("en-GB")} characters. They are read in your browser and are not stored.
+          PDF, .txt and .md files, up to {MAX_DOCUMENTS} files of 2 MB (the first {MAX_DOC_CHARS.toLocaleString("en-GB")} characters of each are used). They are read in your browser, only the text is sent, and the file is not stored. Scanned PDFs without text cannot be read.
         </p>
         <input
           ref={fileRef}
           id={`${id}-files`}
           type="file"
-          accept=".txt,.md,text/plain,text/markdown"
+          accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf"
           multiple
           aria-describedby={`${id}-files-hint`}
           onChange={(e) => void onFiles(e.target.files)}
@@ -76,6 +98,15 @@ export function BusinessInfoForm({ values, onChange, disabled }: { values: Busin
           <Alert tone="danger" title="Some files were not added">
             <ul className="list-disc pl-5">
               {fileErrors.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          </Alert>
+        ) : null}
+        {fileNotes.length > 0 ? (
+          <Alert tone="warning" title="Files added with a limit">
+            <ul className="list-disc pl-5">
+              {fileNotes.map((m) => (
                 <li key={m}>{m}</li>
               ))}
             </ul>

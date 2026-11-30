@@ -115,9 +115,14 @@ describe("editing rules and files", () => {
     expect(splitLines("- a\n* A\n\n• b")).toEqual(["a", "b"]);
   });
 
-  it("accepts only .txt and .md files, up to 5 of 20,000 characters", () => {
+  it("accepts .txt, .md and .pdf files, up to 5 of 2 MB; text files up to 20,000 characters", () => {
     expect(checkDocument("notes.md", "hello", []).ok).toBe(true);
-    expect(checkDocument("deck.pdf", "hello", []).ok).toBe(false);
+    expect(checkDocument("deck.pdf", "hello", []).ok).toBe(true);
+    expect(checkDocument("deck.docx", "hello", []).ok).toBe(false);
+    expect(checkDocument("big.pdf", "hello", [], { bytes: 3 * 1024 * 1024 }).ok).toBe(false);
+    const long = checkDocument("long.pdf", "x".repeat(30000), [], { pagesCut: true });
+    expect(long.ok && long.doc.text.length).toBe(20000);
+    expect(long.ok && long.notice).toMatch(/first 20,000 characters.*first pages/);
     expect(checkDocument("big.txt", "x".repeat(20001), []).ok).toBe(false);
     expect(checkDocument("empty.txt", "  ", []).ok).toBe(false);
     expect(checkDocument("a.txt", "x", [{ name: "a.txt" }]).ok).toBe(false);
