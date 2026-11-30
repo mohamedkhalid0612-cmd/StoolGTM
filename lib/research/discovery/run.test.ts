@@ -15,7 +15,7 @@ describe("runDiscovery on the mock fixtures (AC38 to AC41, logic half)", () => {
 
   it("every candidate has a source URL and a quote that contains a matched criterion; queries come from the ICP only", async () => {
     const o = await run();
-    expect(o.queries).toEqual([{ text: "Dental clinics companies in United Kingdom", industry: "Dental clinics", country: "GB" }]);
+    expect(o.queries).toEqual([{ text: 'Dental clinics company "about us" "contact us" United Kingdom', industry: "Dental clinics", country: "GB" }]);
     for (const q of o.queries) expect(DiscoveryQuery.safeParse(q).success).toBe(true);
     expect(o.candidates.length).toBeGreaterThan(5);
     for (const c of o.candidates) {
@@ -31,8 +31,8 @@ describe("runDiscovery on the mock fixtures (AC38 to AC41, logic half)", () => {
     const { counts } = await run();
     expect(DiscoveryCounts.safeParse(counts).success).toBe(true);
     expect(counts.raw).toBe(SEARCH_RESULTS_PER_QUERY);
-    expect(counts).toMatchObject({ not_a_company: 6, own_domain: 1, excluded: 0, duplicates_in_run: 1 });
-    expect(counts.no_quote).toBe(3); // no snippet, snippet without a criterion, title-only match
+    expect(counts).toMatchObject({ not_a_company: 7, own_domain: 1, excluded: 0, duplicates_in_run: 1 });
+    expect(counts.no_quote).toBe(2); // no snippet, title-only match
     expect(counts.not_a_company + counts.own_domain + counts.excluded + counts.no_quote + counts.duplicates_in_run + counts.shortlisted).toBe(counts.raw);
   });
   it("directories, social, news, jobs, blocked subdomains and the own domain never reach the shortlist", async () => {

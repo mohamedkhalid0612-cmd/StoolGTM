@@ -18,6 +18,7 @@ import {
 import type { LeadGenContext } from "../../contracts/offers";
 import { normalizeCountryCodes } from "./countries";
 import { DiscoveryError } from "./errors";
+import { articleOrListCue } from "./sites";
 import { classifyUrl, companyDomainOf, matchesExclusion, normalizeOwnDomains } from "./filter";
 import { compareRank, evaluateFit, rankCandidates } from "./fit";
 import type { DiscoverySearch } from "./provider";
@@ -139,6 +140,10 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       continue;
     }
     const title = cleanText(r.title);
+    if (articleOrListCue(title, r.snippet)) {
+      counts.not_a_company++; // an article, a ranking or a jobs listing, not a company page
+      continue;
+    }
     if (matchesExclusion(`${title} ${r.snippet}`, criteria.exclusions)) {
       counts.excluded++;
       continue;

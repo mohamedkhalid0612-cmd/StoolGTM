@@ -36,10 +36,44 @@ export const COUNTRIES: Record<string, CountryInfo> = {
   AE: { name: "United Arab Emirates", aliases: ["UAE"], tld: "ae" },
   ZA: { name: "South Africa", aliases: [], tld: "za" },
   JP: { name: "Japan", aliases: [], tld: "jp" },
+  // the most likely other markets (company search runs in these): a full name in the query, never a bare code
+  MY: { name: "Malaysia", aliases: [], tld: "my" },
+  SA: { name: "Saudi Arabia", aliases: [], tld: "sa" },
+  QA: { name: "Qatar", aliases: [], tld: "qa" },
+  KW: { name: "Kuwait", aliases: [], tld: "kw" },
+  BH: { name: "Bahrain", aliases: [], tld: "bh" },
+  OM: { name: "Oman", aliases: [], tld: "om" },
+  ID: { name: "Indonesia", aliases: [], tld: "id" },
+  TH: { name: "Thailand", aliases: [], tld: "th" },
+  VN: { name: "Vietnam", aliases: [], tld: "vn" },
+  PH: { name: "Philippines", aliases: [], tld: "ph" },
+  HK: { name: "Hong Kong", aliases: [], tld: "hk" },
+  CN: { name: "China", aliases: [], tld: "cn" },
+  KR: { name: "South Korea", aliases: [], tld: "kr" },
+  TW: { name: "Taiwan", aliases: [], tld: "tw" },
+  BR: { name: "Brazil", aliases: [], tld: "br" },
+  MX: { name: "Mexico", aliases: [], tld: "mx" },
+  AR: { name: "Argentina", aliases: [], tld: "ar" },
+  CL: { name: "Chile", aliases: [], tld: "cl" },
+  CO: { name: "Colombia", aliases: [], tld: "co" },
+  NG: { name: "Nigeria", aliases: [], tld: "ng" },
+  KE: { name: "Kenya", aliases: [], tld: "ke" },
+  EG: { name: "Egypt", aliases: [], tld: "eg" },
+  TR: { name: "Turkey", aliases: [], tld: "tr" },
+  IL: { name: "Israel", aliases: [], tld: "il" },
+  UA: { name: "Ukraine", aliases: [], tld: "ua" },
+  CZ: { name: "Czech Republic", aliases: [], tld: "cz" },
+  RO: { name: "Romania", aliases: [], tld: "ro" },
+  HU: { name: "Hungary", aliases: [], tld: "hu" },
+  GR: { name: "Greece", aliases: [], tld: "gr" },
+  LU: { name: "Luxembourg", aliases: [], tld: "lu" },
+  BD: { name: "Bangladesh", aliases: [], tld: "bd" },
+  PK: { name: "Pakistan", aliases: [], tld: "pk" },
+  LK: { name: "Sri Lanka", aliases: [], tld: "lk" },
 };
 
 /** Two-letter codes that are also ordinary English words or units: never matched as a bare code in a snippet. */
-const AMBIGUOUS_CODES = new Set(["US", "IT", "IN", "BE", "NO", "DE", "AT", "ME", "SO", "TO", "OR", "AS", "IS", "ID", "GB", "MY", "AM", "AN", "DO", "GO", "HE", "PL", "CA", "NL"]);
+const AMBIGUOUS_CODES = new Set(["US", "IT", "IN", "BE", "NO", "DE", "AT", "ME", "SO", "TO", "OR", "AS", "IS", "ID", "GB", "MY", "CO", "IL", "AM", "AN", "DO", "GO", "HE", "PL", "CA", "NL"]);
 
 const UPPER_TOKEN = /\b[A-Z]{2}\b/g;
 
@@ -64,8 +98,30 @@ export function normalizeCountryCodes(codes: string[]): string[] {
   return out;
 }
 
+let displayNames: Intl.DisplayNames | null | undefined;
+
+/** The English name of any ISO region code from the runtime's locale data, or null when it knows none ("ZZ", a code it does not have). */
+export function intlCountryName(code: string): string | null {
+  const c = code.toUpperCase();
+  if (displayNames === undefined) {
+    try {
+      displayNames = new Intl.DisplayNames(["en"], { type: "region" });
+    } catch {
+      displayNames = null;
+    }
+  }
+  try {
+    const n = displayNames?.of(c);
+    return n && n !== c && n !== "Unknown Region" ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Full country name for a code: the table, then the runtime's region names, then the code itself. "MY" is Malaysia in a query, never "MY". */
 export function countryName(code: string): string {
-  return COUNTRIES[code.toUpperCase()]?.name ?? code.toUpperCase();
+  const c = code.toUpperCase();
+  return COUNTRIES[c]?.name ?? intlCountryName(c) ?? c;
 }
 
 export function countrySuffix(code: string): string {
@@ -82,10 +138,11 @@ export function hostHasCountrySuffix(host: string, code: string): boolean {
 export function textNamesCountry(text: string, code: string): boolean {
   const c = code.toUpperCase();
   const info = COUNTRIES[c];
-  if (info) {
+  const names = info ? [info.name, ...info.aliases] : [intlCountryName(c)].filter((n): n is string => n !== null);
+  if (names.length > 0) {
     let scan = text;
     for (const neg of NEGATIVE_CONTEXT[c] ?? []) scan = removePhrase(scan, neg);
-    if ([info.name, ...info.aliases].some((n) => hasPhrase(scan, n))) return true;
+    if (names.some((n) => hasPhrase(scan, n))) return true;
   }
   if (AMBIGUOUS_CODES.has(c) || upperCaseShare(text) > MOSTLY_UPPER) return false;
   const tokens: string[] = text.match(UPPER_TOKEN) ?? [];

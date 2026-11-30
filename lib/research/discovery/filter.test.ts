@@ -60,8 +60,9 @@ describe("company-only filter: every list entry is blocked, with subdomains", ()
       expect(classifyUrl(`https://${host}/news`, none).kind, "no trailing slash").toBe("not_a_company");
       expect(classifyUrl(`https://${host}/about-us`, none).kind).toBe("ok");
     }
-    // a normal company's own /careers page is a company page, not blocked
-    expect(classifyUrl("https://acme-dental.co.uk/careers/", none).kind).toBe("ok");
+    // a company's own jobs page is a jobs page (it is dropped; its home page is not)
+    expect(classifyUrl("https://acme-dental.co.uk/careers/", none).kind).toBe("not_a_company");
+    expect(classifyUrl("https://acme-dental.co.uk/", none).kind).toBe("ok");
   });
   it("unparseable or non-http URLs and bare IPs are not companies", () => {
     for (const u of ["", "not a url", "javascript:alert(1)", "ftp://acme.example/", "data:text/html,hi", "https://user:pw@acme.example/", "http://192.168.0.1/", "https://localhost/"]) {

@@ -7,7 +7,7 @@ import type { DiscoverySearch } from "./provider";
 import { runDiscovery } from "./run";
 import { ctx } from "./test-helpers";
 
-const q = { text: "Dental clinics companies in United Kingdom", industry: "Dental clinics", country: "GB" };
+const q = { text: 'Dental clinics company "about us" "contact us" United Kingdom', industry: "Dental clinics", country: "GB" };
 
 describe("raw results are interleaved across queries before the cap (audit finding 1)", () => {
   it("4 queries x 20 results: every query keeps results, the last one is not cut off", async () => {

@@ -4,6 +4,7 @@
  */
 import { parse } from "tldts";
 import { hostOf } from "../domain";
+import { ECOSYSTEM_DOMAINS, JOB_BOARD_DOMAINS, MEDIA_AND_FORUM_DOMAINS, MORE_NEWS_DOMAINS, SITE_BRAND_LABELS, SITE_BRAND_PREFIXES, hostIsBlocked, isPublicBodyHost, labelLooksLikeNonCompany, pathIsJobsPage } from "./sites";
 import { hasPhrase, normalizeText } from "./text";
 
 /**
@@ -66,8 +67,11 @@ export const BLOCKED_SUFFIXES = ["gov", "gov.uk", "gov.au", "gov.in", "gov.ie", 
 export const AGGREGATOR_PATH_HOSTS = ["sky.com", "aol.com", "bt.com", "virginmedia.com", "talktalk.net"];
 export const AGGREGATOR_PATHS = ["/news/", "/jobs/", "/careers/", "/job/", "/vacancies/"];
 
-const NOT_A_COMPANY = new Set<string>([...SOCIAL_DOMAINS, ...DIRECTORY_AND_MARKETPLACE_DOMAINS, ...NEWS_DOMAINS, ...JOB_DOMAINS, ...FILE_HOSTING_DOMAINS]);
-const BRANDS = new Set<string>(BRAND_LABELS);
+const NOT_A_COMPANY = new Set<string>([
+  ...SOCIAL_DOMAINS, ...DIRECTORY_AND_MARKETPLACE_DOMAINS, ...NEWS_DOMAINS, ...JOB_DOMAINS, ...FILE_HOSTING_DOMAINS,
+  ...JOB_BOARD_DOMAINS, ...ECOSYSTEM_DOMAINS, ...MORE_NEWS_DOMAINS, ...MEDIA_AND_FORUM_DOMAINS,
+]);
+const BRANDS = new Set<string>([...BRAND_LABELS, ...SITE_BRAND_LABELS]);
 const AGGREGATOR_HOSTS = new Set(AGGREGATOR_PATH_HOSTS);
 /** Subdomain labels that mark a news or jobs section of a portal (news.sky.com, jobs.aol.com). */
 export const AGGREGATOR_SUBDOMAINS = ["news", "jobs", "careers", "job", "vacancies"];
@@ -126,7 +130,10 @@ export function classifyUrl(rawUrl: string, ownDomains: Set<string>): DomainVerd
   if (!host || !icann || icann.isIp || !icann.domain || !domain) return { kind: "not_a_company" };
   if (ownDomains.has(domain)) return { kind: "own_domain" };
   if (NOT_A_COMPANY.has(icann.domain) || BRANDS.has(icann.domainWithoutSuffix ?? "")) return { kind: "not_a_company" };
-  if (suffixBlocked(host)) return { kind: "not_a_company" };
+  if (suffixBlocked(host) || isPublicBodyHost(host)) return { kind: "not_a_company" };
+  // by the words of the name and the page: job boards, recruiters, news, startup directories; hosts such as podcasts.apple.com; jobs pages of any site
+  const label = icann.domainWithoutSuffix ?? "";
+  if (hostIsBlocked(host) || labelLooksLikeNonCompany(label) || SITE_BRAND_PREFIXES.some((p) => label.startsWith(p)) || pathIsJobsPage(u.pathname)) return { kind: "not_a_company" };
   if (AGGREGATOR_HOSTS.has(icann.domain)) {
     const sub = host.slice(0, Math.max(0, host.length - icann.domain.length - 1)).split(".");
     if (sub.some((l) => AGGREGATOR_SUBDOMAINS.includes(l)) || pathBlocked(u.pathname)) return { kind: "not_a_company" };
