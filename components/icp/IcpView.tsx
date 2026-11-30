@@ -13,6 +13,7 @@ import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/States"
 import { useSession } from "@/components/shell/SessionProvider";
 import { GenerateIcpPanel, ReadingProgress, WaitingForAi } from "./IcpAuto";
 import { IcpHistory } from "./IcpHistory";
+import { NicheCard } from "./NicheCard";
 import { ConfidenceCard, MissingCard, QualificationCard, ValidationCard } from "./IcpReview";
 import { IcpSectionCard } from "./IcpSectionCard";
 import { IcpStepper, type IcpStep } from "./IcpStepper";
@@ -110,7 +111,7 @@ export function IcpView() {
         </div>
       ) : (
         <>
-          <IcpStepper step={step} onStep={go} reviewEnabled={view !== null} />
+          <IcpStepper step={step} onStep={go} reviewEnabled={view !== null} nicheChosen={view ? !!view.criteria.niche : undefined} />
           <div className="space-y-6">
             {notice ? (
               <Alert tone={view && isIcpComplete(view) ? "success" : "warning"} title={notice.title}>
@@ -187,6 +188,17 @@ export function IcpView() {
                         {regenError}
                       </Alert>
                     ) : null}
+                    <p className="text-sm text-ink">
+                      Niche:{" "}
+                      {view.criteria.niche ? (
+                        <>
+                          <span className="font-medium break-words">{view.criteria.niche}</span>{" "}
+                          <span className="rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 text-xs font-medium text-secondary">From you</span>
+                        </>
+                      ) : (
+                        <span className="text-muted-aa">not chosen yet. Choose it on the Review step. Offers need it.</span>
+                      )}
+                    </p>
                     <div className="grid gap-4 lg:grid-cols-2">
                       {sectionsFor(view).map((s) => (
                         <IcpSectionCard
@@ -215,13 +227,14 @@ export function IcpView() {
                 <h2 ref={heading} tabIndex={-1} className="text-xl outline-none">
                   Review
                 </h2>
+                <NicheCard version={view} canEdit={canEdit} onSaved={(v) => void adopt(v, `Niche saved as version ${v.version}`, ["Offers have to be made again for this version."])} />
                 {analysis ? (
                   <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
                     <ConfidenceCard analysis={analysis} />
                     <div className="space-y-4">
                       <MissingCard version={view} analysis={analysis} canEdit={canEdit} onSaved={(v) => void adopt(v, `Saved as version ${v.version}`)} />
                     </div>
-                    <QualificationCard analysis={analysis} />
+                    <QualificationCard analysis={analysis} nicheChosen={!!view.criteria.niche} />
                     <ValidationCard analysis={analysis} />
                   </div>
                 ) : (

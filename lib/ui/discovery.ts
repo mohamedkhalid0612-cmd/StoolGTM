@@ -172,10 +172,16 @@ function countryName(code: string): string {
  * A preview of the searches a run will send: one industry and one country each, at most 4, round robin so every industry and country
  * appears before any repeats. Built from the ICP's own values only. The run itself records the real queries; this is only the preview.
  */
-export function previewQueries(criteria: Pick<LeadGenContext["criteria"], "industries" | "countries">): { industry: string; country: string; text: string }[] {
-  const { industries, countries } = criteria;
-  if (industries.length === 0 || countries.length === 0) return [];
+export function previewQueries(criteria: Pick<LeadGenContext["criteria"], "industries" | "countries"> & { niche?: string }): { industry: string; country: string; text: string }[] {
+  const { industries, countries, niche } = criteria;
+  if (countries.length === 0) return [];
   const out: { industry: string; country: string; text: string }[] = [];
+  if (niche) {
+    // With a niche the search is about that niche only: "<niche> companies in <country>", one per country (`industry` carries the niche).
+    for (const country of countries.slice(0, MAX_QUERIES_PER_RUN)) out.push({ industry: niche, country, text: `${niche} companies in ${countryName(country)}` });
+    return out;
+  }
+  if (industries.length === 0) return [];
   // Pass p pairs industry i with country (i + p): every industry shows up in the first pass, every country within the first few, nothing repeats.
   for (let p = 0; p < countries.length && out.length < MAX_QUERIES_PER_RUN; p++) {
     for (let i = 0; i < industries.length && out.length < MAX_QUERIES_PER_RUN; i++) {
