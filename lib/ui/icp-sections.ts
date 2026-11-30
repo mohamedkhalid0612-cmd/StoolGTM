@@ -49,7 +49,6 @@ export const SECTION_ORDER: IcpSection[] = [
   "industries",
   "countries",
   "employees",
-  "signals",
   "pain_points",
   "desired_outcomes",
   "buying_triggers",

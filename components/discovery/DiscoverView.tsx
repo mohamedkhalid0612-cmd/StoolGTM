@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Building2, LoaderCircle, RefreshCw, Search, SearchX } from "lucide-react";
+import type { IcpSignal } from "@/lib/contracts/icp";
 import { CONFIRM_RESEARCH_TEXT, SHORTLIST_NOTICE, type Candidate, type DiscoveryState } from "@/lib/contracts/discovery";
 import type { LeadGenContext } from "@/lib/contracts/offers";
 import { NICHE_FIRST } from "@/lib/contracts/icp";
@@ -13,6 +14,10 @@ import {
   countsLines,
   discoverView,
   keptCount,
+  loadSignals,
+  normalizeSignals,
+  saveSignals,
+  signalsText,
   plural,
   pollDelayMs,
   previewQueries,
@@ -28,6 +33,7 @@ import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/States"
 import { useSession } from "@/components/shell/SessionProvider";
 import { IcpStepper } from "@/components/icp/IcpStepper";
 import { CandidateCard } from "./CandidateCard";
+import { SignalPicker } from "./SignalPicker";
 
 const LINK_BUTTON = "inline-flex min-h-11 items-center justify-center gap-2 rounded-control border px-4 no-underline text-sm font-medium transition-colors";
 const LINK_PRIMARY = `${LINK_BUTTON} border-primary bg-primary text-white hover:border-secondary hover:bg-secondary`;
@@ -45,6 +51,7 @@ export function DiscoverView() {
   const [state, setState] = useState<DiscoveryState | null>(null);
   const [context, setContext] = useState<LeadGenContext | null>(null);
   const [nicheMissing, setNicheMissing] = useState(false);
+  const [signals, setSignals] = useState<IcpSignal[]>(() => loadSignals());
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -124,12 +131,18 @@ export function DiscoverView() {
     setAnnouncement(view === "failed" ? "The search failed." : view === "empty" ? "The search finished. No companies were found." : `The search finished. ${plural(n, "company", "companies")} on the shortlist.`);
   }, [view, state]);
 
+  function changeSignals(next: IcpSignal[]) {
+    const n = normalizeSignals(next);
+    setSignals(n);
+    saveSignals(n);
+  }
+
   async function start() {
     setStarting(true);
     setActionError(null);
     setAnnouncement("");
     try {
-      await api.startDiscovery();
+      await api.startDiscovery({ signals });
       await refresh();
       setAnnouncement("The search has started. You can leave this page and come back.");
     } catch (e) {
@@ -185,6 +198,8 @@ export function DiscoverView() {
   const blocked = state ? startBlockReason({ isAdmin, state, busy: starting || state.run?.status === "SEARCHING" }) : null;
   const candidates = state?.candidates ?? [];
   const kept = keptCount(candidates);
+  const lookingFor = signalsText(signals);
+  const picker = (idPrefix: string) => <SignalPicker idPrefix={idPrefix} value={signals} onChange={changeSignals} disabled={starting} />;
   const preview = context ? previewQueries(context.criteria) : [];
 
   const findButton = (label: string, onClick: () => void) => (
@@ -271,10 +286,12 @@ export function DiscoverView() {
                       <li key={`${q.industry}|${q.country}`} className="flex items-center gap-2 rounded-control border border-line bg-canvas px-3 py-2 text-sm break-words">
                         <Search aria-hidden className="size-4 shrink-0 text-secondary" />
                         {q.text}
+                        {lookingFor ? <span className="text-muted-aa"> (looking for: {lookingFor})</span> : null}
                       </li>
                     ))}
                   </ul>
                 ) : null}
+                {isAdmin ? picker("signals-ready") : null}
                 <p className="text-sm text-muted-aa">
                   {runsTodayText(state)}. {runsLeft(state)} left.
                 </p>
@@ -334,6 +351,7 @@ export function DiscoverView() {
                       <li key={`${q.industry}|${q.country}`}>{q.text}</li>
                     ))}
                   </ul>
+                  {signalsText(state.run.signals) ? <p className="text-sm text-ink">Signals: {signalsText(state.run.signals)}</p> : null}
                   <ul aria-label="What the filters removed" className="list-inside list-disc text-sm text-muted-aa">
                     {countsLines(state.run.counts).map((l) => (
                       <li key={l}>{l}</li>
@@ -389,6 +407,7 @@ export function DiscoverView() {
                           ))}
                           {out.removed > 0 ? <li>Removed by you: {out.removed}</li> : null}
                         </ul>
+                        {isAdmin ? picker("signals-done") : null}
                         <div className="flex flex-wrap gap-3">
                           <Link href="/companies" className={LINK_PRIMARY}>
                             See your companies
@@ -433,6 +452,7 @@ export function DiscoverView() {
                     <li key={l}>{l}</li>
                   ))}
                 </ul>
+                {isAdmin ? picker("signals-empty") : null}
                 {isAdmin && blocked ? <p className="text-sm text-muted-aa">{blocked}</p> : null}
               </Card>
             ) : null}
@@ -440,6 +460,7 @@ export function DiscoverView() {
             {view === "failed" && state?.run ? (
               <Alert tone="danger" title="The search did not finish">
                 <span className="block">{state.run.message ?? "Something went wrong while searching. Nothing was saved."}</span>
+                {isAdmin ? <div className="mt-3">{picker("signals-failed")}</div> : null}
                 {isAdmin ? (
                   <div className="mt-3 flex flex-wrap items-center gap-3">
                     {findButton("Try again", () => void start())}
@@ -476,7 +497,8 @@ export function DiscoverView() {
         onCancel={() => setReplacing(false)}
         onConfirm={() => void start()}
       >
-        A new search replaces this shortlist, including the companies you removed. It uses one of your searches for today ({state ? runsLeft(state) : 0} left).
+        <span className="block">A new search replaces this shortlist, including the companies you removed. It uses one of your searches for today ({state ? runsLeft(state) : 0} left).</span>
+        <span className="mt-3 block">{picker("signals-again")}</span>
       </ConfirmDialog>
     </FadeIn>
   );

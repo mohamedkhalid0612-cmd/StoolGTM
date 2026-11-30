@@ -12,6 +12,7 @@ import {
   type DiscoveryState,
   type FitItem,
 } from "@/lib/contracts/discovery";
+import type { IcpSignal } from "@/lib/contracts/icp";
 import type { LeadGenContext } from "@/lib/contracts/offers";
 
 export type DiscoverView = "loading" | "not_ready" | "ready" | "searching" | "shortlist" | "empty" | "failed" | "stale" | "confirmed";
@@ -190,6 +191,43 @@ export function previewQueries(criteria: Pick<LeadGenContext["criteria"], "indus
     }
   }
   return out;
+}
+
+// ---- Buying signals (chosen for one search, after the offers) ----
+
+export const SIGNAL_LABEL: Record<IcpSignal, string> = { expansion: "Expansion", hiring: "Hiring" };
+export const SIGNAL_CHOICES: { value: IcpSignal; label: string; description: string }[] = [
+  { value: "expansion", label: SIGNAL_LABEL.expansion, description: "Companies that are growing, opening new locations." },
+  { value: "hiring", label: SIGNAL_LABEL.hiring, description: "Companies that are recruiting now." },
+];
+const SIGNAL_ORDER: IcpSignal[] = ["expansion", "hiring"];
+
+/** Known signals only, no repeats, in a fixed order, at most 2. Anything else (for example a stale stored value) is dropped. */
+export function normalizeSignals(input: unknown): IcpSignal[] {
+  const list = Array.isArray(input) ? input : [];
+  return SIGNAL_ORDER.filter((s) => list.includes(s));
+}
+
+/** "Expansion, Hiring", or "" when none. */
+export function signalsText(signals: readonly IcpSignal[] | undefined): string {
+  return normalizeSignals(signals ?? []).map((s) => SIGNAL_LABEL[s]).join(", ");
+}
+
+const SIGNALS_KEY = "discovery-signals";
+/** The choice for the next search is remembered for this browser session only. Storage may be blocked: then nothing is remembered. */
+export function loadSignals(): IcpSignal[] {
+  try {
+    return normalizeSignals(JSON.parse(globalThis.sessionStorage?.getItem(SIGNALS_KEY) ?? "[]"));
+  } catch {
+    return [];
+  }
+}
+export function saveSignals(signals: readonly IcpSignal[]): void {
+  try {
+    globalThis.sessionStorage?.setItem(SIGNALS_KEY, JSON.stringify(normalizeSignals(signals)));
+  } catch {
+    /* storage unavailable: the page still works */
+  }
 }
 
 // ---- Polling ----
