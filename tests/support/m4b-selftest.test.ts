@@ -23,8 +23,8 @@ const ICP = { industries: ["Dental clinics"], countries: ["GB"] };
 describe("QA-SELF-20 contract shapes the M4b suites rely on", () => {
   it("state, confirm response and the three bodies", () => {
     const run = { id: "r1", icp_version: 1, offer_id: "o1", status: "SHORTLISTED", queries: [{ text: "Dental clinics companies in United Kingdom", industry: "Dental clinics", country: "GB" }], counts: counts(), message: null, created_at: AT, confirmed_at: null };
-    expect(DiscoveryState.safeParse({ run, candidates: [cand(1)], runs_today: 1, runs_per_day: 3, stale: false }).success).toBe(true);
-    expect(DiscoveryState.safeParse({ run: null, candidates: [], runs_today: 0, runs_per_day: 4, stale: false }).success, "runs_per_day is fixed at 3").toBe(false);
+    expect(DiscoveryState.safeParse({ run, candidates: [cand(1)], runs_today: 1, runs_per_day: 10, stale: false }).success).toBe(true);
+    expect(DiscoveryState.safeParse({ run: null, candidates: [], runs_today: 0, runs_per_day: 4, stale: false }).success, "runs_per_day is fixed at 10").toBe(false);
     expect(ConfirmShortlistResponse.safeParse({ run: { ...run, status: "CONFIRMED", confirmed_at: AT }, candidates: [], results: { ACCEPTED: 1 }, research_started: 1 }).success).toBe(true);
     expect(StartDiscoveryInput.safeParse({}).success).toBe(true);
     expect(StartDiscoveryInput.safeParse({ query: "x" }).success, "the start takes no body fields").toBe(false);

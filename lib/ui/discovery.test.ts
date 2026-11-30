@@ -81,13 +81,13 @@ describe("discoverView", () => {
 
 describe("cap and start button", () => {
   it("counts what is left and explains why the button is off", () => {
-    expect(runsLeft({ runs_today: 1, runs_per_day: 3 })).toBe(2);
-    expect(runsLeft({ runs_today: 5, runs_per_day: 3 })).toBe(0);
-    const state = { runs_today: 3, runs_per_day: 3 as const };
+    expect(runsLeft({ runs_today: 1, runs_per_day: 10 })).toBe(9);
+    expect(runsLeft({ runs_today: 15, runs_per_day: 10 })).toBe(0);
+    const state = { runs_today: 10, runs_per_day: 10 as const };
     expect(startBlockReason({ isAdmin: true, state, busy: false })).toBe(CAP_MESSAGE);
-    expect(startBlockReason({ isAdmin: false, state: { runs_today: 0, runs_per_day: 3 }, busy: false })).toMatch(/admin/);
-    expect(startBlockReason({ isAdmin: true, state: { runs_today: 0, runs_per_day: 3 }, busy: true })).toMatch(/already running/);
-    expect(startBlockReason({ isAdmin: true, state: { runs_today: 2, runs_per_day: 3 }, busy: false })).toBeNull();
+    expect(startBlockReason({ isAdmin: false, state: { runs_today: 0, runs_per_day: 10 }, busy: false })).toMatch(/admin/);
+    expect(startBlockReason({ isAdmin: true, state: { runs_today: 0, runs_per_day: 10 }, busy: true })).toMatch(/already running/);
+    expect(startBlockReason({ isAdmin: true, state: { runs_today: 2, runs_per_day: 10 }, busy: false })).toBeNull();
   });
 });
 

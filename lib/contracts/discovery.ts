@@ -22,7 +22,7 @@ import { ImportRowResult } from "./status";
 /** Shortlist size (D-17). A hard cap: the server never keeps more than this many candidates per run. */
 export const SHORTLIST_SIZE = 25;
 /** Discovery runs per organization per rolling 24 hours (D-17); reserved before the search is called. */
-export const DISCOVERY_RUNS_PER_DAY = 3;
+export const DISCOVERY_RUNS_PER_DAY = 10; // raised from 3 on 2026-11-30 at the owner's request while the search is being tuned (P-38); lower it again later
 /** Raw search results asked for per query, and the most raw results one run may look at (cost control). */
 export const SEARCH_RESULTS_PER_QUERY = 20;
 export const MAX_RAW_RESULTS = 60;

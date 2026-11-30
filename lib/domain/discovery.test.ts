@@ -18,9 +18,9 @@ describe("isStale", () => {
 
 describe("buildDiscoveryState", () => {
   it("sorts by rank, clamps runs_today to the allowance and is never stale without a run", () => {
-    const s = buildDiscoveryState({ run: run(), candidates: [cand(3), cand(1), cand(2)], runsToday: 9, current: { icp_version: 2, offer_id: "o1" } });
+    const s = buildDiscoveryState({ run: run(), candidates: [cand(3), cand(1), cand(2)], runsToday: 99, current: { icp_version: 2, offer_id: "o1" } });
     expect(s.candidates.map((c) => c.rank)).toEqual([1, 2, 3]);
-    expect(s.runs_today).toBe(3);
+    expect(s.runs_today).toBe(10);
     expect(s.stale).toBe(false);
     const none = buildDiscoveryState({ run: null, candidates: [cand(1)], runsToday: 0, current: null });
     expect(none).toMatchObject({ run: null, candidates: [], stale: false });
