@@ -2,7 +2,7 @@
 import { IcpInput } from "@/lib/contracts";
 import type { CompanyStatus, Finding, HoldReason, IcpDraftInput, ImportCounts, ImportRow, ImportSummary, ListEntry, Role, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
-import type { Candidate, DiscoveryRun, OfferKind } from "@/lib/contracts";
+import type { Candidate, DiscoveryRun, IcpSignal, OfferKind } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
 import { isActiveRunStatus, readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
@@ -293,8 +293,8 @@ export class FakeStore implements Store {
   discoveryRuns: (DiscoveryRun & { org_id: string; created_by: string })[] = [];
   discoveryCandidates: (Candidate & { org_id: string })[] = [];
 
-  async insertDiscoveryRun(orgId: string, run: { icpVersion: number; offerId: string; createdBy: string }): Promise<DiscoveryRun> {
-    const row = { org_id: orgId, created_by: run.createdBy, id: this.id("0b0b0b0b"), icp_version: run.icpVersion, offer_id: run.offerId, status: "SEARCHING" as const, queries: [], counts: { raw: 0, not_a_company: 0, own_domain: 0, excluded: 0, no_quote: 0, duplicates_in_run: 0, shortlisted: 0 }, message: null, created_at: new Date().toISOString(), confirmed_at: null };
+  async insertDiscoveryRun(orgId: string, run: { icpVersion: number; offerId: string; createdBy: string; signals: IcpSignal[] }): Promise<DiscoveryRun> {
+    const row = { org_id: orgId, created_by: run.createdBy, id: this.id("0b0b0b0b"), icp_version: run.icpVersion, offer_id: run.offerId, status: "SEARCHING" as const, queries: [], signals: [...run.signals], counts: { raw: 0, not_a_company: 0, own_domain: 0, excluded: 0, no_quote: 0, duplicates_in_run: 0, shortlisted: 0 }, message: null, created_at: new Date().toISOString(), confirmed_at: null };
     this.discoveryRuns.push(row);
     return runOf(row);
   }

@@ -13,8 +13,9 @@ import {
   type DiscoveryRun,
   type DiscoveryState,
   type SetCandidateRemovedInput,
+  type StartDiscoveryInput,
 } from "@/lib/contracts";
-import { acceptOutcome, buildDiscoveryState, candidateToRawRow, createdCompany, emptyDiscoveryCounts, isStale, SEARCH_LOST_MESSAGE, SEARCH_TIMEOUT_MS, STALE_MESSAGE, tallyResults, toConfirm } from "@/lib/domain/discovery";
+import { acceptOutcome, buildDiscoveryState, candidateToRawRow, createdCompany, dedupeSignals, emptyDiscoveryCounts, isStale, SEARCH_LOST_MESSAGE, SEARCH_TIMEOUT_MS, STALE_MESSAGE, tallyResults, toConfirm } from "@/lib/domain/discovery";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { DiscoveryError, runDiscoveryLogic, searchForRun } from "./discovery-seam";
@@ -77,7 +78,8 @@ export async function getDiscovery(ctx: SessionContext): Promise<DiscoveryState>
  * POST /api/discovery/runs (admin). Gate: a selected offer of the current complete ICP (409 otherwise). The provider must be set up (503) and the
  * daily allowance free (429), both checked BEFORE anything is searched. Answers the new state: a finished run, or a FAILED one with a plain message.
  */
-export async function startDiscovery(ctx: SessionContext): Promise<DiscoveryState> {
+export async function startDiscovery(ctx: SessionContext, input: StartDiscoveryInput = { signals: [] }): Promise<DiscoveryState> {
+  const signals = dedupeSignals(input.signals); // chosen for THIS run only: they never change the ICP and never make the offers or the run stale
   const { store } = await getDeps();
   const context = await requireSelectedOffer(ctx); // 409 "Choose an offer first"
   if (context.criteria.industries.length === 0 || context.criteria.countries.length === 0) {
@@ -94,13 +96,13 @@ export async function startDiscovery(ctx: SessionContext): Promise<DiscoveryStat
   const limited = (): ApiError => new ApiError("RATE_LIMITED", `You have used all ${DISCOVERY_RUNS_PER_DAY} company searches for today. Please try again tomorrow, or work with the shortlist you have.`);
   const since = sinceDay();
   if ((await store.countAuditEvents(ctx.org.id, "DISCOVERY_RUN_STARTED", since)) >= DISCOVERY_RUNS_PER_DAY) throw limited();
-  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "DISCOVERY_RUN_STARTED", targetType: "icp_version", targetId: String(context.icp_version), details: { icp_version: context.icp_version, offer_id: context.offer.id } });
+  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "DISCOVERY_RUN_STARTED", targetType: "icp_version", targetId: String(context.icp_version), details: { icp_version: context.icp_version, offer_id: context.offer.id, signals } });
   if ((await store.countAuditEvents(ctx.org.id, "DISCOVERY_RUN_STARTED", since)) > DISCOVERY_RUNS_PER_DAY) throw limited();
 
-  const run = await store.insertDiscoveryRun(ctx.org.id, { icpVersion: context.icp_version, offerId: context.offer.id, createdBy: ctx.user.id });
+  const run = await store.insertDiscoveryRun(ctx.org.id, { icpVersion: context.icp_version, offerId: context.offer.id, createdBy: ctx.user.id, signals });
   try {
     const site = await store.getOrgWebsite(ctx.org.id);
-    const outcome = await runDiscoveryLogic(context, search, site ? [site] : []);
+    const outcome = await runDiscoveryLogic(context, search, site ? [site] : [], { signals });
     const accepted = acceptOutcome(outcome);
     if (!accepted) throw new DiscoveryError("BAD_RESPONSE", "The search returned something we could not use. Please try again.");
     const empty = accepted.candidates.length === 0;

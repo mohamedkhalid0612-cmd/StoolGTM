@@ -10,7 +10,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { IcpAnalysis, IcpDraftInput, IcpInput, IcpProfile, ImportCounts, type CompanyStatus, type HoldReason, type ImportRow, type ImportSummary, type ListEntry, type Role, type RowFlag } from "@/lib/contracts";
-import type { Candidate, DiscoveryCounts, DiscoveryRun, OfferKind } from "@/lib/contracts";
+import type { Candidate, DiscoveryCounts, DiscoveryRun, IcpSignal, OfferKind } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
@@ -690,7 +690,7 @@ function createM4dMethods(): M4dStore {
   };
 }
 
-const DISCOVERY_RUN_COLUMNS = "id, icp_version, offer_id, status, queries, counts, message, created_at, confirmed_at";
+const DISCOVERY_RUN_COLUMNS = "id, icp_version, offer_id, status, queries, signals, counts, message, created_at, confirmed_at";
 const CANDIDATE_COLUMNS = "id, run_id, rank, name, domain, country, source_url, quote, fit, fit_score, matched_count, checked_count, removed, gate_result, company_id, research_started";
 
 const discoveryRunOf = (r: Record<string, unknown>): DiscoveryRun => ({
@@ -699,6 +699,7 @@ const discoveryRunOf = (r: Record<string, unknown>): DiscoveryRun => ({
   offer_id: r.offer_id as string,
   status: r.status as DiscoveryRun["status"],
   queries: (r.queries ?? []) as DiscoveryRun["queries"],
+  signals: (r.signals ?? []) as IcpSignal[],
   counts: r.counts as DiscoveryCounts,
   message: (r.message as string | null) ?? null,
   created_at: r.created_at as string,
@@ -732,7 +733,7 @@ function createM4bMethods(): M4bStore {
   const db = serviceClient;
   return {
     async insertDiscoveryRun(orgId, run) {
-      const { data, error } = await db().from("discovery_runs").insert({ org_id: orgId, icp_version: run.icpVersion, offer_id: run.offerId, created_by: run.createdBy, status: "SEARCHING" }).select(DISCOVERY_RUN_COLUMNS).single();
+      const { data, error } = await db().from("discovery_runs").insert({ org_id: orgId, icp_version: run.icpVersion, offer_id: run.offerId, created_by: run.createdBy, signals: run.signals, status: "SEARCHING" }).select(DISCOVERY_RUN_COLUMNS).single();
       if (error) fail("insertDiscoveryRun", error);
       return discoveryRunOf(data as Record<string, unknown>);
     },

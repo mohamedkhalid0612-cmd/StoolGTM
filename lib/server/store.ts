@@ -5,7 +5,7 @@
 import type { CompanyStatus, EmailStatus, HoldReason, IcpAnalysis, IcpDraftInput, IcpEvidence, IcpInput, IcpProfile, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role } from "@/lib/contracts";
 import type { Finding, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import type { StoredFinding, StoredScore } from "@/lib/domain/evidence";
-import type { Candidate, DiscoveryCounts, DiscoveryRun, ImportRowResult, OfferKind } from "@/lib/contracts";
+import type { Candidate, DiscoveryCounts, DiscoveryRun, IcpSignal, ImportRowResult, OfferKind } from "@/lib/contracts";
 import type { DiscoveredCandidate } from "@/lib/domain/discovery";
 import type { IcpRow } from "@/lib/domain/icp";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
@@ -272,7 +272,7 @@ export interface CandidateOutcome {
  */
 export interface M4bStore {
   /** A new run in status SEARCHING. */
-  insertDiscoveryRun(orgId: string, run: { icpVersion: number; offerId: string; createdBy: string }): Promise<DiscoveryRun>;
+  insertDiscoveryRun(orgId: string, run: { icpVersion: number; offerId: string; createdBy: string; signals: IcpSignal[] }): Promise<DiscoveryRun>;
   /** The newest run of the organization, or null. */
   getLatestDiscoveryRun(orgId: string): Promise<DiscoveryRun | null>;
   getDiscoveryRun(orgId: string, runId: string): Promise<DiscoveryRun | null>;

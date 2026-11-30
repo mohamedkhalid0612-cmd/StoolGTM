@@ -122,3 +122,6 @@ export function tallyResults(candidates: readonly Pick<Candidate, "removed" | "g
 
 /** A gate result that left a company record behind (the candidate links to it). Duplicates and invalid rows created nothing. */
 export const createdCompany = (result: ImportRowResult): boolean => result !== "REJECTED_INVALID" && result !== "DUPLICATE";
+
+/** The buying signals of one run: each fixed word at most once, in the order given. They belong to the run, never to the ICP. */
+export const dedupeSignals = <T extends string>(signals: readonly T[]): T[] => [...new Set(signals)];

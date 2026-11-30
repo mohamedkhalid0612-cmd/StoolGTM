@@ -176,7 +176,7 @@ describe("AC44: the gate, the roles and the daily cap", () => {
     expect(store.discoveryCandidates.every((c) => !c.removed && c.gate_result === null)).toBe(true);
   });
 
-  it("start accepts no fields", async () => {
+  it("start accepts no unknown fields", async () => {
     expect((await postRun(post({ query: "free text" }))).status).toBe(400);
     expect(audits("DISCOVERY_RUN_STARTED")).toHaveLength(0);
   });
@@ -486,5 +486,49 @@ describe("AC45: isolation", () => {
     expect(theirs.run!.id).not.toBe(mine.run!.id);
     expect((await remove(theirs.run!.id, mine.candidates[0]!.id)).status).toBe(404);
     expect(store.discoveryCandidates.find((c) => c.id === mine.candidates[0]!.id)!.removed).toBe(false);
+  });
+});
+
+describe("buying signals belong to the run (owner request)", () => {
+  it("none by default: an empty body and {} both start a run with no signals", async () => {
+    const a = DiscoveryState.parse(await (await postRun(post())).json());
+    expect(a.run?.signals ?? []).toEqual([]);
+    const b = DiscoveryState.parse(await (await postRun(post({}))).json());
+    expect(b.run?.signals ?? []).toEqual([]);
+  });
+
+  it("saves the chosen signals on the run, passes them to the logic, and audits the two fixed words", async () => {
+    const seen: unknown[] = [];
+    setDiscoveryOverride({ search: { search: async () => [] }, run: async (_c, _s, _o, opts) => (seen.push(opts), outcomeOf(standard())) });
+    const res = await postRun(post({ signals: ["hiring", "expansion"] }));
+    expect(res.status).toBe(201);
+    const state = DiscoveryState.parse(await res.json());
+    expect(state.run?.signals).toEqual(["hiring", "expansion"]);
+    expect(seen).toEqual([{ signals: ["hiring", "expansion"] }]);
+    expect(store.discoveryRuns[0]!.signals).toEqual(["hiring", "expansion"]);
+    expect(audits("DISCOVERY_RUN_STARTED")[0]!.details).toMatchObject({ signals: ["hiring", "expansion"] });
+    expect((await getState()).run?.signals).toEqual(["hiring", "expansion"]);
+  });
+
+  it("repeated signals are saved once", async () => {
+    const state = DiscoveryState.parse(await (await postRun(post({ signals: ["hiring", "hiring"] }))).json());
+    expect(state.run?.signals).toEqual(["hiring"]);
+  });
+
+  it("an unknown signal, more than two, or an unknown field is 400 and nothing is counted", async () => {
+    expect((await postRun(post({ signals: ["funding"] }))).status).toBe(400);
+    expect((await postRun(post({ signals: ["hiring", "expansion", "hiring"] }))).status).toBe(400);
+    expect((await postRun(post({ signals: [], query: "x" }))).status).toBe(400);
+    expect(audits("DISCOVERY_RUN_STARTED")).toHaveLength(0);
+    expect(store.discoveryRuns).toHaveLength(0);
+  });
+
+  it("signals do not change the ICP and a run with signals is not stale when nothing else changed", async () => {
+    const icpBefore = JSON.stringify(store.icps);
+    const state = DiscoveryState.parse(await (await postRun(post({ signals: ["expansion"] }))).json());
+    expect(state.stale).toBe(false);
+    expect((await getState()).stale).toBe(false);
+    expect(JSON.stringify(store.icps)).toBe(icpBefore);
+    expect((await confirm(state.run!.id)).status).toBe(200);
   });
 });

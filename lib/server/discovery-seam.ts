@@ -3,7 +3,7 @@
  * The backend calls `searchForRun()` (503 when no provider is set up, checked BEFORE the daily allowance is used) and `runDiscoveryLogic`.
  * Tests replace both with `setDiscoveryOverride` (no provider, no network).
  */
-import type { LeadGenContext } from "@/lib/contracts";
+import type { IcpSignal, LeadGenContext } from "@/lib/contracts";
 import { DiscoveryError, type DiscoveryErrorCode } from "@/lib/research/discovery/errors";
 import { resolveDiscoverySearch, type DiscoverySearch } from "@/lib/research/discovery/provider";
 import { runDiscovery, type DiscoveryOutcome } from "@/lib/research/discovery/run";
@@ -15,7 +15,7 @@ export const NOT_SET_UP = "Company search is not set up yet";
 
 export interface DiscoveryOverride {
   search?: DiscoverySearch;
-  run?: (context: LeadGenContext, search: DiscoverySearch, ownDomains?: string[]) => Promise<DiscoveryOutcome>;
+  run?: (context: LeadGenContext, search: DiscoverySearch, ownDomains?: string[], opts?: RunOptions) => Promise<DiscoveryOutcome>;
 }
 
 let override: DiscoveryOverride | null = null;
@@ -37,7 +37,10 @@ export function searchForRun(): DiscoverySearch {
 }
 
 /** `ownDomains`: the client's own website (the organization's saved address): its domain never reaches the shortlist. */
-export function runDiscoveryLogic(context: LeadGenContext, search: DiscoverySearch, ownDomains: string[] = []): Promise<DiscoveryOutcome> {
-  if (override?.run) return override.run(context, search, ownDomains);
-  return runDiscovery(context, search, { ownDomains });
+/** What the backend passes beyond the context: `signals` are the buying signals chosen for this run (WS-AI adds `signals?` to RunDiscoveryOptions). */
+export type RunOptions = { signals?: IcpSignal[] };
+
+export function runDiscoveryLogic(context: LeadGenContext, search: DiscoverySearch, ownDomains: string[] = [], opts: RunOptions = {}): Promise<DiscoveryOutcome> {
+  if (override?.run) return override.run(context, search, ownDomains, opts);
+  return runDiscovery(context, search, { ownDomains, ...opts } as Parameters<typeof runDiscovery>[2]);
 }
