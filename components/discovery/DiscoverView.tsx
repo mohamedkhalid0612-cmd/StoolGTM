@@ -333,6 +333,15 @@ export function DiscoverView() {
                     </Button>
                     {kept === 0 ? <p className="text-sm text-muted-aa">Bring back at least one company to continue.</p> : null}
                     <p className="max-w-2xl text-sm text-muted-aa">{CONFIRM_RESEARCH_TEXT}</p>
+                    <div className="pt-2">
+                      <Button variant="secondary" disabled={blocked !== null} onClick={() => setReplacing(true)}>
+                        Find companies again
+                      </Button>
+                      <p className="mt-1 max-w-2xl text-sm text-muted-aa">
+                        {blocked !== null ? blocked : `Not happy with this list? Search again for a new shortlist. It uses one of your searches for today (${state ? runsLeft(state) : 0} left).`}
+                      </p>
+                    </div>
+
                   </div>
                 ) : null}
               </>
