@@ -9,8 +9,9 @@ export const SIGNAL_ORDER: readonly IcpSignal[] = ["expansion", "hiring"];
 
 /** The plain words added to the query text for each signal. */
 export const SIGNAL_QUERY_PHRASES: Record<IcpSignal, string> = {
-  expansion: "expanding new locations",
-  hiring: "now hiring careers",
+  expansion: '"new location" OR "now open"',
+  // "hiring" never changes the query: words like hiring and careers attract job boards. It only ranks, by the snippet words (SIGNAL_TERMS).
+  hiring: "",
 };
 
 /**
@@ -32,6 +33,7 @@ export function normalizeSignals(signals: readonly string[] | undefined): IcpSig
 export function signalQueryPhrase(signals: readonly string[] | undefined): string {
   return normalizeSignals(signals)
     .map((s) => SIGNAL_QUERY_PHRASES[s])
+    .filter(Boolean)
     .join(" ");
 }
 

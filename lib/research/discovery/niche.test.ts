@@ -13,20 +13,20 @@ const fit = (snippet: string, niche: string | undefined, extra: Record<string, u
 
 describe("buildQueries with a niche", () => {
   it("no niche: exactly as before", () => {
-    expect(buildQueries({ industries: ["Dental clinics"], countries: ["GB"] })[0].text).toBe("Dental clinics companies in United Kingdom");
-    expect(buildQueries({ industries: ["Dental clinics"], countries: ["GB"], niche: undefined })[0].text).toBe("Dental clinics companies in United Kingdom");
-    expect(buildQueries({ industries: ["Dental clinics"], countries: ["GB"], niche: "  " })[0].text).toBe("Dental clinics companies in United Kingdom");
+    expect(buildQueries({ industries: ["Dental clinics"], countries: ["GB"] })[0].text).toBe('Dental clinics company "about us" "contact us" United Kingdom');
+    expect(buildQueries({ industries: ["Dental clinics"], countries: ["GB"], niche: undefined })[0].text).toBe('Dental clinics company "about us" "contact us" United Kingdom');
+    expect(buildQueries({ industries: ["Dental clinics"], countries: ["GB"], niche: "  " })[0].text).toBe('Dental clinics company "about us" "contact us" United Kingdom');
   });
   it("the query is built around the niche; the industry field stays the contract's industry", () => {
     const [q] = buildQueries({ industries: ["Dental clinics"], countries: ["GB"], niche: NICHE });
-    expect(q).toEqual({ text: "cosmetic dentistry clinics companies in United Kingdom", industry: "Dental clinics", country: "GB" });
+    expect(q).toEqual({ text: 'cosmetic dentistry clinics company "about us" "contact us" United Kingdom', industry: "Dental clinics", country: "GB" });
     expect(DiscoveryQuery.safeParse(q).success).toBe(true);
   });
   it("the industry is added only when the niche carries none of its words", () => {
     const [q] = buildQueries({ industries: ["Accounting firms"], countries: ["GB"], niche: "cloud bookkeeping startups" });
-    expect(q.text).toBe("cloud bookkeeping startups Accounting firms companies in United Kingdom");
-    expect(buildQueries({ industries: ["Accounting firms"], countries: ["GB"], niche: "tax accountants" })[0].text).toBe("tax accountants companies in United Kingdom");
-    expect(buildQueries({ industries: ["Dental clinics"], countries: ["GB"], niche: "Dentistry" })[0].text).toBe("Dentistry companies in United Kingdom");
+    expect(q.text).toBe('cloud bookkeeping startups Accounting firms company "about us" "contact us" United Kingdom');
+    expect(buildQueries({ industries: ["Accounting firms"], countries: ["GB"], niche: "tax accountants" })[0].text).toBe('tax accountants company "about us" "contact us" United Kingdom');
+    expect(buildQueries({ industries: ["Dental clinics"], countries: ["GB"], niche: "Dentistry" })[0].text).toBe('Dentistry company "about us" "contact us" United Kingdom');
   });
   it("still at most 4 queries, round robin, deduped (two industries with the same niche text are asked once)", () => {
     const q = buildQueries({ industries: ["Dental clinics", "Dental practices", "Orthodontists"], countries: ["GB", "DE"], niche: NICHE });
@@ -38,9 +38,9 @@ describe("buildQueries with a niche", () => {
   });
   it("the niche is sanitised like the other parts: quotes, operators, leading hyphens and length", () => {
     const [q] = buildQueries({ industries: ["Dental clinics"], countries: ["GB"], niche: 'cosmetic "dentistry" -site:evil.example' });
-    expect(q.text).toBe("cosmetic dentistry site evil.example companies in United Kingdom");
+    expect(q.text).toBe('cosmetic dentistry site evil.example company "about us" "contact us" United Kingdom');
     expect(buildQueries({ industries: ["Dental clinics"], countries: ["GB"], niche: "x".repeat(100) })[0].text.length).toBeLessThanOrEqual(300);
-    expect(buildQueries({ industries: ["Dental clinics"], countries: ["GB"], niche: '""' })[0].text).toBe("Dental clinics companies in United Kingdom"); // nothing left of it
+    expect(buildQueries({ industries: ["Dental clinics"], countries: ["GB"], niche: '""' })[0].text).toBe('Dental clinics company "about us" "contact us" United Kingdom'); // nothing left of it
   });
 });
 
@@ -105,9 +105,9 @@ describe("runDiscovery with a niche on the mock", () => {
   const run = (niche?: string) => runDiscovery(ctx({ niche }), mock, { ownDomains: [MOCK_OWN_DOMAIN] });
 
   it("reads the niche back from the query text", () => {
-    expect(nicheOf({ text: "cosmetic dentistry clinics companies in United Kingdom", industry: "Dental clinics", country: "GB" })).toBe("cosmetic dentistry clinics");
-    expect(nicheOf({ text: "cloud bookkeeping Accounting firms companies in United Kingdom", industry: "Accounting firms", country: "GB" })).toBe("cloud bookkeeping");
-    expect(nicheOf({ text: "Dental clinics companies in United Kingdom", industry: "Dental clinics", country: "GB" })).toBe("");
+    expect(nicheOf({ text: 'cosmetic dentistry clinics company "about us" "contact us" United Kingdom', industry: "Dental clinics", country: "GB" })).toBe("cosmetic dentistry clinics");
+    expect(nicheOf({ text: 'cloud bookkeeping Accounting firms company "about us" "contact us" United Kingdom', industry: "Accounting firms", country: "GB" })).toBe("cloud bookkeeping");
+    expect(nicheOf({ text: 'Dental clinics company "about us" "contact us" United Kingdom', industry: "Dental clinics", country: "GB" })).toBe("");
   });
   it("niche equal to the first industry behaves like no niche for the search (the live tests' default), only the chips differ", async () => {
     const plain = await run(undefined);
@@ -121,7 +121,7 @@ describe("runDiscovery with a niche on the mock", () => {
   });
   it("some results match the niche and rank above the ones that match only the industry", async () => {
     const o = await run(NICHE);
-    expect(o.queries[0].text).toBe("cosmetic dentistry clinics companies in United Kingdom");
+    expect(o.queries[0].text).toBe('cosmetic dentistry clinics company "about us" "contact us" United Kingdom');
     const nicheCands = o.candidates.filter((x) => x.fit.find((f) => f.criterion === "niche")?.matched);
     const industryOnly = o.candidates.filter((x) => !x.fit.find((f) => f.criterion === "niche")?.matched);
     expect(nicheCands.map((x) => x.domain.split("-")[1]).sort()).toEqual(["alpha", "bravo", "delta"]);

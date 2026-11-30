@@ -4,7 +4,7 @@ import { DiscoveryError } from "./errors";
 import { ALLOWED_BODY_KEYS, FIRECRAWL_SEARCH_URL, assertSnippetOnly, buildSearchRequest, createFirecrawlSearch, mapSearchResponse, mapStatusError } from "./firecrawl-search";
 import { resolveDiscoverySearch } from "./provider";
 
-const q = { text: "Dental clinics companies in United Kingdom", industry: "Dental clinics", country: "GB" };
+const q = { text: 'Dental clinics company "about us" "contact us" United Kingdom', industry: "Dental clinics", country: "GB" };
 const noNetwork = vi.fn(async () => {
   throw new Error("network must not be used");
 });

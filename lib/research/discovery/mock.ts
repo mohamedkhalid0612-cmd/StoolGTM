@@ -9,9 +9,7 @@
  * Special industries for the live suites: MOCK_EMPTY_INDUSTRY returns no results; MOCK_FAIL_INDUSTRY throws a provider failure; MOCK_TIMEOUT_INDUSTRY a timeout.
  */
 import type { DiscoveryQuery, RawSearchResult } from "../../contracts/discovery";
-import type { IcpSignal } from "../../contracts/icp";
 import { countryName } from "./countries";
-import { SIGNAL_ORDER, SIGNAL_QUERY_PHRASES } from "./signals";
 import { DiscoveryError } from "./errors";
 import type { DiscoverySearch } from "./provider";
 import { normalizeText } from "./text";
@@ -47,25 +45,23 @@ const GOOD = [
 /** Companies whose snippet carries the niche when the query was built around one. */
 const NICHE_KEYS = ["alpha", "bravo", "delta"];
 
-/** The niche a query was built around, read back from its text ("<niche> [industry] companies in <country>"); empty when the text is only the industry. */
+/** The niche a query was built around, read back from its text ("<subject> company "about us" ... <country>"); empty when the subject is only the industry. */
 export function nicheOf(q: DiscoveryQuery): string {
-  const at = q.text.lastIndexOf(" companies in ");
+  const at = q.text.indexOf(' company "');
   const prefix = (at >= 0 ? q.text.slice(0, at) : q.text).trim();
   if (normalizeText(prefix) === normalizeText(q.industry)) return "";
   const industry = q.industry.trim().toLowerCase();
   return prefix.toLowerCase().endsWith(industry) ? prefix.slice(0, prefix.length - industry.length).trim() : prefix;
 }
 
-/** Which buying signals a query asks for, read back from its text (the phrases of signals.ts). */
-export function signalsOf(q: DiscoveryQuery): IcpSignal[] {
-  return SIGNAL_ORDER.filter((sig) => q.text.includes(SIGNAL_QUERY_PHRASES[sig]));
-}
-
-/** With signals chosen: alpha and echo carry expansion words, bravo and echo carry hiring words; the others carry none (a signal ranks, it never filters). */
-const SIGNAL_SNIPPETS: Record<IcpSignal, { keys: string[]; text: string }> = {
-  expansion: { keys: ["alpha", "echo"], text: " We are expanding with a new clinic." },
-  hiring: { keys: ["bravo", "echo"], text: " We're hiring: join our team." },
-};
+/**
+ * Buying-signal words in the snippets. They are there for every query: they change the ranking only when the run chose that signal
+ * (expansion is the only signal that changes the query text, hiring never does). alpha and echo say expansion, bravo and echo say hiring.
+ */
+const SIGNAL_SNIPPETS: Array<{ keys: string[]; text: string }> = [
+  { keys: ["alpha", "echo"], text: " We are expanding with a new clinic." },
+  { keys: ["bravo", "echo"], text: " We're hiring: join our team." },
+];
 
 export function mockResults(q: DiscoveryQuery): RawSearchResult[] {
   const industryKey = normalizeText(q.industry);
@@ -81,26 +77,26 @@ export function mockResults(q: DiscoveryQuery): RawSearchResult[] {
   const out: RawSearchResult[] = [];
 
   const niche = nicheOf(q);
-  const signals = signalsOf(q);
   const good = GOOD.map((g) => ({
     url: `https://www.${slug}-${g.key}-${cc}.example/about`,
     title: `${g.key[0].toUpperCase()}${g.key.slice(1)} ${q.industry} ${c} | Home`,
     // with a niche, alpha, bravo and delta also say it; the others match the industry only
-    snippet: `${fill(g.tail)} ${g.size}${niche && NICHE_KEYS.includes(g.key) ? ` We focus on ${niche}.` : ""}${signals.map((sig) => (SIGNAL_SNIPPETS[sig].keys.includes(g.key) ? SIGNAL_SNIPPETS[sig].text : "")).join("")}`.trim(),
+    snippet: `${fill(g.tail)} ${g.size}${niche && NICHE_KEYS.includes(g.key) ? ` We focus on ${niche}.` : ""}${SIGNAL_SNIPPETS.map((x) => (x.keys.includes(g.key) ? x.text : "")).join("")}`.trim(),
   }));
   out.push(...good.slice(0, 3));
   // a deep page of the first company: must merge into one candidate (duplicates_in_run)
   out.push({ url: `https://www.${slug}-alpha-${cc}.example/contact`, title: `Contact Alpha ${q.industry}`, snippet: `Visit our ${ind} team in ${c}.` });
-  out.push({ url: "https://www.yell.com/s/directory.html", title: `Best ${q.industry} in ${c} - Yell`, snippet: `Find ${ind} in ${c}. Reviews and opening hours.` });
-  out.push({ url: "https://www.linkedin.com/company/example", title: `${q.industry} | LinkedIn`, snippet: `${q.industry} company in ${c}. 51-200 employees.` });
-  out.push({ url: "https://uk.linkedin.com/company/example-two", title: `${q.industry} | LinkedIn`, snippet: `${q.industry} in ${c}.` });
+  // not companies: a directory subdomain, a job board, a jobs page of a real-looking site, a startup database, an accelerator, a news site, an article
   out.push({ url: "https://blog.trustpilot.com/posts/best", title: `Top ${q.industry}`, snippet: `The best ${ind} in ${c}.` });
-  out.push({ url: "https://www.bbc.co.uk/news/business-123", title: `${q.industry} sector grows`, snippet: `The ${ind} sector in ${c} grew this year.` });
   out.push({ url: "https://www.indeed.com/q-jobs.html", title: `${q.industry} jobs in ${c}`, snippet: `Apply for ${ind} jobs in ${c}.` });
+  out.push({ url: `https://www.${slug}-careerpath-${cc}.example/careers/`, title: `${q.industry} ${c} | Join us`, snippet: `Family run ${ind} business in ${c}. See our roles.` });
+  out.push({ url: "https://www.tracxn.com/d/companies/example", title: `${q.industry} companies in ${c}`, snippet: `A database of ${ind} in ${c}.` });
+  out.push({ url: "https://www.techstars.com/portfolio", title: `Portfolio | Techstars`, snippet: `Companies in ${c}: ${ind} and more.` });
+  out.push({ url: "https://gulfnews.com/business/example", title: `${q.industry} sector grows`, snippet: `The ${ind} sector in ${c} grew this year.` });
+  out.push({ url: `https://www.${slug}-guide-${cc}.example/blog/top-10`, title: `Top 10 ${q.industry} in ${c}`, snippet: `Our ranking of ${ind} in ${c}, with prices.` });
   out.push({ url: `https://www.${MOCK_OWN_DOMAIN}/about`, title: `Our ${q.industry} customers`, snippet: `We work with ${ind} in ${c}.` });
   out.push(...good.slice(3));
   out.push({ url: `https://www.${slug}-nosnippet-${cc}.example/`, title: `${q.industry} ${c}`, snippet: "" });
-  out.push({ url: `https://www.${slug}-nomatch-${cc}.example/`, title: "Home page", snippet: "Welcome to our website. We use cookies to improve your experience." });
   out.push({ url: `https://www.${slug}-titleonly-${cc}.example/`, title: `${q.industry} in ${c}`, snippet: "Welcome to our website. Opening hours and prices are listed below." });
   out.push({ url: `https://www.${mockSuppressedDomain(q.industry)}/`, title: `Suppressed ${q.industry}`, snippet: `Independent ${ind} in ${c}.` });
   out.push({ url: `https://www.${mockExistingClientDomain(q.industry)}/`, title: `Existing client ${q.industry}`, snippet: `Established ${ind} in ${c}.` });

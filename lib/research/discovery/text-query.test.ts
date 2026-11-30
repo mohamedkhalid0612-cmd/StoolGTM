@@ -151,10 +151,10 @@ describe("countries", () => {
 describe("buildQueries (decision 5)", () => {
   it("one industry x one country text built from ICP values only", () => {
     const q = buildQueries({ industries: ["Dental clinics"], countries: ["GB"] });
-    expect(q).toEqual([{ text: "Dental clinics companies in United Kingdom", industry: "Dental clinics", country: "GB" }]);
+    expect(q).toEqual([{ text: 'Dental clinics company "about us" "contact us" United Kingdom', industry: "Dental clinics", country: "GB" }]);
   });
   it("unknown code is used as the code", () => {
-    expect(buildQueries({ industries: ["Bakeries"], countries: ["zz"] })[0].text).toBe("Bakeries companies in ZZ");
+    expect(buildQueries({ industries: ["Bakeries"], countries: ["zz"] })[0].text).toBe('Bakeries company "about us" "contact us" ZZ');
   });
   it("at most 4 queries, round robin: every industry and country appears before any repeats", () => {
     const q = buildQueries({ industries: ["A1", "B2", "C3"], countries: ["GB", "DE", "FR", "US", "ES"] });
@@ -187,8 +187,8 @@ describe("buildQueries (decision 5)", () => {
     expect(new Set(q.map((x) => x.industry.toLowerCase())).size).toBe(2);
     expect(q.every((x) => x.country !== "UK")).toBe(true);
     expect(q.filter((x) => x.country === "GB").length).toBeGreaterThan(0);
-    expect(q[0].text).toBe("Dental clinics companies in United Kingdom");
-    expect(buildQueries({ industries: ["-site:evil.example"], countries: ["UK"] })[0].text).toBe("site evil.example companies in United Kingdom");
+    expect(q[0].text).toBe('Dental clinics company "about us" "contact us" United Kingdom');
+    expect(buildQueries({ industries: ["-site:evil.example"], countries: ["UK"] })[0].text).toBe('site evil.example company "about us" "contact us" United Kingdom');
   });
   it("exclusions are never put in the query", () => {
     const q = buildQueries({ industries: ["Dental clinics"], countries: ["GB"], exclusions: ["charity"] } as never);

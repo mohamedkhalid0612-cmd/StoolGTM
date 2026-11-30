@@ -8,7 +8,7 @@ import type { IcpInput } from "../../contracts/icp";
 import { countryName, normalizeCountryCodes } from "./countries";
 import type { IcpSignal } from "../../contracts/icp";
 import { signalQueryPhrase } from "./signals";
-import { cleanText, industryWords, stemmedTokens } from "./text";
+import { cleanText, industryWords, normalizeText, stemmedTokens } from "./text";
 
 /** Letters, digits, spaces and a few harmless marks survive; quotes, colons and other search operators become spaces. */
 const UNSAFE_QUERY_CHARS = /[^\p{L}\p{N} &'./,()-]+/gu;
@@ -35,6 +35,23 @@ function subjectOf(industry: string, niche: string): string {
   const nicheTokens = new Set(stemmedTokens(niche));
   const industryHasWord = industryWords(industry).some((w) => nicheTokens.has(w));
   return (industryHasWord ? niche : `${niche} ${industry}`).slice(0, 200);
+}
+
+/** Words that make "book a demo" the natural company-site phrase (software and tech companies). */
+const SOFTWARE_WORDS = new Set(["software", "saas", "platform", "app", "apps", "tech", "technology", "ai", "analytics", "cloud", "fintech", "startup", "startups", "it", "digital", "data", "cyber", "cybersecurity", "automation", "api"]);
+/** Words that make "our story" the natural phrase (shops and consumer brands). */
+const CONSUMER_WORDS = new Set(["shop", "shops", "store", "stores", "retail", "retailer", "restaurant", "restaurants", "cafe", "cafes", "food", "fashion", "beauty", "bakery", "bakeries", "clothing", "jewellery", "jewelry", "furniture", "boutique", "brand", "brands", "gifts", "coffee"]);
+
+/**
+ * The company-site phrase for the query at this position. A topic query ("startups in Malaysia") returns articles and lists FOR the topic;
+ * text written like a company's own pages returns company websites. Three phrasings rotate across the up to four queries, chosen only by
+ * position and by the words of the subject (deterministic): about/contact, then demo or story or services, then team/get in touch.
+ * Never "hiring", "careers", "jobs" or "vacancies": those attract job boards.
+ */
+export function companySitePhrase(subject: string, position: number): string {
+  const words = new Set(normalizeText(subject).split(" "));
+  const special = [...words].some((w) => SOFTWARE_WORDS.has(w)) ? '"book a demo"' : [...words].some((w) => CONSUMER_WORDS.has(w)) ? '"our story"' : '"our services"';
+  return [' "about us" "contact us"', ` ${special}`, ' "our team" "get in touch"'][position % 3].trim();
 }
 
 export function buildQueries(criteria: Pick<IcpInput, "industries" | "countries"> & { niche?: string }, options: { signals?: IcpSignal[] } = {}): DiscoveryQuery[] {
@@ -66,7 +83,8 @@ export function buildQueries(criteria: Pick<IcpInput, "industries" | "countries"
     const key = `${i % nI}|${country}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const text = `${subjectOf(ind.clean, niche)} companies in ${countryName(country)}${signalPhrase ? ` ${signalPhrase}` : ""}`.slice(0, 300);
+    const subject = subjectOf(ind.clean, niche);
+    const text = `${subject} company ${companySitePhrase(subject, out.length)} ${countryName(country)}${signalPhrase ? ` ${signalPhrase}` : ""}`.slice(0, 300);
     const textKey = `${text.toLowerCase()}|${country}`;
     if (seenText.has(textKey)) continue;
     seenText.add(textKey);
