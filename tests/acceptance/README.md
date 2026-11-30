@@ -347,3 +347,49 @@ All ICPs are saved through `POST /api/icp` with From you items (AC59 starts from
 16. **Oracle limits**: the number rule's allowed numbers are all digits of the ICP version's item texts, criteria (including the size range and the freshness window) and qualification text; money words (`%`, `$`, `£`, `€`, pounds, euros, dollars, percent) must also appear in the ICP. If the guard allows a number from some other ICP field, the oracle may report a false problem: adjust `icpCorpus` in `tests/support/m4d.ts`.
 18. **Pricing quote** (from WS-AI): the safe regular offer quotes a price only when the ICP has a From you purchasing item with exactly "Fixed monthly fee from 1,500 per month on a rolling contract" (`PRICE_ITEM`); AC55 expects `pricing_model` to equal it. Any other pricing becomes null.
 17. **Not covered here**: the page (WS-FE), offer text rendered as text and the migration guard trigger (WS-SEC, `tests/security`), the development-queue path and the real run on the owner's ICP (coordinator), `requireSelectedOffer` (see 10), the copy button.
+
+## Commands (M4b: lead discovery, PowerShell, repo root; Node 22; one file at a time, `--no-file-parallelism`, ERR-CO-027)
+
+Start the production build with the mock providers. No test, and not `npm run check`, ever calls a real search provider; the real Firecrawl provider stays OFF.
+
+```powershell
+$env:STOOL_ALLOW_DEV_PROVIDERS = "1"; $env:AI_PROVIDER = "mock"; $env:DISCOVERY_PROVIDER = "mock"; $env:RUN_DISPATCHER = "inprocess"
+node node_modules/next/dist/bin/next start -p 3055
+```
+
+The M4b suites are SKIPPED ("PENDING") until `M4B_READY=1`, because the routes (WS-BE) and the mock fixtures (WS-AI) arrive on separate branches. The coordinator sets it after joining them:
+
+```powershell
+$env:APP_BASE_URL = "http://localhost:3055"; $env:M4B_READY = "1"
+$env:NODE_OPTIONS = "--experimental-websocket"
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC38.test.ts tests/acceptance/AC39.test.ts tests/acceptance/AC40.test.ts tests/acceptance/AC41.test.ts --no-file-parallelism
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC42.test.ts tests/acceptance/AC43.test.ts tests/acceptance/AC44.test.ts tests/acceptance/AC45.test.ts --no-file-parallelism
+```
+
+Offline part (always runs, part of `npm run check`): `npm run test -- tests/support/m4b-selftest.test.ts` (QA-SELF-20 to 24).
+
+| Suite | Requirement / test IDs | Live tests |
+|-------|------------------------|-----------|
+| `AC38.test.ts` | AC38, T-M4b-A38: shortlist with source URL and quote, queries recorded from ICP values, audit counts only | 5 |
+| `AC39.test.ts` | AC39, T-M4b-A39: no quote means dropped and counted, quote carries an ICP term, empty result set | 4 |
+| `AC40.test.ts` | AC40, T-M4b-A40: no directory, marketplace, social, news, job site or own domain, subdomains too | 3 |
+| `AC41.test.ts` | AC41, T-M4b-A41: rank order, cap 25, reasons, same order on a second run | 6 |
+| `AC42.test.ts` | AC42, T-M4b-A42: nothing before confirm, remove and bring back, `confirm: true`, idempotent second confirm | 6 |
+| `AC43.test.ts` | AC43, T-M4b-A43: gates after confirm (suppressed, client, duplicate), `discovery: <url>`, research started | 5 |
+| `AC44.test.ts` | AC44, T-M4b-A44: 4th run refused (429), 409 without offer or ICP, stale run | 6 |
+| `AC45.test.ts` | AC45, T-M4b-A45: cross-org 404, roles 403, 401, injection text, provider failure | 8 |
+| `tests/support/m4b-selftest.test.ts` | QA-SELF-20 to 24 | 21 offline |
+
+Every organization is created with the `test_` prefix through the guarded harness and deleted in `afterAll`; `h.cleanup()` throws a list when anything is left over. The checks are an independent oracle in `tests/support/m4b.ts` (own blocked-domain list, own registrable-domain rule, own fit arithmetic), proved by the offline self-test.
+
+## M4b assumptions (written against `lib/contracts/discovery.ts` and the kickoff only; a failure may be a wrong assumption, not a bug)
+
+1. **Fixtures (WS-AI)**: the mock returns, for the ICP "Dental clinics" in `GB`, good companies, directories and social sites, a news site, the client's own domain, duplicates, results without a matching quote, and instruction-like snippet text. **Own domain**: the test sets the organization's `website_url` to `dentalbright.example` (`M4B_OWN_DOMAIN`, or `MOCK_OWN_DOMAIN`/`OWN_DOMAIN` exported by `lib/research/discovery/mock.ts`, read when present) and expects the mock to return that domain, counted in `counts.own_domain`. **Empty**: the industry `Zebra mining` (`M4B_EMPTY_INDUSTRY`) gives an empty result set. **Provider failure**: the industry `[[DISCOVERY-FAIL]]` (`M4B_FAIL_INDUSTRY`) makes the mock fail like a provider. All three are in `FIXTURE` in `tests/support/m4b.ts` (one place to change).
+2. **Counts expected from the fixtures**: `no_quote`, `not_a_company`, `own_domain` and `duplicates_in_run` are each at least 1 for the dental fixture, and at least four good companies reach the shortlist (AC43 needs a suppressed, a client, a duplicate and one accepted). The suppressed, client and duplicate companies are made from the shortlist itself, so no fixture domain is hard-coded.
+3. **Start**: `POST /api/discovery/runs` answers 200, 201 or 202 and the run is read by polling `GET /api/discovery` until it leaves `SEARCHING` (up to 90 s). A provider failure may answer 2xx, 502 or 503; the failed run must still be recorded (`FAILED`, plain message, no candidates).
+4. **Errors**: the 4th run in 24 hours is 429 `RATE_LIMITED` (message mentions a limit, today, 24 hours, allowance or too many); no offer, no ICP or a new ICP version without a new selection is 409 `CONFLICT` (message "Choose an offer first" for the offer cases); a stale confirm is 409 with "out of date"; confirm of a FAILED run is 409; a body without `confirm: true` (also `false`, a string, a number, extra keys) is 400 `VALIDATION_FAILED`; roles other than admin get 403 `FORBIDDEN` on start, remove and confirm and may read; another organization or a made-up id gets the same 404 as a missing id; no session is 401. Removing after the confirmation answers 400, 409 or 422 and changes nothing. A second confirm answers 200 or 201 with the same `results` and `research_started`.
+5. **Tables (secret key)**: `discovery_runs` (`org_id`, `id`, `status`, `queries`, `counts`, `created_at`) and `discovery_candidates` (`org_id`, `run_id`, `rank`, `domain`, `source_url`, `quote`, `removed`, `gate_result`, `company_id`, `research_started`), plus `companies` (`source_of_record`) and `research_runs` (`org_id`, `company_id`, `status`). "Research started" means a `research_runs` row for the created company.
+6. **Audit actions**: `DISCOVERY_RUN_STARTED` (one per accepted start, written before the search; a refused attempt writes none), `DISCOVERY_RUN_COMPLETED`, `DISCOVERY_CANDIDATE_REMOVED` (at least one per removal), `DISCOVERY_CONFIRMED` (exactly one after the first confirmation), `ROLE_DENIED`. Details carry counts and ids only: no quote and no full source URL. The confirm details mention `discovery` (`via: discovery`).
+7. **Queries**: at most four, each containing one ICP industry and a name or code of one ICP country (table in the oracle: GB means United Kingdom, UK, Great Britain, Britain, England or GB), no digits, no address, no repeated pair; with two industries and one country both are searched.
+8. **Candidates**: `source_url` is on the company's own registrable domain (a deep page is allowed); the quote is plain text without markup, at most 500 characters and carries an industry word or country name of the ICP; the fit has an industry or country item that matched (a size-only match is refused), no size item when the ICP states no range, `fit_score = matched / checked` rounded to 2 decimals; ranks 1..n without gaps, never above 25, ordered by score then matched count. "Ties keep provider order" is checked as "a second run gives the same order" because the provider order is only known to the mock.
+9. **Not covered here**: the 25 cap with more than 25 good results and every filter entry (WS-AI unit tests), the real Firecrawl provider and its request builder (WS-AI and WS-SEC), the production refusal of the mock provider, snippets rendered as text and the guard trigger (WS-SEC), the Discover page (WS-FE), the daily cap across a rolling window boundary, and that no search call is made on a refused 4th run (shown only by the absence of a run row and of a start event).
