@@ -4,14 +4,14 @@
  * The model proposes, code decides: grounding, labels, pricing and the guarantee check run here on every answer, in every AI mode.
  */
 import { AiTaskPending } from "@/lib/ai/icp";
-import { EditOfferInput, Offer, OFFER_GENERATIONS_PER_DAY, type EditOfferInput as EditOfferInputT, type GenerateOffersInput, type GenerateOffersPending, type GenerateOffersResponse, type LeadGenContext, type OfferKind, type OffersState, type OffersTaskStatus, type SelectOfferInput } from "@/lib/contracts";
+import { EditOfferInput, MAX_SELECTED_OFFERS, Offer, OFFER_GENERATIONS_PER_DAY, OFFER_KINDS, type EditOfferInput as EditOfferInputT, type GenerateOffersInput, type GenerateOffersPending, type GenerateOffersResponse, type LeadGenContext, type OfferKind, type OffersState, type OffersTaskStatus, type SelectOfferInput } from "@/lib/contracts";
 import { toIcpState } from "@/lib/domain/icp";
 import {
   buildLeadGenContext,
   canRegenerate,
   CHOOSE_FIRST,
   contentOf,
-  currentSelection,
+  currentSelectionSet,
   groundBasedOn,
   icpToOfferInput,
   kindsToMake,
@@ -60,8 +60,8 @@ export async function getOffers(ctx: SessionContext): Promise<OffersState> {
   const { store } = await getDeps();
   const { current } = await currentIcp(ctx);
   const rows = await store.listOffers(ctx.org.id);
-  const selected = current ? currentSelection(await store.listSelections(ctx.org.id, current.version), current.version) : null;
-  return offersState({ currentVersion: current?.version ?? null, rows, selectedOfferId: selected?.offer_id ?? null });
+  const selected = current ? currentSelectionSet(await store.listSelections(ctx.org.id, current.version), current.version) : [];
+  return offersState({ currentVersion: current?.version ?? null, rows, selectedOfferIds: selected.map((s) => s.offer_id) });
 }
 
 /**
@@ -114,9 +114,9 @@ async function saveGenerated(ctx: SessionContext, f: Finalize): Promise<Generate
   const prepared = prepare(f.result, f.icp, f.kinds, f.ai, new Date().toISOString());
   // M4d audit: regenerating the selected offer replaces it with a new row, so the selection no longer points at anything. Say so, instead of silently losing it.
   const before = await store.listOffers(ctx.org.id);
-  const chosen = currentSelection(await store.listSelections(ctx.org.id, f.icp.icp_version), f.icp.icp_version);
-  const chosenKind = chosen ? before.find((r) => r.id === chosen.offer_id)?.kind : undefined;
-  const selectionReplaced = !!chosenKind && f.kinds.includes(chosenKind);
+  const chosen = currentSelectionSet(await store.listSelections(ctx.org.id, f.icp.icp_version), f.icp.icp_version);
+  const chosenKinds = chosen.map((c) => before.find((r) => r.id === c.offer_id)?.kind).filter((k): k is OfferKind => !!k);
+  const selectionReplaced = chosenKinds.some((k) => f.kinds.includes(k));
   await store.replaceOffers(ctx.org.id, f.icp.icp_version, f.kinds, prepared, ctx.user.id);
   const rows = (await store.listOffers(ctx.org.id)).filter((r) => r.icp_version === f.icp.icp_version);
   const offers = rows.map(toOffer).filter((o): o is Offer => o !== null);
@@ -306,26 +306,35 @@ export async function editOffer(ctx: SessionContext, id: string, input: EditOffe
 }
 
 /**
- * POST /api/offers/select (admin). One selected offer per ICP version: a new choice replaces the old one, the history stays.
- * Only an offer of the CURRENT ICP version can be chosen. Returns the new state of the page.
+ * POST /api/offers/select (admin). The owner selects ONE or TWO offers per ICP version: the selection is sent as a whole and replaces the earlier
+ * one; the history stays. Only offers of the CURRENT ICP version can be chosen. Returns the new state of the page.
  */
 export async function selectOffer(ctx: SessionContext, input: SelectOfferInput): Promise<OffersState> {
   const { store } = await getDeps();
-  const row = await findOffer(ctx, input.offer_id);
+  const ids = [...new Set(input.offer_ids ?? (input.offer_id ? [input.offer_id] : []))];
+  if (ids.length === 0 || ids.length > MAX_SELECTED_OFFERS) throw new ApiError("VALIDATION_FAILED", `Select one or two offers (at most ${MAX_SELECTED_OFFERS}).`);
   const { current } = await currentIcp(ctx);
-  const block = selectionBlock(row, current?.version ?? null);
-  if (block) throw new ApiError("CONFLICT", block);
-  if (!toOffer(row)) throw new ApiError("INTERNAL", "This offer could not be read. Please make the offers again.");
-  const previous = currentSelection(await store.listSelections(ctx.org.id, row.icp_version), row.icp_version);
-  if (previous?.offer_id === row.id) return getOffers(ctx); // already the selected offer: no duplicate history row
-  await store.insertSelection(ctx.org.id, { icpVersion: row.icp_version, offerId: row.id, offerKind: row.kind, selectedBy: ctx.user.id });
+  const rows: OfferRow[] = [];
+  for (const id of ids) {
+    const row = await findOffer(ctx, id);
+    const block = selectionBlock(row, current?.version ?? null);
+    if (block) throw new ApiError("CONFLICT", block);
+    if (!toOffer(row)) throw new ApiError("INTERNAL", "This offer could not be read. Please make the offers again.");
+    rows.push(row);
+  }
+  const version = rows[0]!.icp_version;
+  if (rows.some((r) => r.icp_version !== version)) throw new ApiError("CONFLICT", "Choose offers of the same ICP version.");
+  const previous = currentSelectionSet(await store.listSelections(ctx.org.id, version), version);
+  const same = previous.length === rows.length && rows.every((r) => previous.some((p) => p.offer_id === r.id));
+  if (same) return getOffers(ctx); // already the selection: no duplicate history rows
+  await store.insertSelections(ctx.org.id, rows.map((r) => ({ icpVersion: version, offerId: r.id, offerKind: r.kind, selectedBy: ctx.user.id })));
   await store.audit({
     orgId: ctx.org.id,
     actor: ctx.user.id,
     action: "OFFER_SELECTED",
     targetType: "offer",
-    targetId: row.id,
-    details: { kind: row.kind, icp_version: row.icp_version, replaced: previous ? previous.offer_id : null },
+    targetId: rows[0]!.id,
+    details: { kinds: rows.map((r) => r.kind), icp_version: version, replaced: previous.map((p) => p.offer_id) },
   });
   return getOffers(ctx);
 }
@@ -339,12 +348,17 @@ export async function requireSelectedOffer(ctx: SessionContext): Promise<LeadGen
   const choose = (): ApiError => new ApiError("CONFLICT", CHOOSE_FIRST);
   const { current } = await currentIcp(ctx);
   if (!current) throw choose();
-  const selection = currentSelection(await store.listSelections(ctx.org.id, current.version), current.version);
-  if (!selection) throw choose();
-  const row = await store.getOffer(ctx.org.id, selection.offer_id);
-  const offer = row && row.icp_version === current.version ? toOffer(row) : null;
-  if (!offer) throw choose(); // the selected offer was replaced by a regenerate: choose again
-  const context = buildLeadGenContext(current, offer);
+  const selection = currentSelectionSet(await store.listSelections(ctx.org.id, current.version), current.version);
+  if (selection.length === 0) throw choose();
+  const found: Offer[] = [];
+  for (const s of selection) {
+    const row = await store.getOffer(ctx.org.id, s.offer_id);
+    const offer = row && row.icp_version === current.version ? toOffer(row) : null;
+    if (offer) found.push(offer); // a selected offer replaced by a regenerate is simply gone
+  }
+  found.sort((x, y) => OFFER_KINDS.indexOf(x.kind) - OFFER_KINDS.indexOf(y.kind));
+  if (found.length === 0) throw choose(); // everything selected was replaced by a regenerate: choose again
+  const context = buildLeadGenContext(current, found[0]!, found);
   if (!context) throw choose();
   return context;
 }

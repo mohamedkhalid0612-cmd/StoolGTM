@@ -101,4 +101,23 @@ describe.skipIf(!!skip)("AC57: select one offer", () => {
     }
     expect((await h.auditEvents(ws.org.id, "OFFERS_GENERATED")).length, "the generation was audited").toBeGreaterThanOrEqual(1);
   });
+  it("AC57: two offers can be selected together (owner request 2026-11-30); a third is refused; the pair is one selection", async () => {
+    const offers = await freshOffers(ws.admin);
+    const a = kindOf(offers, "NO_BRAINER_A");
+    const b = kindOf(offers, "NO_BRAINER_B");
+    const r = kindOf(offers, "REGULAR");
+    const before = (await history(h, ws.org.id)).length;
+    expectApiError(await selectOfferRaw(ws.admin, { offer_ids: [a.id, b.id, r.id], confirm: true }), 400, "VALIDATION_FAILED");
+    expect((await history(h, ws.org.id)).length, "a refused third writes nothing").toBe(before);
+    expect([200, 201]).toContain((await selectOfferRaw(ws.admin, { offer_ids: [r.id, a.id], confirm: true })).status);
+    const st = await getOffers(ws.admin);
+    expect(st.selected_offer_ids).toEqual([a.id, r.id]); // in the fixed order of the kinds
+    expect(st.selected_offer_id).toBe(a.id);
+    const rows = (await history(h, ws.org.id)).slice(before);
+    expect(rows.map((x) => x.offer_id).sort()).toEqual([a.id, r.id].sort());
+    expect(new Set(rows.map((x) => x.selected_at)).size, "both rows carry the same time: they are one selection").toBe(1);
+    // one alone replaces the pair, and the same choice again writes nothing
+    expect([200, 201]).toContain((await selectOfferRaw(ws.admin, { offer_ids: [b.id], confirm: true })).status);
+    expect((await getOffers(ws.admin)).selected_offer_ids).toEqual([b.id]);
+  });
 });

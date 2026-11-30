@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GUARANTEE_LABEL, type IcpProfile, type IcpVersion, type Offer } from "@/lib/contracts";
-import { buildLeadGenContext, canRegenerate, currentSelection, groundBasedOn, icpToOfferInput, kindsToMake, offersState, sanitizePricing, selectionBlock, stampRiskReversal, toOffer, contentOf, type OfferRow, type OfferSelectionRow } from "./offers";
+import { buildLeadGenContext, canRegenerate, currentSelection, currentSelectionSet, groundBasedOn, icpToOfferInput, kindsToMake, offersState, sanitizePricing, selectionBlock, stampRiskReversal, toOffer, contentOf, type OfferRow, type OfferSelectionRow } from "./offers";
 
 const NOW = "2026-11-26T10:00:00.000Z";
 const item = (text: string, label: "FROM_YOU" | "VERIFIED_ON_SITE" = "FROM_YOU") => (label === "FROM_YOU" ? { text, label } : { text, label, snippet: text, source_url: "https://x.example/a" });
@@ -64,22 +64,22 @@ describe("stampRiskReversal", () => {
 
 describe("stale rule", () => {
   it("shows the current version's offers; an older set only when none exist for the current one, marked stale", () => {
-    expect(offersState({ currentVersion: 2, rows: [...all(1), ...all(2)], selectedOfferId: null })).toMatchObject({ icp_version: 2, stale: false });
-    const stale = offersState({ currentVersion: 2, rows: all(1), selectedOfferId: "NO_BRAINER_A-1" });
+    expect(offersState({ currentVersion: 2, rows: [...all(1), ...all(2)], selectedOfferIds: [] })).toMatchObject({ icp_version: 2, stale: false });
+    const stale = offersState({ currentVersion: 2, rows: all(1), selectedOfferIds: ["NO_BRAINER_A-1"] });
     expect(stale).toMatchObject({ icp_version: 1, stale: true, selected_offer_id: null });
     expect(stale.offers.map((o) => o.kind)).toEqual(["NO_BRAINER_A", "NO_BRAINER_B", "REGULAR"]);
   });
   it("an offer that cannot be read is counted, not silently dropped", () => {
     const bad = { ...row("REGULAR", 1), content: { kind: "REGULAR" } } as OfferRow;
-    const st = offersState({ currentVersion: 1, rows: [row("NO_BRAINER_A", 1), row("NO_BRAINER_B", 1), bad], selectedOfferId: null });
+    const st = offersState({ currentVersion: 1, rows: [row("NO_BRAINER_A", 1), row("NO_BRAINER_B", 1), bad], selectedOfferIds: [] });
     expect(st.offers).toHaveLength(2);
     expect(st.unreadable).toBe(1);
-    expect(offersState({ currentVersion: 1, rows: all(1), selectedOfferId: null }).unreadable).toBe(0);
+    expect(offersState({ currentVersion: 1, rows: all(1), selectedOfferIds: [] }).unreadable).toBe(0);
   });
   it("no ICP: nothing shown; a selection that is not among the shown offers is ignored", () => {
-    expect(offersState({ currentVersion: null, rows: [], selectedOfferId: null })).toMatchObject({ icp_version: null, offers: [], stale: false });
-    expect(offersState({ currentVersion: 1, rows: all(1), selectedOfferId: "gone" }).selected_offer_id).toBeNull();
-    expect(offersState({ currentVersion: 1, rows: all(1), selectedOfferId: "REGULAR-1" }).selected_offer_id).toBe("REGULAR-1");
+    expect(offersState({ currentVersion: null, rows: [], selectedOfferIds: [] })).toMatchObject({ icp_version: null, offers: [], stale: false });
+    expect(offersState({ currentVersion: 1, rows: all(1), selectedOfferIds: ["gone"] }).selected_offer_id).toBeNull();
+    expect(offersState({ currentVersion: 1, rows: all(1), selectedOfferIds: ["REGULAR-1"] }).selected_offer_id).toBe("REGULAR-1");
   });
 });
 
@@ -123,5 +123,20 @@ describe("toOffer and the hand-off", () => {
     expect(ctx.qualification.map((q) => q.from)).toEqual(["industries", "countries"]);
     expect(ctx.profile.pain_points[0]!.text).toBe("Late accounts");
     expect(buildLeadGenContext(icp(1, { complete: false }), o)).toBeNull();
+  });
+});
+
+describe("the selection set (one or two offers written together)", () => {
+  const sel = (id: string, at: string, version = 1) => ({ id: `s-${id}-${at}`, icp_version: version, offer_id: id, offer_kind: "REGULAR" as const, selected_by: null, selected_at: at });
+  it("is every row with the newest time; older rows are history", () => {
+    const rows = [sel("a", "2026-11-30T10:00:00.000Z"), sel("b", "2026-11-30T11:00:00.000Z"), sel("c", "2026-11-30T11:00:00.000Z")];
+    expect(currentSelectionSet(rows, 1).map((r) => r.offer_id).sort()).toEqual(["b", "c"]);
+    expect(currentSelectionSet(rows, 2)).toEqual([]);
+  });
+  it("offersState lists the selected offers in the order of the kinds, and none when stale", () => {
+    const st = offersState({ currentVersion: 1, rows: all(1), selectedOfferIds: ["REGULAR-1", "NO_BRAINER_A-1"] });
+    expect(st.selected_offer_ids).toEqual(["NO_BRAINER_A-1", "REGULAR-1"]);
+    expect(st.selected_offer_id).toBe("NO_BRAINER_A-1");
+    expect(offersState({ currentVersion: 2, rows: all(1), selectedOfferIds: ["REGULAR-1"] }).selected_offer_ids).toEqual([]);
   });
 });

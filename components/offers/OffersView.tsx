@@ -107,19 +107,21 @@ export function OffersView() {
 
   function askRegenerate(kinds: OfferKind[], label: string, replacesEdits: boolean) {
     // Ask when the new draft would replace an edit, the offer you chose, or text you are still typing in an editor.
-    const hitsSelected = !!state?.selected_offer_id && kinds.includes((state.offers.find((o) => o.id === state.selected_offer_id)?.kind ?? "REGULAR") as OfferKind) && state.offers.some((o) => o.id === state.selected_offer_id);
+    const hitsSelected = !!state && state.offers.some((o) => selectedIds.includes(o.id) && kinds.includes(o.kind));
     if (replacesEdits || hitsSelected || editing !== null) setRegen({ kinds, label, selected: hitsSelected, typing: editing !== null });
     else void run(kinds, kinds.length === 3 ? "your three offers" : "this offer", kinds.length === 3 ? "Your three offers were made again" : "One offer was made again. The other two did not change");
   }
+
+  const selectedIds = state ? (state.selected_offer_ids ?? (state.selected_offer_id ? [state.selected_offer_id] : [])) : [];
 
   async function select(offer: Offer) {
     setSelectBusy(true);
     setActionError(null);
     try {
-      await api.selectOffer({ offer_id: offer.id, confirm: true });
+      await api.selectOffer({ offer_ids: [...selectedIds.filter((id) => id !== offer.id), offer.id].slice(0, 2), confirm: true });
       await refresh();
       setSelecting(null);
-      announce({ title: `You selected “${offer.name}”`, lines: ["It will guide your lead generation and outreach messaging. Next, find companies that match your ICP."] });
+      announce({ title: `You selected “${offer.name}”`, lines: ["It will guide your lead generation and outreach messaging. You can select one more offer, or find companies that match your ICP."] });
     } catch (e) {
       setSelecting(null);
       setActionError(e instanceof Error ? e.message : "We could not save your choice. Please try again.");
@@ -129,9 +131,24 @@ export function OffersView() {
     }
   }
 
+  async function unselect(offer: Offer) {
+    setSelectBusy(true);
+    setActionError(null);
+    try {
+      await api.selectOffer({ offer_ids: selectedIds.filter((id) => id !== offer.id), confirm: true });
+      await refresh();
+      announce({ title: `“${offer.name}” is no longer selected`, lines: ["Your other selected offer stays."] });
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "We could not save your choice. Please try again.");
+      await refresh().catch(() => undefined);
+    } finally {
+      setSelectBusy(false);
+    }
+  }
+
   const offers = state ? orderedOffers(state.offers) : [];
   const hasIcp = state?.current_icp_version != null;
-  const selected = offers.find((o) => o.id === state?.selected_offer_id);
+  const selectedOffers = offers.filter((o) => selectedIds.includes(o.id));
   const locked = busy !== null;
 
   return (
@@ -150,7 +167,7 @@ export function OffersView() {
         </div>
       ) : (
         <>
-          <IcpStepper step="offers" reviewEnabled={hasIcp} offersDone={state.selected_offer_id !== null && !state.stale} />
+          <IcpStepper step="offers" reviewEnabled={hasIcp} offersDone={selectedIds.length > 0 && !state.stale} />
           <div className="space-y-6">
             {!isAdmin ? (
               <Alert tone="info" title="View only">
@@ -226,9 +243,13 @@ export function OffersView() {
                     <span className="block">It is not shown. Make the offers again to get a full set of three.</span>
                   </Alert>
                 ) : null}
-                {selected && !state.stale ? (
-                  <Alert tone="success" title={`Selected: ${selected.name}`}>
-                    <span className="block">It guides your lead generation and outreach messaging. You can choose a different offer at any time.</span>
+                {selectedOffers.length > 0 && !state.stale ? (
+                  <Alert tone="success" title={`Selected: ${selectedOffers.map((o) => o.name).join(" and ")}`}>
+                    <span className="block">
+                      {selectedOffers.length === 1
+                        ? "It guides your lead generation and outreach messaging. You can select one more offer, or change your choice at any time."
+                        : "They guide your lead generation and outreach messaging. You can change your choice at any time."}
+                    </span>
                     <Link href="/discover" className="mt-3 inline-flex min-h-11 items-center rounded-control border border-primary bg-primary px-4 no-underline text-sm font-medium text-white hover:bg-secondary">
                       Continue to find companies
                     </Link>
@@ -242,7 +263,10 @@ export function OffersView() {
                     <OfferCard
                       key={o.id}
                       offer={o}
-                      selected={o.id === state.selected_offer_id}
+                      selected={selectedIds.includes(o.id)}
+                      selectedCount={selectedIds.length}
+                      selectionFull={selectedIds.length >= 2}
+                      onUnselect={(x) => void unselect(x)}
                       canEdit={isAdmin}
                       canSelect={!state.stale}
                       editing={editing?.id === o.id}

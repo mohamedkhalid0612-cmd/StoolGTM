@@ -69,6 +69,9 @@ export function OfferCard({
   onCancelEdit,
   onRegenerate,
   onSelect,
+  onUnselect,
+  selectionFull,
+  selectedCount,
 }: {
   offer: Offer;
   selected: boolean;
@@ -84,6 +87,11 @@ export function OfferCard({
   onCancelEdit: () => void;
   onRegenerate: (o: Offer) => void;
   onSelect: (o: Offer) => void;
+  /** Take this offer out of the selection (only offered while two are selected: one must stay). */
+  onUnselect: (o: Offer) => void;
+  /** Two offers are already selected: a third cannot be added. */
+  selectionFull: boolean;
+  selectedCount: number;
 }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<"ok" | "fail" | null>(null);
@@ -234,16 +242,27 @@ export function OfferCard({
             {copied === "ok" ? "Copied to your clipboard." : copied === "fail" ? "Your browser did not allow copying. Open the details and copy the text by hand." : ""}
           </p>
           {canEdit ? (
-            <Button disabled={locked || selected || !canSelect} onClick={() => onSelect(offer)}>
-              {selected ? (
-                <>
+            selected ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 text-sm font-medium text-ink">
                   <CircleCheck aria-hidden className="size-4" />
                   Selected
-                </>
-              ) : (
-                <>Select this offer<span className="sr-only">: {offer.name}</span></>
-              )}
-            </Button>
+                </span>
+                {selectedCount > 1 ? (
+                  <Button variant="secondary" disabled={locked || !canSelect} onClick={() => onUnselect(offer)}>
+                    Remove from selection<span className="sr-only">: {offer.name}</span>
+                  </Button>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <Button disabled={locked || !canSelect || selectionFull} onClick={() => onSelect(offer)}>
+                  {selectedCount > 0 ? "Add as second offer" : "Select this offer"}
+                  <span className="sr-only">: {offer.name}</span>
+                </Button>
+                {selectionFull ? <p className="text-sm text-muted-aa">You selected two offers. Remove one to choose this one.</p> : null}
+              </>
+            )
           ) : null}
         </>
       )}

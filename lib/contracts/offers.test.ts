@@ -73,3 +73,16 @@ describe("requests and state", () => {
     expect(ctx.success).toBe(true);
   });
 });
+
+describe("selecting one or two offers (owner request 2026-11-30)", () => {
+  it("accepts one id, or one or two ids, and refuses none, three, or both forms", async () => {
+    const { SelectOfferInput } = await import("./offers");
+    expect(SelectOfferInput.safeParse({ offer_id: "a", confirm: true }).success).toBe(true);
+    expect(SelectOfferInput.safeParse({ offer_ids: ["a"], confirm: true }).success).toBe(true);
+    expect(SelectOfferInput.safeParse({ offer_ids: ["a", "b"], confirm: true }).success).toBe(true);
+    expect(SelectOfferInput.safeParse({ offer_ids: [], confirm: true }).success).toBe(false);
+    expect(SelectOfferInput.safeParse({ offer_ids: ["a", "b", "c"], confirm: true }).success).toBe(false);
+    expect(SelectOfferInput.safeParse({ offer_id: "a", offer_ids: ["b"], confirm: true }).success).toBe(false);
+    expect(SelectOfferInput.safeParse({ offer_ids: ["a"] }).success).toBe(false);
+  });
+});

@@ -29,7 +29,7 @@ export interface MockDb {
   resolutions: Record<string, string>;
   /** M4d: saved offers (each carries its ICP version), the selected offer id per ICP version, and a counter that varies regenerated text. */
   offers: Offer[];
-  offerSelections: Record<number, string>;
+  offerSelections: Record<number, string[]>;
   offerRuns: number;
   /** M4b: the latest discovery run with its shortlist, when each run was started (for the daily cap) and a poll counter that moves a search along. */
   discovery: MockDiscovery;

@@ -32,7 +32,7 @@ const POLLS_TO_FINISH = 2;
 const currentVersion = (db: MockDb): IcpVersion | null => [...db.icpVersions].sort((a, b) => b.version - a.version).find(isIcpComplete) ?? null;
 const selectedOfferId = (db: MockDb): string | null => {
   const cur = currentVersion(db);
-  return cur ? (db.offerSelections[cur.version] ?? null) : null;
+  return cur ? (db.offerSelections[cur.version]?.[0] ?? null) : null;
 };
 
 const fit = (industry: boolean, country: boolean, size: boolean | null): Candidate["fit"] => [
@@ -114,7 +114,7 @@ export function seedM4b(db: MockDb, seed: string): void {
   const icp = db.icpVersions[0];
   db.offers = buildOffers(icp, 0);
   const offer = db.offers[0];
-  db.offerSelections[icp.version] = offer.id;
+  db.offerSelections[icp.version] = [offer.id];
   db.clients = [{ id: "cl_seed", type: "domain", value: "castlehaulage.example", reason: null, added_at: "2026-11-01T09:00:00.000Z" }];
   db.discovery = emptyDiscovery();
   if (seed === "m4b-empty") db.discovery.scenario = "empty";

@@ -245,7 +245,7 @@ describe("AC57, AC58, AC59: select and hand off", () => {
     expect((await state()).selected_offer_id).toBe(b!.id);
     expect(store.selections).toHaveLength(2); // insert-only history
     expect(audits("OFFER_SELECTED")).toHaveLength(2);
-    expect(audits("OFFER_SELECTED")[1]!.details).toMatchObject({ replaced: a!.id });
+    expect(audits("OFFER_SELECTED")[1]!.details).toMatchObject({ replaced: [a!.id] });
     expect((await select({ offer_id: "not-an-id", confirm: true })).status).toBe(404);
   });
 
@@ -408,6 +408,39 @@ describe("M4d audit fixes (2026-11-27)", () => {
     await select({ offer_id: b!.id, confirm: true });
     expect(audits("OFFER_SELECTED").length).toBe(before);
     expect((await state()).selected_offer_id).toBe(b!.id);
+  });
+
+  it("two offers can be selected together; a third is refused; both reach the hand-off; the history keeps whole selections", async () => {
+    const [a, b, r] = (await make()).offers;
+    const res = await select({ offer_ids: [a!.id, r!.id], confirm: true });
+    expect(res.status).toBe(200);
+    const st = await state();
+    expect(st.selected_offer_ids).toEqual([a!.id, r!.id]); // in the fixed order of the kinds
+    expect(st.selected_offer_id).toBe(a!.id);
+    expect(store.selections).toHaveLength(2);
+    expect(audits("OFFER_SELECTED")).toHaveLength(1);
+    expect((await select({ offer_ids: [a!.id, b!.id, r!.id], confirm: true })).status).toBe(400);
+    expect((await select({ offer_ids: [a!.id], offer_id: b!.id, confirm: true })).status).toBe(400);
+    expect((await select({ offer_ids: [], confirm: true })).status).toBe(400);
+    // the same two again writes nothing; one alone replaces the pair
+    await select({ offer_ids: [r!.id, a!.id], confirm: true });
+    expect(store.selections).toHaveLength(2);
+    await select({ offer_ids: [b!.id], confirm: true });
+    expect((await state()).selected_offer_ids).toEqual([b!.id]);
+    expect(store.selections).toHaveLength(3);
+  });
+
+  it("the hand-off carries every selected offer, and an offer regenerated away drops out of it", async () => {
+    const [a, , r] = (await make()).offers;
+    await select({ offer_ids: [a!.id, r!.id], confirm: true });
+    const ctx1 = LeadGenContext.parse(await (await getSelected()).json());
+    expect(ctx1.offers?.map((o) => o.kind)).toEqual(["NO_BRAINER_A", "REGULAR"]);
+    expect(ctx1.offer.kind).toBe("NO_BRAINER_A");
+    await make({ kinds: ["NO_BRAINER_A"] });
+    const ctx2 = LeadGenContext.parse(await (await getSelected()).json());
+    expect(ctx2.offers?.map((o) => o.kind)).toEqual(["REGULAR"]);
+    await make({ kinds: ["REGULAR"] });
+    expect((await getSelected()).status).toBe(409); // everything selected was replaced: choose again
   });
 
   it("regenerating one offer tells the AI about the other two, so the new one can differ from them", async () => {

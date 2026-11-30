@@ -677,9 +677,10 @@ function createM4dMethods(): M4dStore {
       if (error) fail("updateOffer", error);
       return data ? offerRowOf(data) : null;
     },
-    async insertSelection(orgId, sel) {
-      const { error } = await db().from("offer_selections").insert({ org_id: orgId, icp_version: sel.icpVersion, offer_id: sel.offerId, offer_kind: sel.offerKind, selected_by: sel.selectedBy });
-      if (error) fail("insertSelection", error);
+    async insertSelections(orgId, sels) {
+      // ONE insert statement: every row gets the same transaction time, which marks them as one selection.
+      const { error } = await db().from("offer_selections").insert(sels.map((sel) => ({ org_id: orgId, icp_version: sel.icpVersion, offer_id: sel.offerId, offer_kind: sel.offerKind, selected_by: sel.selectedBy })));
+      if (error) fail("insertSelections", error);
     },
     async listSelections(orgId, icpVersion): Promise<OfferSelectionRow[]> {
       const { data, error } = await db().from("offer_selections").select("id, icp_version, offer_id, offer_kind, selected_by, selected_at").eq("org_id", orgId).eq("icp_version", icpVersion).order("selected_at", { ascending: false }).limit(200);

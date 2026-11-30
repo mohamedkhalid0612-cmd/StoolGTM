@@ -133,7 +133,8 @@ export function offersHandlers(db: MockDb, guard: (adminOnly: boolean) => Respon
         current_icp_version: cur?.version ?? null,
         icp_version: useVersion,
         offers,
-        selected_offer_id: useVersion === null ? null : (db.offerSelections[useVersion] ?? null),
+        selected_offer_id: useVersion === null ? null : (db.offerSelections[useVersion]?.[0] ?? null),
+        selected_offer_ids: useVersion === null ? [] : (db.offerSelections[useVersion] ?? []),
         stale: useVersion !== null && cur !== null && useVersion !== cur.version,
       });
     }),
@@ -152,8 +153,9 @@ export function offersHandlers(db: MockDb, guard: (adminOnly: boolean) => Respon
       const keep = kinds.length === 3 ? [] : have.filter((o) => !kinds.includes(o.kind));
       db.offers = db.offers.filter((o) => o.icp_version !== cur.version).concat(keep, fresh);
       // A selection only stays valid while the offer it names still exists.
-      const sel = db.offerSelections[cur.version];
-      if (sel && !db.offers.some((o) => o.id === sel)) delete db.offerSelections[cur.version];
+      const sel = (db.offerSelections[cur.version] ?? []).filter((id) => db.offers.some((o) => o.id === id));
+      if (sel.length === 0) delete db.offerSelections[cur.version];
+      else db.offerSelections[cur.version] = sel;
       saveMockDb();
       const offers = db.offers.filter((o) => o.icp_version === cur.version);
       const warnings = hasProblems(cur) ? [] : ["Your ICP has no stated customer problems, so these offers are built from what you sell. Add problems to your ICP for sharper offers."];
@@ -185,19 +187,20 @@ export function offersHandlers(db: MockDb, guard: (adminOnly: boolean) => Respon
       if (denied) return denied;
       const parsed = SelectOfferInput.safeParse(await request.json().catch(() => ({})));
       if (!parsed.success) return fail(400, "VALIDATION_FAILED" as never, "Confirm your choice first.");
-      const offer = db.offers.find((o) => o.id === parsed.data.offer_id);
+      const ids = [...new Set(parsed.data.offer_ids ?? (parsed.data.offer_id ? [parsed.data.offer_id] : []))];
+      const chosen = ids.map((id) => db.offers.find((o) => o.id === id));
       const cur = currentVersion(db);
-      if (!offer) return fail(404, "NOT_FOUND" as never, "We could not find that.");
-      if (!cur || offer.icp_version !== cur.version) return fail(409, "CONFLICT" as never, "These offers were made for an earlier version of your ICP. Make offers for the current ICP first.");
-      db.offerSelections[cur.version] = offer.id;
+      if (chosen.some((o) => !o)) return fail(404, "NOT_FOUND" as never, "We could not find that.");
+      if (!cur || chosen.some((o) => o!.icp_version !== cur.version)) return fail(409, "CONFLICT" as never, "These offers were made for an earlier version of your ICP. Make offers for the current ICP first.");
+      db.offerSelections[cur.version] = ids;
       saveMockDb();
-      return HttpResponse.json({ selected_offer_id: offer.id, icp_version: cur.version });
+      return HttpResponse.json({ selected_offer_id: ids[0], selected_offer_ids: ids, icp_version: cur.version });
     }),
     http.get("*/api/offers/selected", () => {
       const denied = guard(false);
       if (denied) return denied;
       const cur = currentVersion(db);
-      const offer = cur ? db.offers.find((o) => o.id === db.offerSelections[cur.version]) : undefined;
+      const offer = cur ? db.offers.find((o) => o.id === db.offerSelections[cur.version]?.[0]) : undefined;
       if (!cur || !offer || !cur.profile || !cur.analysis) return fail(409, "CONFLICT" as never, "Choose an offer first");
       return HttpResponse.json({ icp_version: cur.version, offer, criteria: cur.criteria, qualification: cur.analysis.qualification, profile: cur.profile });
     }),

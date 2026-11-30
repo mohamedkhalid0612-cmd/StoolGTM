@@ -176,7 +176,10 @@ export const OffersState = z.object({
   current_icp_version: z.number().int().min(1).nullable(),
   icp_version: z.number().int().min(1).nullable(),
   offers: z.array(Offer),
+  /** The first selected offer (kept for older callers). */
   selected_offer_id: z.string().nullable(),
+  /** Every selected offer: one or two. Empty when none. */
+  selected_offer_ids: z.array(z.string()).max(2).optional(),
   stale: z.boolean(),
   /** How many saved offers of the shown version could not be read (format changed). The page tells the owner to make the offers again. */
   unreadable: z.number().int().min(0).optional(),
@@ -213,7 +216,14 @@ export const EditOfferInput = z
 export type EditOfferInput = z.infer<typeof EditOfferInput>;
 
 /** POST /api/offers/select (admin). `confirm` must be true: the page asks the user first. */
-export const SelectOfferInput = z.object({ offer_id: z.string().min(1), confirm: z.literal(true) });
+export const MAX_SELECTED_OFFERS = 2;
+/**
+ * The owner may select ONE or TWO offers (owner request 2026-11-30). Send `offer_ids` (the whole selection, 1 or 2 ids) or, as before, a single
+ * `offer_id`. The selection is always sent as a whole: it replaces the earlier one.
+ */
+export const SelectOfferInput = z
+  .object({ offer_id: z.string().min(1).optional(), offer_ids: z.array(z.string().min(1)).min(1).max(MAX_SELECTED_OFFERS).optional(), confirm: z.literal(true) })
+  .refine((v) => (v.offer_id === undefined) !== (v.offer_ids === undefined), { message: "Send offer_ids (one or two offers)", path: ["offer_ids"] });
 export type SelectOfferInput = z.infer<typeof SelectOfferInput>;
 
 export const SELECT_CONFIRMATION = "Your selected offer will be used to guide your lead generation and outreach messaging.";
@@ -224,7 +234,10 @@ export const SELECT_CONFIRMATION = "Your selected offer will be used to guide yo
  */
 export const LeadGenContext = z.object({
   icp_version: z.number().int().min(1),
+  /** The first selected offer (kept for older callers). */
   offer: Offer,
+  /** Every selected offer, the first one first (one or two). */
+  offers: z.array(Offer).min(1).max(2).optional(),
   criteria: IcpInput,
   qualification: z.array(QualificationItem).max(100),
   profile: IcpProfile,

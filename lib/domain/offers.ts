@@ -124,7 +124,7 @@ export function stampRiskReversal<T extends object>(body: T): T {
  * The offers of the current ICP version, or, when none exist for it yet, those of the newest older version marked stale.
  * `stale` is true exactly when the shown offers were made from an older version than the current complete one.
  */
-export function offersState(input: { currentVersion: number | null; rows: readonly OfferRow[]; selectedOfferId: string | null }): OffersState {
+export function offersState(input: { currentVersion: number | null; rows: readonly OfferRow[]; selectedOfferIds: readonly string[] }): OffersState {
   const { currentVersion, rows } = input;
   const withVersion = (v: number) => rows.filter((r) => r.icp_version === v);
   let shown: number | null = null;
@@ -143,8 +143,9 @@ export function offersState(input: { currentVersion: number | null; rows: readon
         });
   const unreadable = shown === null ? 0 : withVersion(shown).length - offers.length;
   const stale = shown !== null && currentVersion !== null && shown < currentVersion;
-  const selected = shown !== null && !stale ? input.selectedOfferId : null;
-  return { current_icp_version: currentVersion, icp_version: shown, offers, selected_offer_id: selected && offers.some((o) => o.id === selected) ? selected : null, stale, unreadable };
+  const ids = shown !== null && !stale ? input.selectedOfferIds.filter((id) => offers.some((o) => o.id === id)) : [];
+  const ordered = OFFER_KINDS.flatMap((k) => offers.filter((o) => o.kind === k && ids.includes(o.id)).map((o) => o.id));
+  return { current_icp_version: currentVersion, icp_version: shown, offers, selected_offer_id: ordered[0] ?? null, selected_offer_ids: ordered, stale, unreadable };
 }
 
 /** The kinds to make: absent or empty means all three; duplicates are removed; the order is fixed. */
@@ -166,6 +167,17 @@ export function currentSelection(selections: readonly OfferSelectionRow[], icpVe
   return rows.length === 0 ? null : rows.reduce((a, b) => (b.selected_at >= a.selected_at ? b : a));
 }
 
+/**
+ * The current selection SET of an ICP version: every row written together in the newest selection (one statement, one time). A selection of two
+ * offers is two rows with the same `selected_at`. Older single selections are sets of one. History rows stay (insert-only).
+ */
+export function currentSelectionSet(selections: readonly OfferSelectionRow[], icpVersion: number): OfferSelectionRow[] {
+  const rows = selections.filter((s) => s.icp_version === icpVersion);
+  if (rows.length === 0) return [];
+  const newest = rows.reduce((a, b) => (b.selected_at > a ? b.selected_at : a), rows[0]!.selected_at);
+  return rows.filter((s) => s.selected_at === newest);
+}
+
 /** Why an offer cannot be selected, or null when it can. Only an offer of the current ICP version can be chosen. */
 export function selectionBlock(offer: { icp_version: number }, currentVersion: number | null): string | null {
   if (currentVersion === null) return "Finish your ICP before choosing an offer.";
@@ -176,9 +188,9 @@ export function selectionBlock(offer: { icp_version: number }, currentVersion: n
 export const CHOOSE_FIRST = "Choose an offer first";
 
 /** What lead discovery and later drafting receive (AC59). Qualification comes from the stored analysis, or is rebuilt from the criteria on older versions. */
-export function buildLeadGenContext(v: IcpVersion, offer: Offer): LeadGenContext | null {
+export function buildLeadGenContext(v: IcpVersion, offer: Offer, selected: readonly Offer[] = [offer]): LeadGenContext | null {
   const input = icpToOfferInput(v);
   if (!input) return null;
   const qualification = v.analysis?.qualification ?? buildQualification(input.criteria);
-  return { icp_version: v.version, offer, criteria: input.criteria, qualification, profile: input.profile };
+  return { icp_version: v.version, offer, offers: selected.length > 0 ? [...selected] : [offer], criteria: input.criteria, qualification, profile: input.profile };
 }
