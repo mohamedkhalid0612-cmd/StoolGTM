@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { ApiError, CreateOrgInput, InviteInput, Member, MemberList, MeResponse, UpdateRolesInput } from "@/lib/contracts/org";
 import { EditOfferInput, GenerateOffersInput, GenerateOffersPending, GenerateOffersResponse, LeadGenContext, Offer, OffersState, OffersTaskStatus, SelectOfferInput } from "@/lib/contracts/offers";
+import { ConfirmShortlistResponse, DiscoveryState } from "@/lib/contracts/discovery";
 import { GenerateIcpInput, GenerateIcpPending, GenerateIcpResponse, IcpInput, IcpState, IcpTaskStatus, IcpVersion, type SaveIcpInput } from "@/lib/contracts/icp";
 import {
   CompanyDetail,
@@ -166,4 +167,15 @@ export const api = {
   selectOffer: (input: SelectOfferInput) => request("POST", "/api/offers/select", null, input),
   /** 409 "Choose an offer first" until an offer is selected for the current ICP version. */
   getSelectedOffer: () => request("GET", "/api/offers/selected", LeadGenContext),
+
+  // ---- Milestone 4b: lead discovery (route table: lib/contracts/discovery.ts) ----
+  /** The latest run with its shortlist, `runs_today` and `stale`. All roles. */
+  getDiscovery: () => request("GET", "/api/discovery", DiscoveryState),
+  /** Admin. Starts a run from the ICP (no body fields). 409 "Choose an offer first" without a selected offer; refused with a plain message at the daily cap. The page reloads the state afterwards. */
+  startDiscovery: () => request("POST", "/api/discovery/runs", null, {}),
+  /** Admin. Remove a company from the shortlist, or bring it back, before confirming. The page updates its own copy afterwards. */
+  setCandidateRemoved: (runId: string, candidateId: string, removed: boolean) =>
+    request("PUT", `/api/discovery/runs/${encodeURIComponent(runId)}/candidates/${encodeURIComponent(candidateId)}`, null, { removed }),
+  /** Admin. `confirm` must be true, so the page asks first. Creates the companies through the gates and starts research for the ones created. */
+  confirmDiscovery: (runId: string) => request("POST", `/api/discovery/runs/${encodeURIComponent(runId)}/confirm`, ConfirmShortlistResponse, { confirm: true }),
 };

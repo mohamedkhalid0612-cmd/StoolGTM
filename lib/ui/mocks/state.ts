@@ -8,6 +8,7 @@ import type { Role } from "@/lib/contracts/status";
 import type { CompanyDetail, ImportDetail, ListEntry } from "@/lib/contracts/company";
 import type { RunDetail } from "@/lib/contracts/run";
 import type { Offer } from "@/lib/contracts/offers";
+import type { Candidate, DiscoveryRun } from "@/lib/contracts/discovery";
 
 export interface MockDb {
   signedIn: boolean;
@@ -30,7 +31,23 @@ export interface MockDb {
   offers: Offer[];
   offerSelections: Record<number, string>;
   offerRuns: number;
+  /** M4b: the latest discovery run with its shortlist, when each run was started (for the daily cap) and a poll counter that moves a search along. */
+  discovery: MockDiscovery;
 }
+
+export interface MockDiscovery {
+  run: DiscoveryRun | null;
+  candidates: Candidate[];
+  startedAt: string[];
+  polls: number;
+  /** What the next run finds: `ok` (a shortlist), `empty` or `failed`. Set by `?mock-seed=m4b-empty|m4b-failed`. */
+  scenario: "ok" | "empty" | "failed";
+  /** The ICP version and offer the run was made for, so a later change makes it stale. */
+  icpVersion: number;
+  offerId: string;
+}
+
+export const emptyDiscovery = (): MockDiscovery => ({ run: null, candidates: [], startedAt: [], polls: 0, scenario: "ok", icpVersion: 0, offerId: "" });
 
 /** A research run in the mock backend: the contract's RunDetail plus what the mock needs to move it along. */
 export type MockRun = RunDetail & { polls: number };
@@ -64,6 +81,7 @@ export function createMockDb(overrides: Partial<MockDb> = {}): MockDb {
     offers: [],
     offerSelections: {},
     offerRuns: 0,
+    discovery: emptyDiscovery(),
     ...overrides,
   };
 }
@@ -108,6 +126,13 @@ export async function applyMockQuery(): Promise<void> {
   if (seed.startsWith("m4d") && mockDb.icpVersions.length === 0) {
     const { seedM4d } = await import("./offers");
     seedM4d(mockDb, seed);
+    saveMockDb();
+    return;
+  }
+  // `?mock-seed=m4b` adds a complete ICP with a selected offer (ready to find companies); `m4b-shortlist` also has a finished shortlist; `m4b-empty` and `m4b-failed` make the next search find nothing or fail; `m4b-stale` has a shortlist for an older ICP version.
+  if (seed.startsWith("m4b") && mockDb.icpVersions.length === 0) {
+    const { seedM4b } = await import("./discovery");
+    seedM4b(mockDb, seed);
     saveMockDb();
     return;
   }

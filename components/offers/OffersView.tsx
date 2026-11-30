@@ -119,7 +119,7 @@ export function OffersView() {
       await api.selectOffer({ offer_id: offer.id, confirm: true });
       await refresh();
       setSelecting(null);
-      announce({ title: `You selected “${offer.name}”`, lines: ["It will guide your lead generation and outreach messaging. Finding companies comes next, in a later release."] });
+      announce({ title: `You selected “${offer.name}”`, lines: ["It will guide your lead generation and outreach messaging. Next, find companies that match your ICP."] });
     } catch (e) {
       setSelecting(null);
       setActionError(e instanceof Error ? e.message : "We could not save your choice. Please try again.");
@@ -228,7 +228,10 @@ export function OffersView() {
                 ) : null}
                 {selected && !state.stale ? (
                   <Alert tone="success" title={`Selected: ${selected.name}`}>
-                    It guides your lead generation and outreach messaging. You can choose a different offer at any time.
+                    <span className="block">It guides your lead generation and outreach messaging. You can choose a different offer at any time.</span>
+                    <Link href="/discover" className="mt-3 inline-flex min-h-11 items-center rounded-control border border-primary bg-primary px-4 no-underline text-sm font-medium text-white hover:bg-secondary">
+                      Continue to find companies
+                    </Link>
                   </Alert>
                 ) : null}
 

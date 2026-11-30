@@ -1,0 +1,450 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Building2, LoaderCircle, RefreshCw, Search, SearchX } from "lucide-react";
+import { CONFIRM_RESEARCH_TEXT, SHORTLIST_NOTICE, type Candidate, type DiscoveryState } from "@/lib/contracts/discovery";
+import type { LeadGenContext } from "@/lib/contracts/offers";
+import { api, ApiClientError } from "@/lib/ui/api";
+import {
+  SEARCH_TAKES_LONG_MS,
+  confirmOutcome,
+  countsLines,
+  discoverView,
+  keptCount,
+  plural,
+  pollDelayMs,
+  previewQueries,
+  researchStartedText,
+  runsLeft,
+  runsTodayText,
+  startBlockReason,
+} from "@/lib/ui/discovery";
+import { Button } from "@/components/ui/Button";
+import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
+import { useSession } from "@/components/shell/SessionProvider";
+import { IcpStepper } from "@/components/icp/IcpStepper";
+import { CandidateCard } from "./CandidateCard";
+
+const LINK_BUTTON = "inline-flex min-h-11 items-center justify-center gap-2 rounded-control border px-4 no-underline text-sm font-medium transition-colors";
+const LINK_PRIMARY = `${LINK_BUTTON} border-primary bg-primary text-white hover:border-secondary hover:bg-secondary`;
+const LINK_SECONDARY = `${LINK_BUTTON} border-line bg-card text-primary hover:border-primary`;
+
+const msg = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+
+/**
+ * Discover page (CR-006, M4b), step 5 after Offers. Find companies from the ICP and the selected offer, check the shortlist, remove what you do not
+ * want, and confirm: only then are companies created and research started. Everything a search result says is untrusted and shown as text.
+ * The search runs on the server, so you can leave and come back (or reload): the page picks the run up from the server again.
+ */
+export function DiscoverView() {
+  const { isAdmin } = useSession();
+  const [state, setState] = useState<DiscoveryState | null>(null);
+  const [context, setContext] = useState<LeadGenContext | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const lastView = useRef<string | null>(null);
+
+  const view = discoverView(state, context !== null);
+
+  const refresh = useCallback(async () => {
+    const s = await api.getDiscovery();
+    setState(s);
+    return s;
+  }, []);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const [s, ctx] = await Promise.all([
+        api.getDiscovery(),
+        // 409 "Choose an offer first" is the normal "not ready" answer, not an error.
+        api.getSelectedOffer().catch((e: unknown) => {
+          if (e instanceof ApiClientError && e.status === 409) return null;
+          throw e;
+        }),
+      ]);
+      setContext(ctx);
+      setState(s);
+    } catch (e) {
+      setError(msg(e, "Something went wrong."));
+    }
+  }, []);
+
+  useEffect(() => {
+    // Fetch on mount; state is set after the await.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  // While a search runs, ask the server again until it is done. A reload or coming back later does the same, because the run lives on the server.
+  useEffect(() => {
+    if (view !== "searching") return;
+    let cancelled = false;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      try {
+        await refresh();
+        setNow(Date.now());
+      } catch (e) {
+        if (!cancelled) setActionError(msg(e, "We could not check on the search."));
+      }
+      if (!cancelled) timer = setTimeout(() => void tick(), pollDelayMs(attempt++));
+    };
+    timer = setTimeout(() => void tick(), pollDelayMs(attempt++));
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [view, refresh]);
+
+  // Say what happened when the search ends (the live region is always on the page and empty until now, so it is announced).
+  useEffect(() => {
+    const prev = lastView.current;
+    lastView.current = view;
+    if (prev !== "searching" || view === "searching") return;
+    const n = state?.candidates.length ?? 0;
+    // Announcing a change of state: the text only exists after the search has finished.
+    setAnnouncement(view === "failed" ? "The search failed." : view === "empty" ? "The search finished. No companies were found." : `The search finished. ${plural(n, "company", "companies")} on the shortlist.`);
+  }, [view, state]);
+
+  async function start() {
+    setStarting(true);
+    setActionError(null);
+    setAnnouncement("");
+    try {
+      await api.startDiscovery();
+      await refresh();
+      setAnnouncement("The search has started. You can leave this page and come back.");
+    } catch (e) {
+      setActionError(msg(e, "We could not start the search. Please try again."));
+      await refresh().catch(() => undefined);
+    } finally {
+      setStarting(false);
+      setReplacing(false);
+    }
+  }
+
+  async function toggle(c: Candidate) {
+    if (!state?.run) return;
+    const removed = !c.removed;
+    setActionError(null);
+    setPending((p) => new Set(p).add(c.id));
+    try {
+      await api.setCandidateRemoved(state.run.id, c.id, removed);
+      setState((s) => (s ? { ...s, candidates: s.candidates.map((x) => (x.id === c.id ? { ...x, removed } : x)) } : s));
+      const left = keptCount(state.candidates.map((x) => (x.id === c.id ? { ...x, removed } : x)));
+      setAnnouncement(`${removed ? "Removed" : "Brought back"} ${c.name}. ${plural(left, "company stays", "companies stay")} on the shortlist.`);
+    } catch (e) {
+      setActionError(msg(e, "We could not save that change. Please try again."));
+      await refresh().catch(() => undefined);
+    } finally {
+      setPending((p) => {
+        const n = new Set(p);
+        n.delete(c.id);
+        return n;
+      });
+    }
+  }
+
+  async function confirm() {
+    if (!state?.run) return;
+    setConfirmBusy(true);
+    setActionError(null);
+    try {
+      const res = await api.confirmDiscovery(state.run.id);
+      setState((s) => (s ? { ...s, run: res.run, candidates: res.candidates } : s));
+      setConfirming(false);
+      setAnnouncement(`Confirmed. ${researchStartedText(res.research_started)}`);
+      setTimeout(() => headingRef.current?.focus(), 80);
+    } catch (e) {
+      setConfirming(false);
+      setActionError(msg(e, "We could not confirm the shortlist. Please try again."));
+      await refresh().catch(() => undefined); // the shortlist may be out of date: show what is really there
+    } finally {
+      setConfirmBusy(false);
+    }
+  }
+
+  const blocked = state ? startBlockReason({ isAdmin, state, busy: starting || state.run?.status === "SEARCHING" }) : null;
+  const candidates = state?.candidates ?? [];
+  const kept = keptCount(candidates);
+  const preview = context ? previewQueries(context.criteria) : [];
+
+  const findButton = (label: string, onClick: () => void) => (
+    <Button onClick={onClick} loading={starting} disabled={blocked !== null && !starting}>
+      <Search aria-hidden className="size-4" />
+      {label}
+    </Button>
+  );
+
+  return (
+    <FadeIn>
+      <PageHeader
+        title="Find companies"
+        description="Find companies that match your ICP on public websites. You check the shortlist first. Nothing is researched until you confirm."
+      />
+      {/* Always on the page and empty until something changes, so screen readers announce each message. */}
+      <div role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </div>
+      {error ? (
+        <ErrorState message={error} onRetry={() => void load()} />
+      ) : view === "loading" ? (
+        <div role="status" aria-label="Loading" className="space-y-4">
+          <Skeleton className="h-12" />
+          <Skeleton className="h-48" />
+        </div>
+      ) : (
+        <>
+          <IcpStepper step="discover" reviewEnabled offersDone={context !== null} />
+          <div className="space-y-6">
+            {!isAdmin ? (
+              <Alert tone="info" title="View only">
+                Only an admin can find companies, change the shortlist or confirm it.
+              </Alert>
+            ) : null}
+            {actionError ? (
+              <Alert tone="danger" title="That did not work">
+                {actionError}
+              </Alert>
+            ) : null}
+
+            {view === "not_ready" ? (
+              <EmptyState
+                icon={Building2}
+                title="Choose an offer first"
+                action={
+                  <Link href="/offers" className={LINK_PRIMARY}>
+                    Go to Offers
+                  </Link>
+                }
+              >
+                Finding companies uses your ICP and the offer you selected. Select an offer, then come back here.
+              </EmptyState>
+            ) : null}
+
+            {view === "ready" && state ? (
+              <Card aria-labelledby="ready-h" className="space-y-4">
+                <h2 id="ready-h" className="text-lg">
+                  Ready to search
+                </h2>
+                <p className="text-sm text-muted-aa">These searches will run. They are built from your ICP&apos;s industries and countries only.</p>
+                {preview.length > 0 ? (
+                  <ul aria-label="Searches that will run" className="space-y-2">
+                    {preview.map((q) => (
+                      <li key={`${q.industry}|${q.country}`} className="flex items-center gap-2 rounded-control border border-line bg-canvas px-3 py-2 text-sm break-words">
+                        <Search aria-hidden className="size-4 shrink-0 text-secondary" />
+                        {q.text}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <p className="text-sm text-muted-aa">
+                  {runsTodayText(state)}. {runsLeft(state)} left.
+                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  {findButton("Find companies", () => void start())}
+                  {blocked ? <p className="text-sm text-muted-aa">{blocked}</p> : null}
+                </div>
+              </Card>
+            ) : null}
+
+            {view === "searching" && state?.run ? (
+              <div className="space-y-3 rounded-card border border-line bg-card p-5">
+                <p className="flex items-center gap-2 text-base font-medium text-ink">
+                  <LoaderCircle aria-hidden className="size-5 animate-spin text-secondary" />
+                  Searching the web for companies like your customers…
+                </p>
+                <p className="text-sm text-muted-aa">You can leave this page and come back. The search keeps running and the shortlist will be here.</p>
+                {state.run.queries.length > 0 ? (
+                  <ul aria-label="Searches sent" className="list-inside list-disc text-sm text-muted-aa">
+                    {state.run.queries.map((q) => (
+                      <li key={`${q.industry}|${q.country}`}>{q.text}</li>
+                    ))}
+                  </ul>
+                ) : null}
+                {now - Date.parse(state.run.created_at) > SEARCH_TAKES_LONG_MS ? (
+                  <Alert tone="warning" title="This is taking longer than usual">
+                    Keep this page open or come back later. If nothing changes, reload the page.
+                  </Alert>
+                ) : null}
+              </div>
+            ) : null}
+
+            {(view === "shortlist" || view === "stale") && state?.run ? (
+              <>
+                {view === "stale" ? (
+                  <Alert tone="warning" title="This shortlist is out of date">
+                    <span className="block">Your ICP or your selected offer changed after this search. You cannot confirm it. Find companies again to get a new shortlist.</span>
+                    {isAdmin ? (
+                      <Button className="mt-3" disabled={blocked !== null} onClick={() => setReplacing(true)}>
+                        <RefreshCw aria-hidden className="size-4" />
+                        Find companies again
+                      </Button>
+                    ) : null}
+                    {isAdmin && blocked ? <span className="mt-2 block">{blocked}</span> : null}
+                  </Alert>
+                ) : (
+                  <Alert tone="info" title="Check these companies">
+                    {SHORTLIST_NOTICE}
+                  </Alert>
+                )}
+                <Card aria-labelledby="queries-h" className="space-y-2">
+                  <h2 id="queries-h" className="text-base">
+                    What was searched
+                  </h2>
+                  <ul aria-label="Searches sent" className="list-inside list-disc text-sm text-muted-aa">
+                    {state.run.queries.map((q) => (
+                      <li key={`${q.industry}|${q.country}`}>{q.text}</li>
+                    ))}
+                  </ul>
+                  <ul aria-label="What the filters removed" className="list-inside list-disc text-sm text-muted-aa">
+                    {countsLines(state.run.counts).map((l) => (
+                      <li key={l}>{l}</li>
+                    ))}
+                  </ul>
+                </Card>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-lg">
+                    Shortlist <span className="text-sm font-normal text-muted-aa">({plural(kept, "company stays", "companies stay")} of {candidates.length})</span>
+                  </h2>
+                </div>
+                <ol aria-label="Shortlist, best match first" className="space-y-3">
+                  {candidates.map((c) => (
+                    <CandidateCard key={c.id} candidate={c} canEdit={isAdmin && view === "shortlist"} pending={pending.has(c.id)} showOutcome={false} onToggle={(x) => void toggle(x)} />
+                  ))}
+                </ol>
+                {view === "shortlist" && isAdmin ? (
+                  <div className="space-y-2">
+                    <Button disabled={kept === 0} onClick={() => setConfirming(true)}>
+                      Confirm and start research for {plural(kept, "company", "companies")}
+                    </Button>
+                    {kept === 0 ? <p className="text-sm text-muted-aa">Bring back at least one company to continue.</p> : null}
+                    <p className="max-w-2xl text-sm text-muted-aa">{CONFIRM_RESEARCH_TEXT}</p>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+
+            {view === "confirmed" && state?.run
+              ? (() => {
+                  const out = confirmOutcome(candidates);
+                  return (
+                    <>
+                      <Card aria-labelledby="done-h" className="space-y-3">
+                        <h2 id="done-h" ref={headingRef} tabIndex={-1} className="text-lg outline-none">
+                          Shortlist confirmed
+                        </h2>
+                        <p className="text-base font-medium text-ink">{researchStartedText(out.researchStarted)}</p>
+                        <ul aria-label="What happened to each company" className="list-inside list-disc text-sm text-muted-aa">
+                          {out.results.map((r) => (
+                            <li key={r.result}>
+                              {r.label}: {r.count}
+                            </li>
+                          ))}
+                          {out.removed > 0 ? <li>Removed by you: {out.removed}</li> : null}
+                        </ul>
+                        <div className="flex flex-wrap gap-3">
+                          <Link href="/companies" className={LINK_PRIMARY}>
+                            See your companies
+                          </Link>
+                          {isAdmin ? findButton("Find more companies", () => void start()) : null}
+                        </div>
+                        {isAdmin && blocked ? <p className="text-sm text-muted-aa">{blocked}</p> : null}
+                      </Card>
+                      <ol aria-label="Companies from this search" className="space-y-3">
+                        {candidates.map((c) => (
+                          <CandidateCard key={c.id} candidate={c} canEdit={false} pending={false} showOutcome onToggle={() => undefined} />
+                        ))}
+                      </ol>
+                    </>
+                  );
+                })()
+              : null}
+
+            {view === "empty" && state?.run ? (
+              <EmptyState
+                icon={SearchX}
+                title="No companies found"
+                action={
+                  <div className="flex flex-wrap justify-center gap-3">
+                    <Link href="/icp" className={LINK_SECONDARY}>
+                      Review your ICP
+                    </Link>
+                    {isAdmin ? findButton("Search again", () => void start()) : null}
+                  </div>
+                }
+              >
+                {state.run.message ?? "Nothing in the search results matched your ICP."} Try adding more industries or countries to your ICP, or use broader industry names.
+              </EmptyState>
+            ) : null}
+            {view === "empty" && state?.run ? (
+              <Card aria-labelledby="empty-h" className="space-y-2">
+                <h2 id="empty-h" className="text-base">
+                  What the filters removed
+                </h2>
+                <ul className="list-inside list-disc text-sm text-muted-aa">
+                  {countsLines(state.run.counts).map((l) => (
+                    <li key={l}>{l}</li>
+                  ))}
+                </ul>
+                {isAdmin && blocked ? <p className="text-sm text-muted-aa">{blocked}</p> : null}
+              </Card>
+            ) : null}
+
+            {view === "failed" && state?.run ? (
+              <Alert tone="danger" title="The search did not finish">
+                <span className="block">{state.run.message ?? "Something went wrong while searching. Nothing was saved."}</span>
+                {isAdmin ? (
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    {findButton("Try again", () => void start())}
+                    {blocked ? <span>{blocked}</span> : null}
+                  </div>
+                ) : null}
+              </Alert>
+            ) : null}
+          </div>
+        </>
+      )}
+
+      <ConfirmDialog
+        open={confirming}
+        title={`Start research for ${plural(kept, "company", "companies")}?`}
+        confirmLabel="Confirm and start research"
+        confirmVariant="primary"
+        busy={confirmBusy}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => void confirm()}
+      >
+        <span className="block">{CONFIRM_RESEARCH_TEXT}</span>
+        <span className="mt-2 block font-medium text-ink">
+          {plural(kept, "company stays", "companies stay")} on the list{candidates.length - kept > 0 ? `, ${candidates.length - kept} removed` : ""}.
+        </span>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={replacing}
+        title="Find companies again?"
+        confirmLabel="Yes, find again"
+        confirmVariant="primary"
+        busy={starting}
+        onCancel={() => setReplacing(false)}
+        onConfirm={() => void start()}
+      >
+        A new search replaces this shortlist, including the companies you removed. It uses one of your searches for today ({state ? runsLeft(state) : 0} left).
+      </ConfirmDialog>
+    </FadeIn>
+  );
+}

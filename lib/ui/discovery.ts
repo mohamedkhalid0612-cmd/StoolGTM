@@ -1,0 +1,197 @@
+/**
+ * Discover page logic that does not depend on React (M4b, CR-006). Owner: WS-FE.
+ *
+ * Everything a search result says (names, domains, quotes, URLs) is untrusted text. The helpers here only turn it into strings or
+ * a checked http(s) link; nothing here builds HTML.
+ */
+import {
+  DISCOVERY_RUNS_PER_DAY,
+  MAX_QUERIES_PER_RUN,
+  type Candidate,
+  type DiscoveryCounts,
+  type DiscoveryState,
+  type FitItem,
+} from "@/lib/contracts/discovery";
+import type { LeadGenContext } from "@/lib/contracts/offers";
+
+export type DiscoverView = "loading" | "not_ready" | "ready" | "searching" | "shortlist" | "empty" | "failed" | "stale" | "confirmed";
+
+/** Which screen to show. `hasOffer` is true when an offer is selected for the current ICP version (the gate of the run). */
+export function discoverView(state: DiscoveryState | null, hasOffer: boolean): DiscoverView {
+  if (!state) return "loading";
+  const { run } = state;
+  if (!run) return hasOffer ? "ready" : "not_ready";
+  if (run.status === "SEARCHING") return "searching";
+  // A run that is already confirmed keeps its result even when the ICP changed later: the companies exist and were researched.
+  if (run.status === "CONFIRMED") return "confirmed";
+  if (state.stale) return hasOffer ? "stale" : "not_ready";
+  if (run.status === "FAILED") return "failed";
+  return state.candidates.length === 0 ? "empty" : "shortlist";
+}
+
+/** Runs left today (never below 0). */
+export function runsLeft(state: Pick<DiscoveryState, "runs_today" | "runs_per_day">): number {
+  return Math.max(0, state.runs_per_day - state.runs_today);
+}
+
+export const CAP_MESSAGE = `You have used all ${DISCOVERY_RUNS_PER_DAY} searches for the last 24 hours. Try again later.`;
+
+/** The reason the "Find companies" button cannot be used, or null. */
+export function startBlockReason({ isAdmin, state, busy }: { isAdmin: boolean; state: Pick<DiscoveryState, "runs_today" | "runs_per_day">; busy: boolean }): string | null {
+  if (!isAdmin) return "Only an admin can find companies.";
+  if (busy) return "A search is already running.";
+  if (runsLeft(state) === 0) return CAP_MESSAGE;
+  return null;
+}
+
+export function runsTodayText(state: Pick<DiscoveryState, "runs_today" | "runs_per_day">): string {
+  return `${state.runs_today} of ${state.runs_per_day} searches used in the last 24 hours`;
+}
+
+// ---- Links ----
+
+/** Returns the URL only when it is a plain http(s) URL (so `javascript:`, `data:` and the like never become a link), otherwise null. */
+export function safeHttpUrl(raw: string): string | null {
+  const s = raw.trim();
+  if (!/^https?:\/\//i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname) return null;
+    if (u.username || u.password) return null; // never show or follow a link that carries a login
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
+/** The host of a checked link, shown as the link text so people see where it goes. Null when the link is not safe. */
+export function sourceHost(raw: string): string | null {
+  const href = safeHttpUrl(raw);
+  return href ? new URL(href).hostname.replace(/^www\./, "") : null;
+}
+
+// ---- Fit chips ----
+
+const CRITERION_LABEL: Record<FitItem["criterion"], string> = { industry: "Industry", country: "Country", size: "Size" };
+
+export interface FitChip {
+  key: string;
+  label: string;
+  matched: boolean;
+  /** What the ICP asked for, as plain text (for the tooltip and screen readers). */
+  value: string;
+}
+
+export function fitChips(c: Pick<Candidate, "fit">): FitChip[] {
+  return c.fit.map((f) => ({ key: f.criterion, label: `${CRITERION_LABEL[f.criterion]} ${f.matched ? "matched" : "not matched"}`, matched: f.matched, value: f.value }));
+}
+
+/** "2 of 3 criteria matched": the counts the server computed, never a free-form score. */
+export function fitCountText(c: Pick<Candidate, "matched_count" | "checked_count">): string {
+  return `${c.matched_count} of ${c.checked_count} ${c.checked_count === 1 ? "criterion" : "criteria"} matched`;
+}
+
+// ---- Counts and the shortlist ----
+
+export function keptCount(candidates: readonly Pick<Candidate, "removed">[]): number {
+  return candidates.filter((c) => !c.removed).length;
+}
+
+export function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Plain lines saying what each filter step removed, e.g. "12 results looked at", "5 directories, social or news sites removed". Zeros are left out. */
+export function countsLines(c: DiscoveryCounts): string[] {
+  const lines = [`${plural(c.raw, "result", "results")} looked at`];
+  if (c.not_a_company) lines.push(`${plural(c.not_a_company, "directory, marketplace, social, news or job site", "directories, marketplaces, social, news or job sites")} removed`);
+  if (c.own_domain) lines.push(`${plural(c.own_domain, "result", "results")} from your own website removed`);
+  if (c.excluded) lines.push(`${plural(c.excluded, "company", "companies")} removed because they match an exclusion in your ICP`);
+  if (c.no_quote) lines.push(`${plural(c.no_quote, "result", "results")} removed because the text did not show a match`);
+  if (c.duplicates_in_run) lines.push(`${plural(c.duplicates_in_run, "duplicate", "duplicates")} merged`);
+  lines.push(`${plural(c.shortlisted, "company", "companies")} on the shortlist`);
+  return lines;
+}
+
+// ---- After the confirmation ----
+
+export const GATE_RESULT_LABEL: Record<string, string> = {
+  ACCEPTED: "Added",
+  DUPLICATE: "Duplicate, skipped",
+  SUPPRESSED: "On your do-not-contact list, skipped",
+  BLOCKED_EXISTING_CLIENT: "Existing client, skipped",
+  REJECTED_INVALID: "Could not be added",
+  ON_HOLD: "On hold",
+};
+
+export function gateResultLabel(result: string | null): string {
+  if (!result) return "Not processed";
+  return GATE_RESULT_LABEL[result] ?? "Not added";
+}
+
+export interface ConfirmOutcome {
+  /** Counts by gate result for the companies that were not removed, in a stable order. */
+  results: { result: string; label: string; count: number }[];
+  researchStarted: number;
+  removed: number;
+}
+
+const RESULT_ORDER = ["ACCEPTED", "DUPLICATE", "SUPPRESSED", "BLOCKED_EXISTING_CLIENT", "ON_HOLD", "REJECTED_INVALID"];
+
+/** What happened to a confirmed shortlist, counted from the candidates (so it is right again after a reload). */
+export function confirmOutcome(candidates: readonly Pick<Candidate, "removed" | "gate_result" | "research_started">[]): ConfirmOutcome {
+  const counts = new Map<string, number>();
+  for (const c of candidates) {
+    if (c.removed) continue;
+    const key = c.gate_result ?? "NOT_PROCESSED";
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const keys = [...counts.keys()].sort((a, b) => (RESULT_ORDER.indexOf(a) + 1 || 99) - (RESULT_ORDER.indexOf(b) + 1 || 99));
+  return {
+    results: keys.map((k) => ({ result: k, label: k === "NOT_PROCESSED" ? "Not processed" : gateResultLabel(k), count: counts.get(k) ?? 0 })),
+    researchStarted: candidates.filter((c) => !c.removed && c.research_started).length,
+    removed: candidates.filter((c) => c.removed).length,
+  };
+}
+
+export function researchStartedText(n: number): string {
+  return n === 0 ? "Research was not started for any company." : `Research started for ${plural(n, "company", "companies")}.`;
+}
+
+// ---- Queries preview (the page shows what will be searched before the run; the server builds the real ones and records them on the run) ----
+
+function countryName(code: string): string {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "region" }).of(code.toUpperCase()) ?? code.toUpperCase();
+  } catch {
+    return code.toUpperCase();
+  }
+}
+
+/**
+ * A preview of the searches a run will send: one industry and one country each, at most 4, round robin so every industry and country
+ * appears before any repeats. Built from the ICP's own values only. The run itself records the real queries; this is only the preview.
+ */
+export function previewQueries(criteria: Pick<LeadGenContext["criteria"], "industries" | "countries">): { industry: string; country: string; text: string }[] {
+  const { industries, countries } = criteria;
+  if (industries.length === 0 || countries.length === 0) return [];
+  const out: { industry: string; country: string; text: string }[] = [];
+  // Pass p pairs industry i with country (i + p): every industry shows up in the first pass, every country within the first few, nothing repeats.
+  for (let p = 0; p < countries.length && out.length < MAX_QUERIES_PER_RUN; p++) {
+    for (let i = 0; i < industries.length && out.length < MAX_QUERIES_PER_RUN; i++) {
+      const country = countries[(i + p) % countries.length];
+      out.push({ industry: industries[i], country, text: `${industries[i]} companies in ${countryName(country)}` });
+    }
+  }
+  return out;
+}
+
+// ---- Polling ----
+
+/** Delay before asking again while a search runs: quick at first, then calmer. */
+export function pollDelayMs(attempt: number): number {
+  return attempt < 5 ? 1500 : attempt < 20 ? 3000 : 6000;
+}
+
+/** A search that has been running this long is probably stuck; the page says so and offers to look again. */
+export const SEARCH_TAKES_LONG_MS = 3 * 60 * 1000;

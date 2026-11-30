@@ -7,7 +7,7 @@ import { api } from "@/lib/ui/api";
 import { cx } from "@/lib/ui/cx";
 
 export type IcpStep = "info" | "icp" | "review";
-export type StepperStep = IcpStep | "offers";
+export type StepperStep = IcpStep | "offers" | "discover";
 
 const STEPS: { id: IcpStep; title: string }[] = [
   { id: "info", title: "Business information" },
@@ -45,7 +45,7 @@ function useOffersDone(given: boolean | undefined): boolean {
 
 /**
  * Five steps: Business information, ICP, Review, Offers, Find companies. The first three are buttons on the ICP page (`onStep`) or links back to
- * it (on the Offers page); Offers is a link to /offers; Find companies stays disabled and announced as coming next until lead discovery exists.
+ * it (on the Offers page); Offers is a link to /offers; Find companies is a link to /discover once an offer is selected, and says what is missing until then.
  */
 export function IcpStepper({
   step,
@@ -113,13 +113,20 @@ export function IcpStepper({
           )}
         </li>
         <li>
-          <button type="button" disabled className="flex min-h-11 w-full items-center gap-2 rounded-control border border-dashed border-muted bg-card px-3 text-left text-sm text-muted-aa disabled:cursor-not-allowed">
-            <Num n={5} current={false} />
-            <span>
+          {done ? (
+            <Link href="/discover" aria-current={step === "discover" ? "step" : undefined} className={cx(BASE, tone(step === "discover"))}>
+              <Num n={5} current={step === "discover"} />
               Find companies
-              <span className="block text-xs">Coming next</span>
-            </span>
-          </button>
+            </Link>
+          ) : (
+            <button type="button" disabled className="flex min-h-11 w-full items-center gap-2 rounded-control border border-dashed border-muted bg-card px-3 text-left text-sm text-muted-aa disabled:cursor-not-allowed">
+              <Num n={5} current={false} />
+              <span>
+                Find companies
+                <span className="block text-xs">Choose an offer first</span>
+              </span>
+            </button>
+          )}
         </li>
       </ol>
     </nav>

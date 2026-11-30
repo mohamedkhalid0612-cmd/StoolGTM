@@ -16,6 +16,7 @@ import { FINAL_BLOCKING_STATUSES, type Role } from "@/lib/contracts/status";
 import { manualRow, normalizeDomain, processRow, runImport } from "./intake";
 import { evidenceHandlers } from "./evidence";
 import { icpHandlers } from "./icp";
+import { discoveryHandlers } from "./discovery";
 import { offersHandlers } from "./offers";
 import { researchHandlers } from "./research";
 import { mockDb, saveMockDb, type MockDb } from "./state";
@@ -82,6 +83,7 @@ export function createHandlers(db: MockDb = mockDb) {
     }),
     ...icpHandlers(db, guard, fail as never, fieldsFrom),
     ...offersHandlers(db, guard, fail as never),
+    ...discoveryHandlers(db, guard, fail as never),
     ...m2Handlers(db),
     ...researchHandlers(db),
     ...evidenceHandlers(db),
