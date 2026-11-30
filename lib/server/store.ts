@@ -243,8 +243,8 @@ export interface M4dStore {
   /** An edit: new content, status EDITED, `updated_at` now. Null when the offer does not exist in the organization. */
   updateOffer(orgId: string, offerId: string, content: OfferContent): Promise<OfferRow | null>;
   /** Insert-only history of choices. */
-  /** Writes a whole selection (one or two offers) in ONE statement, so every row has the same time: that is what makes them one selection. */
-  insertSelections(orgId: string, sels: { icpVersion: number; offerId: string; offerKind: OfferKind; selectedBy: string }[]): Promise<void>;
+  /** Writes a whole selection (one or two offers) in ONE statement, with the SAME `selectedAt` (set by the service): that shared time is what makes them one selection. */
+  insertSelections(orgId: string, sels: { icpVersion: number; offerId: string; offerKind: OfferKind; selectedBy: string }[], selectedAt: string): Promise<void>;
   listSelections(orgId: string, icpVersion: number): Promise<OfferSelectionRow[]>;
 }
 

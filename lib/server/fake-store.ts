@@ -282,9 +282,7 @@ export class FakeStore implements Store {
     o.updated_at = new Date().toISOString();
     return stripOrg(o);
   }
-  async insertSelections(orgId: string, sels: { icpVersion: number; offerId: string; offerKind: OfferKind; selectedBy: string }[]): Promise<void> {
-    // One selection = one time for all its rows; each selection gets a later time than the one before, so "the newest selection" is well defined even inside one millisecond.
-    const at = new Date(Date.now() + this.selections.length + 1).toISOString();
+  async insertSelections(orgId: string, sels: { icpVersion: number; offerId: string; offerKind: OfferKind; selectedBy: string }[], at: string): Promise<void> {
     for (const sel of sels) this.selections.push({ org_id: orgId, id: this.id("0e0e0e0e"), icp_version: sel.icpVersion, offer_id: sel.offerId, offer_kind: sel.offerKind, selected_by: sel.selectedBy, selected_at: at });
   }
   async listSelections(orgId: string, icpVersion: number): Promise<OfferSelectionRow[]> {

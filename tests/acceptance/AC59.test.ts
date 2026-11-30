@@ -93,7 +93,7 @@ describe.skipIf(!!skip)("AC59: the hand-off", () => {
 
   it("AC59: only the selected offer is handed on", async () => {
     const body = (await ws.admin.app("GET", "/api/offers/selected")).json as Record<string, unknown>;
-    expect(Object.keys(body).sort()).toEqual(["criteria", "icp_version", "offer", "profile", "qualification"]);
+    expect(Object.keys(body).sort()).toEqual(["criteria", "icp_version", "offer", "offers", "profile", "qualification"]);
     const others = (await freshOffers(ws.admin)).filter((o) => o.id !== selected.id);
     const text = JSON.stringify(body);
     for (const o of others) expect(text, `${o.kind} is not part of the hand-off`).not.toContain(o.headline);

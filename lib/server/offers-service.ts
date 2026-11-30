@@ -327,7 +327,10 @@ export async function selectOffer(ctx: SessionContext, input: SelectOfferInput):
   const previous = currentSelectionSet(await store.listSelections(ctx.org.id, version), version);
   const same = previous.length === rows.length && rows.every((r) => previous.some((p) => p.offer_id === r.id));
   if (same) return getOffers(ctx); // already the selection: no duplicate history rows
-  await store.insertSelections(ctx.org.id, rows.map((r) => ({ icpVersion: version, offerId: r.id, offerKind: r.kind, selectedBy: ctx.user.id })));
+  // One time for the whole selection, and always later than the previous selection (so "the newest selection" is well defined, even inside one millisecond).
+  const newestBefore = previous.reduce((m, p) => (p.selected_at > m ? p.selected_at : m), "");
+  const at = new Date(Math.max(Date.now(), newestBefore ? new Date(newestBefore).getTime() + 1 : 0)).toISOString();
+  await store.insertSelections(ctx.org.id, rows.map((r) => ({ icpVersion: version, offerId: r.id, offerKind: r.kind, selectedBy: ctx.user.id })), at);
   await store.audit({
     orgId: ctx.org.id,
     actor: ctx.user.id,
