@@ -1237,6 +1237,18 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | Removed the broken block and redid the three changes with the Edit tool; the test file then passed (18 tests) |
 | Prevention | Edit for changes, Write for new files; shell only for running commands (same lesson as ERR-SEC-007 and ERR-SEC-008) |
 
+### ERR-SEC-010: Source scan matched files by absolute path, so the worktree name made every file look like a discovery file, M4b
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Milestone | M4b |
+| Reported by | WS-SEC |
+| Tags | #test #scan #worktree |
+| Symptom | Four source-scan cases in `tests/security/discovery-m4b.test.ts` failed on `lib/server/http.ts`, `execute-run.ts` and `services.ts`, files that have nothing to do with discovery |
+| Root cause | The scan picked server files with `/discovery/i.test(path)` on the absolute path; the worktree folder is called `m4b-discovery-security-...`, so every file matched |
+| Fix | Match on the path relative to the project root |
+| Prevention | Never filter files by a pattern on an absolute path in a test; always `relative(ROOT, file)` first |
+
 
 ## QA & test infrastructure (ERR-QA-xxx)
 

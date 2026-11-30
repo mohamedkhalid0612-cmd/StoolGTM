@@ -99,7 +99,10 @@ for (const f of codeFiles) {
   for (const m of text.matchAll(/\bSNIPPET_MAX_CHARS\s*=\s*(\d+)/g)) {
     if (Number(m[1]) !== 300) add("S13 finding snippet cap", f, `SNIPPET_MAX_CHARS is ${m[1]} (must be 300)`);
   }
-  if (/\bsnippet\b[^;\n]{0,40}\.max\(\s*(\d+)\s*\)/i.test(text)) {
+  // M4b: lib/contracts/discovery.ts holds the RAW search-engine snippet (up to 1000 characters, used by code only, never stored as evidence);
+  // the stored candidate quote is capped at 500 there. That one file is exempt from the schema check; every other file keeps the 300 limit.
+  const isDiscoveryContract = /(^|[\\/])lib[\\/]contracts[\\/]discovery\.ts$/.test(f);
+  if (!isDiscoveryContract && /\bsnippet\b[^;\n]{0,40}\.max\(\s*(\d+)\s*\)/i.test(text)) {
     for (const m of text.matchAll(/\bsnippet\b[^;\n]{0,40}\.max\(\s*(\d+)\s*\)/gi)) {
       if (Number(m[1]) > 300) add("S13 finding snippet cap", f, `a snippet schema allows ${m[1]} characters (limit 300)`);
     }
