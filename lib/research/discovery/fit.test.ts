@@ -10,14 +10,30 @@ describe("parseEmployees (one test per pattern)", () => {
   it("single numbers", () => {
     expect(parseEmployees("We have 40 employees")).toEqual({ low: 40, high: 40 });
     expect(parseEmployees("over 1,200 staff")).toEqual({ low: 1200, high: 1200 });
-    expect(parseEmployees("250+ people")).toEqual({ low: 250, high: 250 });
+    expect(parseEmployees("250+ staff")).toEqual({ low: 250, high: 250 });
     expect(parseEmployees("a team of 12 team members")).toEqual({ low: 12, high: 12 });
     expect(parseEmployees("30 full-time employees")).toEqual({ low: 30, high: 30 });
+  });
+  it("team of N, workforce of N and employs N", () => {
+    expect(parseEmployees("A team of 8 dentists")).toEqual({ low: 8, high: 8 });
+    expect(parseEmployees("A team of around 25")).toEqual({ low: 25, high: 25 });
+    expect(parseEmployees("a workforce of 1,200")).toEqual({ low: 1200, high: 1200 });
+    expect(parseEmployees("The firm employs over 300")).toEqual({ low: 300, high: 300 });
+  });
+  it("customer counts are not employee counts: people is not an employee word, and numbers after by/helped/serving are skipped", () => {
+    expect(parseEmployees("Trusted by 5,000 people")).toBeNull();
+    expect(parseEmployees("We helped 500 employees of our clients")).toBeNull();
+    expect(parseEmployees("Serving 2,000 staff at hospitals")).toBeNull();
+    expect(parseEmployees("Trusted by 800 employees at Acme")).toBeNull();
+    expect(parseEmployees("Training for 40 staff")).toBeNull();
+    expect(parseEmployees("Trusted by 5,000 customers. We have 40 employees.")).toEqual({ low: 40, high: 40 });
+    expect(parseEmployees("served by 90 staff, helped 7 staff")).toBeNull();
+    expect(parseEmployees("Our 40 people")).toBeNull();
   });
   it("ranges with hyphen, en dash and to", () => {
     expect(parseEmployees("51-200 employees")).toEqual({ low: 51, high: 200 });
     expect(parseEmployees("51 – 200 staff")).toEqual({ low: 51, high: 200 });
-    expect(parseEmployees("10 to 50 people")).toEqual({ low: 10, high: 50 });
+    expect(parseEmployees("10 to 50 staff")).toEqual({ low: 10, high: 50 });
     expect(parseEmployees("1,000-5,000 employees")).toEqual({ low: 1000, high: 5000 });
   });
   it("no size, a reversed range, zero and other nouns give null", () => {
@@ -36,10 +52,33 @@ describe("evaluateFit", () => {
     expect(r).toMatchObject({ matched_count: 2, checked_count: 2, fit_score: 1, country: "GB", quote_shows_criterion: true });
     expect(r.fit[0].value).toBe("Dental clinics");
   });
-  it("industry word is stem-insensitive and any significant word counts", () => {
-    expect(fit("a dental practice").fit[0].matched).toBe(true);
-    expect(fit("Our clinic").fit[0].matched).toBe(true);
-    expect(fit("a dentist office").fit[0].matched).toBe(false);
+  it("industry match is stem-insensitive; a broad head noun alone or the modifier alone is not enough", () => {
+    expect(fit("Dentists and dental clinics").fit[0].matched).toBe(true);
+    expect(fit("A dentistry clinic").fit[0].matched).toBe(true);
+    expect(fit("a dental practice").fit[0].matched).toBe(false);
+    expect(fit("Our veterinary clinic").fit[0].matched).toBe(false);
+  });
+  it("provenance looks at EVERY industry: a later industry that matches in the quote counts (audit finding 3)", () => {
+    const r = evaluateFit({
+      title: "Dental Care Ltd",
+      snippet: "Veterinary hospital serving local pets",
+      host: "care.example",
+      criteria: { industries: ["Dental clinics", "Veterinary"], countries: ["GB"] } as never,
+    });
+    expect(r.quote_shows_criterion).toBe(true);
+    expect(r.fit[0]).toMatchObject({ criterion: "industry", matched: true, value: "Veterinary" });
+  });
+  it("short and generic-only industries match (IT, AI, HR, Business services)", () => {
+    const f = (industry: string, snippet: string) => evaluateFit({ title: "", snippet, host: "a.example", criteria: { industries: [industry], countries: ["GB"] } as never });
+    expect(f("IT", "Managed IT for small firms").quote_shows_criterion).toBe(true);
+    expect(f("IT", "it is nice").quote_shows_criterion).toBe(false);
+    expect(f("Business services", "Outsourced business services").fit[0].matched).toBe(true);
+    expect(f("Management consulting", "Management consulting for retailers").fit[0].matched).toBe(true);
+    expect(f("Management consulting", "Our management team").fit[0].matched).toBe(false);
+  });
+  it("a customer count does not lower the score (audit finding 8)", () => {
+    const range = { employees_min: 10, employees_max: 100 };
+    expect(fit("Dental clinic in England. Trusted by 5,000 people.", range)).toMatchObject({ checked_count: 2, fit_score: 1 });
   });
   it("country matched by name or by the domain suffix; the domain alone does not put a term in the quote", () => {
     const r = fit("Dental clinic", {}, "acme.co.uk");

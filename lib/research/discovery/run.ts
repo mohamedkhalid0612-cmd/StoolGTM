@@ -16,13 +16,13 @@ import {
   type DiscoveryQuery,
 } from "../../contracts/discovery";
 import type { LeadGenContext } from "../../contracts/offers";
-import { getRegistrableDomain } from "../domain";
+import { normalizeCountryCodes } from "./countries";
 import { DiscoveryError } from "./errors";
-import { classifyUrl, matchesExclusion, normalizeOwnDomains } from "./filter";
+import { classifyUrl, companyDomainOf, matchesExclusion, normalizeOwnDomains } from "./filter";
 import { evaluateFit, rankCandidates } from "./fit";
 import type { DiscoverySearch } from "./provider";
 import { buildQueries } from "./query";
-import { cleanText, trimAtWord } from "./text";
+import { cleanText, normalizeText, trimAtWord } from "./text";
 
 /** A shortlist entry before the server gives it an id and the confirm-time fields. */
 export type DiscoveryCandidate = Pick<Candidate, "rank" | "name" | "domain" | "country" | "source_url" | "quote" | "fit" | "fit_score" | "matched_count" | "checked_count">;
@@ -42,13 +42,15 @@ export interface RunDiscoveryOptions {
 const RAW_SNIPPET_MAX = 1000;
 const QUOTE_MAX = 500;
 const QUOTE_MIN = 10;
-const LEADING_SEPARATORS = /^[|\-–—·»:\s]+/;
+/** A first title segment that is a page label, not a company name: the domain's first label is used instead. */
+const GENERIC_TITLES = new Set(["home", "homepage", "home page", "welcome", "index", "main page", "official site", "official website", "about", "about us", "contact", "contact us", "untitled", "website"]);
+const LEADING_SEPARATORS =/^[|\-–—·»:\s]+/;
 const NAME_SPLIT =/\s+[|\-–—·»:]\s+/;
 
 /** The company name: the part of the title before the first separator, else the domain's first label. */
 export function nameFrom(title: string, domain: string): string {
   const first = cleanText(title).replace(LEADING_SEPARATORS, "").split(NAME_SPLIT)[0]?.trim() ?? "";
-  if (first.length >= 2 && first.length <= 120) return first;
+  if (first.length >= 2 && first.length <= 120 && !GENERIC_TITLES.has(normalizeText(first))) return first;
   const label = domain.split(".")[0] ?? domain;
   const words = label.replace(/[-_]+/g, " ").trim();
   return (words ? words.charAt(0).toUpperCase() + words.slice(1) : domain).slice(0, 200);
@@ -63,7 +65,7 @@ function profileDomains(context: LeadGenContext): string[] {
     for (const it of items) {
       const u = (it as { source_url?: unknown } | null)?.source_url;
       if (typeof u === "string") {
-        const d = getRegistrableDomain(u);
+        const d = companyDomainOf(u);
         if (d) out.push(d);
       }
     }
@@ -92,7 +94,7 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
   if (queries.length === 0) throw new DiscoveryError("NO_QUERIES", "Your ICP needs at least one industry and one country before companies can be searched.");
 
   // 1. search, one query after the other (deterministic order, a failure stops the run before more credits are used)
-  const raw: RawSearchResult[] = [];
+  const perQuery: RawSearchResult[][] = [];
   for (const q of queries) {
     let results: unknown;
     try {
@@ -101,18 +103,25 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       throw plainFailure(e);
     }
     if (!Array.isArray(results)) throw new DiscoveryError("BAD_RESPONSE", "The company search returned an answer we could not read.");
+    const mapped: RawSearchResult[] = [];
     for (const item of results.slice(0, SEARCH_RESULTS_PER_QUERY)) {
       const r = toRaw(item);
-      if (r) raw.push(r);
+      if (r) mapped.push(r);
     }
+    perQuery.push(mapped);
   }
-  const looked = raw.slice(0, MAX_RAW_RESULTS);
+  // Round robin across the queries before the cap, so the last query is never the one that is cut (4 x 20 results, 60 looked at).
+  const looked: RawSearchResult[] = [];
+  for (let i = 0; looked.length < MAX_RAW_RESULTS && perQuery.some((l) => i < l.length); i++) {
+    for (const l of perQuery) if (i < l.length && looked.length < MAX_RAW_RESULTS) looked.push(l[i]);
+  }
 
   // 2. filter
   const own = normalizeOwnDomains([...(opts.ownDomains ?? []), ...profileDomains(context)]);
   const counts: DiscoveryCounts = { raw: looked.length, not_a_company: 0, own_domain: 0, excluded: 0, no_quote: 0, duplicates_in_run: 0, shortlisted: 0 };
-  const seen = new Set<string>();
+  const seen = new Map<string, number>(); // domain -> index in `kept`
   const kept: Omit<DiscoveryCandidate, "rank">[] = [];
+  const fitCriteria = { ...criteria, countries: normalizeCountryCodes(criteria.countries) };
 
   for (const r of looked) {
     const verdict = classifyUrl(r.url, own);
@@ -130,17 +139,12 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       continue;
     }
     const quote = trimAtWord(r.snippet, QUOTE_MAX);
-    const fit = evaluateFit({ title, snippet: quote, host: verdict.host, criteria });
+    const fit = evaluateFit({ title, snippet: quote, host: verdict.host, criteria: fitCriteria });
     if (quote.length < QUOTE_MIN || !fit.quote_shows_criterion) {
       counts.no_quote++;
       continue;
     }
-    if (seen.has(verdict.domain)) {
-      counts.duplicates_in_run++;
-      continue;
-    }
-    seen.add(verdict.domain);
-    kept.push({
+    const entry = {
       name: nameFrom(title, verdict.domain),
       domain: verdict.domain,
       country: fit.country,
@@ -150,7 +154,17 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       fit_score: fit.fit_score,
       matched_count: fit.matched_count,
       checked_count: fit.checked_count,
-    });
+    };
+    const at = seen.get(verdict.domain);
+    if (at === undefined) {
+      seen.set(verdict.domain, kept.length);
+      kept.push(entry);
+      continue;
+    }
+    counts.duplicates_in_run++;
+    // The best-fitting page of a domain represents it; on a tie the first page seen stays. The company keeps its first-seen position.
+    const old = kept[at];
+    if (entry.fit_score > old.fit_score || (entry.fit_score === old.fit_score && entry.matched_count > old.matched_count)) kept[at] = entry;
   }
 
   // 3. rank and cap
