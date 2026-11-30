@@ -166,9 +166,8 @@ export async function confirmDiscovery(ctx: SessionContext, runId: string): Prom
         await startResearch(ctx, created); // the same rules and caps as a research started by hand
         researchStarted = true;
         started++;
-      } catch (e) {
-        // A cap or a dispatch problem leaves the company created (status set by startResearch) and the candidate marked "not started".
-        console.error("Discovery research start failed:", e instanceof ApiError ? e.code : "unknown");
+      } catch {
+        // A cap or a dispatch problem leaves the company created (status set by startResearch) and the candidate marked "not started". Nothing is logged: no console output in discovery code.
       }
     }
     await store.recordCandidateOutcome(ctx.org.id, c.id, { gateResult: row.result, companyId: created, researchStarted });
@@ -177,6 +176,7 @@ export async function confirmDiscovery(ctx: SessionContext, runId: string): Prom
     }
   }
   const response = await confirmResponse(store, ctx.org.id, run.id);
-  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "DISCOVERY_CONFIRMED", targetType: "discovery_run", targetId: run.id, details: { via: "discovery", ...response.results, research_started: started, removed: (await store.listCandidates(ctx.org.id, run.id)).filter((c) => c.removed).length } });
+  const gateCounts = response.results; // counts by gate outcome only
+  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "DISCOVERY_CONFIRMED", targetType: "discovery_run", targetId: run.id, details: { via: "discovery", ...gateCounts, research_started: started, removed: (await store.listCandidates(ctx.org.id, run.id)).filter((c) => c.removed).length } });
   return response;
 }

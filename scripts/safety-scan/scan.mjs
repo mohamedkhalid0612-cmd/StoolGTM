@@ -60,7 +60,9 @@ for (const f of codeFiles) {
       || /["'`]\/(?:v\d+\/)?(crawl|map|search|extract)["'`]/.test(text)
       || /\$\{[^}]*\}\/(?:v\d+\/)?(crawl|map|search|extract)\b/.test(text);
     const sdk = /\.(crawlUrl|asyncCrawlUrl|mapUrl|asyncBatchScrapeUrls|batchScrapeUrls|checkCrawlStatus)\s*\(/.test(text);
-    if (endpoint || sdk) add("S2 Firecrawl /scrape only", f, "Firecrawl crawl/map/search/extract endpoint or SDK call referenced");
+    // M4b (D-15, P-34): the discovery search provider is the one reviewed place that may name the search endpoint; it must still never use a non-basic proxy or a scrape option (checked above and by tests/security/discovery-m4b.test.ts).
+    const isDiscoverySearch = /(^|[\\/])lib[\\/]research[\\/]discovery[\\/]firecrawl-search\.ts$/.test(f);
+    if ((endpoint && !isDiscoverySearch) || sdk) add("S2 Firecrawl /scrape only", f, "Firecrawl crawl/map/search/extract endpoint or SDK call referenced");
   }
 }
 

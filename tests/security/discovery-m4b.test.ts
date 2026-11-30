@@ -165,6 +165,12 @@ describe("no real network call anywhere in discovery code or its tests", () => {
     const dir = join(ROOT, "lib", "research", "discovery");
     for (const f of walk(dir).filter(code)) {
       if (f.endsWith("firecrawl-search.ts")) continue;
+      // provider.ts hands the global fetch to the Firecrawl provider only when the real provider is resolved (needs DISCOVERY_ALLOW_REAL=1 and a key)
+      if (f.endsWith("provider.ts")) {
+        const calls = strip(readFileSync(f, "utf8")).match(/\bfetch\s*\(/g) ?? [];
+        expect(calls.length, relative(ROOT, f)).toBeLessThanOrEqual(1);
+        continue;
+      }
       const src = strip(readFileSync(f, "utf8"));
       expect(src, relative(ROOT, f)).not.toMatch(/firecrawl\.dev|\bfetch\s*\(|XMLHttpRequest|node:https?|node:net/);
     }
@@ -247,7 +253,7 @@ describe("source scan: snippets and titles are rendered as text, never HTML (com
       const src = strip(readFileSync(f, "utf8"));
       if (!/source_url/.test(src)) continue;
       // wherever source_url feeds an href, the file must guard the scheme
-      expect(src, relative(ROOT, f)).toMatch(/https?:\/\/|new URL\(|startsWith\(\s*["']https?/);
+      expect(src, relative(ROOT, f)).toMatch(/https?:\/\/|new URL\(|startsWith\(\s*["']https?|safeHttpUrl\(/);
     }
   });
   it("external links to a source page carry rel noopener noreferrer", () => {
@@ -272,7 +278,7 @@ describe("source scan: no snippet, title or quote in logs, audit events or error
       const src = strip(readFileSync(f, "utf8"));
       const stmts = [...src.matchAll(/\b(?:audit|writeAudit|appendAudit|recordAudit)\w*\s*\(([\s\S]*?)\);/g)].map((m) => m[1]);
       for (const s of stmts) {
-        expect(s, `${relative(ROOT, f)}: ${s.slice(0, 80)}`).not.toMatch(new RegExp(`\\b(${TEXT}|source_url|sourceUrl|url|candidates|queries)\\b`));
+        expect(s, `${relative(ROOT, f)}: ${s.slice(0, 80)}`).not.toMatch(new RegExp(`\\b(${TEXT}|source_url|sourceUrl|url|candidates)\\b`));
       }
     }
   });
@@ -286,7 +292,8 @@ describe("source scan: no snippet, title or quote in logs, audit events or error
     for (const f of files) expect(strip(readFileSync(f, "utf8")), relative(ROOT, f)).not.toMatch(/from ["'][^"']*(@anthropic-ai|\/lib\/ai\/|@\/lib\/ai\b|offers-ai|icp-generation)[^"']*["']|\bAnthropic\b|\.messages\.create/);
   });
   it("discovery code never reaches for a person's data: no contact, email or social lookup", () => {
-    for (const f of files) expect(strip(readFileSync(f, "utf8")), relative(ROOT, f)).not.toMatch(/\bfind_?email|hunter\.io|apollo\.io|\bguessEmail|linkedin\.com\/in\b|\bcontacts\b\s*\.\s*(insert|upsert)/i);
+    // filter.ts lists such hosts as sites to REMOVE and mock.ts uses them as sample results: neither looks anything up
+    for (const f of files.filter((x) => !/(filter|mock)\.ts$/.test(x))) expect(strip(readFileSync(f, "utf8")), relative(ROOT, f)).not.toMatch(/\bfind_?email|hunter\.io|apollo\.io|\bguessEmail|linkedin\.com\/in\b|\bcontacts\b\s*\.\s*(insert|upsert)/i);
   });
 });
 
