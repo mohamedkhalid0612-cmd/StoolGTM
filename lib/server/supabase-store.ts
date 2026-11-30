@@ -10,14 +10,14 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { IcpAnalysis, IcpDraftInput, IcpInput, IcpProfile, ImportCounts, type CompanyStatus, type HoldReason, type ImportRow, type ImportSummary, type ListEntry, type Role, type RowFlag } from "@/lib/contracts";
-import type { OfferKind } from "@/lib/contracts";
+import type { Candidate, DiscoveryCounts, DiscoveryRun, OfferKind } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
 import { readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { Deps } from "./deps";
 import { ApiError } from "./errors";
-import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4dStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
+import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4bStore, M4dStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
   const v = process.env[name];
@@ -142,7 +142,7 @@ async function insertChildren(db: SupabaseClient, orgId: string, items: NewCompa
 }
 
 const LIST_TABLE = { suppression: "suppression_entries", clients: "client_entries" } as const;
-const OTHER_ORG_TABLE = { company: "companies", import: "import_jobs", suppression: "suppression_entries", client: "client_entries", run: "research_runs", offer: "offers" } as const;
+const OTHER_ORG_TABLE = { company: "companies", import: "import_jobs", suppression: "suppression_entries", client: "client_entries", run: "research_runs", offer: "offers", discovery_run: "discovery_runs" } as const;
 
 /** PostgREST `or()` filter values: drop characters that would change the filter's meaning. */
 function safeSearch(q: string): string {
@@ -689,6 +689,100 @@ function createM4dMethods(): M4dStore {
   };
 }
 
+const DISCOVERY_RUN_COLUMNS = "id, icp_version, offer_id, status, queries, counts, message, created_at, confirmed_at";
+const CANDIDATE_COLUMNS = "id, run_id, rank, name, domain, country, source_url, quote, fit, fit_score, matched_count, checked_count, removed, gate_result, company_id, research_started";
+
+const discoveryRunOf = (r: Record<string, unknown>): DiscoveryRun => ({
+  id: r.id as string,
+  icp_version: r.icp_version as number,
+  offer_id: r.offer_id as string,
+  status: r.status as DiscoveryRun["status"],
+  queries: (r.queries ?? []) as DiscoveryRun["queries"],
+  counts: r.counts as DiscoveryCounts,
+  message: (r.message as string | null) ?? null,
+  created_at: r.created_at as string,
+  confirmed_at: (r.confirmed_at as string | null) ?? null,
+});
+
+const candidateOf = (r: Record<string, unknown>): Candidate => ({
+  id: r.id as string,
+  run_id: r.run_id as string,
+  rank: r.rank as number,
+  name: r.name as string,
+  domain: r.domain as string,
+  country: (r.country as string | null) ?? null,
+  source_url: r.source_url as string,
+  quote: r.quote as string,
+  fit: r.fit as Candidate["fit"],
+  fit_score: Number(r.fit_score),
+  matched_count: r.matched_count as number,
+  checked_count: r.checked_count as number,
+  removed: r.removed as boolean,
+  gate_result: (r.gate_result as Candidate["gate_result"]) ?? null,
+  company_id: (r.company_id as string | null) ?? null,
+  research_started: r.research_started as boolean,
+});
+
+/**
+ * Milestone 4b: discovery runs and candidates. Users only READ these tables; every write is made with the SERVICE role scoped by the
+ * verified organization id (migration `20261201010000_be_m4b_discovery.sql`).
+ */
+function createM4bMethods(): M4bStore {
+  const db = serviceClient;
+  return {
+    async insertDiscoveryRun(orgId, run) {
+      const { data, error } = await db().from("discovery_runs").insert({ org_id: orgId, icp_version: run.icpVersion, offer_id: run.offerId, created_by: run.createdBy, status: "SEARCHING" }).select(DISCOVERY_RUN_COLUMNS).single();
+      if (error) fail("insertDiscoveryRun", error);
+      return discoveryRunOf(data as Record<string, unknown>);
+    },
+    async getLatestDiscoveryRun(orgId) {
+      const { data, error } = await db().from("discovery_runs").select(DISCOVERY_RUN_COLUMNS).eq("org_id", orgId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+      if (error) fail("getLatestDiscoveryRun", error);
+      return data ? discoveryRunOf(data) : null;
+    },
+    async getDiscoveryRun(orgId, runId) {
+      const { data, error } = await db().from("discovery_runs").select(DISCOVERY_RUN_COLUMNS).eq("org_id", orgId).eq("id", runId).maybeSingle();
+      if (error) fail("getDiscoveryRun", error);
+      return data ? discoveryRunOf(data) : null;
+    },
+    async finishDiscoveryRun(orgId, runId, f) {
+      // Candidates first (the run is still SEARCHING, so nothing shows them yet), then the guarded status change; if that loses a race the candidates are removed again.
+      if (f.candidates.length > 0) {
+        const rows = f.candidates.map((c) => ({ run_id: runId, org_id: orgId, rank: c.rank, name: c.name, domain: c.domain, country: c.country, source_url: c.source_url, quote: c.quote, fit: c.fit, fit_score: c.fit_score, matched_count: c.matched_count, checked_count: c.checked_count }));
+        const { error } = await db().from("discovery_candidates").insert(rows);
+        if (error) fail("finishDiscoveryRun.candidates", error);
+      }
+      const { data, error } = await db().from("discovery_runs").update({ status: f.status, queries: f.queries, counts: f.counts, message: f.message }).eq("org_id", orgId).eq("id", runId).eq("status", "SEARCHING").select("id");
+      if (error) fail("finishDiscoveryRun", error);
+      if ((data ?? []).length > 0) return true;
+      await db().from("discovery_candidates").delete().eq("org_id", orgId).eq("run_id", runId);
+      return false;
+    },
+    async listCandidates(orgId, runId) {
+      const { data, error } = await db().from("discovery_candidates").select(CANDIDATE_COLUMNS).eq("org_id", orgId).eq("run_id", runId).order("rank", { ascending: true }).limit(100);
+      if (error) fail("listCandidates", error);
+      return (data ?? []).map(candidateOf);
+    },
+    async setCandidateRemoved(orgId, runId, candidateId, removed) {
+      const run = await db().from("discovery_runs").select("status").eq("org_id", orgId).eq("id", runId).maybeSingle();
+      if (run.error) fail("setCandidateRemoved.run", run.error);
+      if (!run.data || run.data.status !== "SHORTLISTED") return null;
+      const { data, error } = await db().from("discovery_candidates").update({ removed }).eq("org_id", orgId).eq("run_id", runId).eq("id", candidateId).select(CANDIDATE_COLUMNS).maybeSingle();
+      if (error) fail("setCandidateRemoved", error);
+      return data ? candidateOf(data) : null;
+    },
+    async claimDiscoveryConfirm(orgId, runId) {
+      const { data, error } = await db().from("discovery_runs").update({ status: "CONFIRMED", confirmed_at: new Date().toISOString() }).eq("org_id", orgId).eq("id", runId).eq("status", "SHORTLISTED").select("id");
+      if (error) fail("claimDiscoveryConfirm", error);
+      return (data ?? []).length > 0;
+    },
+    async recordCandidateOutcome(orgId, candidateId, o) {
+      const { error } = await db().from("discovery_candidates").update({ gate_result: o.gateResult, company_id: o.companyId, research_started: o.researchStarted }).eq("org_id", orgId).eq("id", candidateId);
+      if (error) fail("recordCandidateOutcome", error);
+    },
+  };
+}
+
 function toImportSummary(r: { id: string; file_name: string | null; status: string; counts: unknown; attested_at: string; created_at: string }): ImportSummary {
   const counts = ImportCounts.safeParse(r.counts);
   return {
@@ -875,6 +969,7 @@ export function createStore(): Store {
     ...createM3Methods(),
     ...createM4Methods(),
     ...createM4dMethods(),
+    ...createM4bMethods(),
 
     async audit(event: AuditEvent) {
       try {

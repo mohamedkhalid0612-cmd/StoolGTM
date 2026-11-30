@@ -5,7 +5,8 @@
 import type { CompanyStatus, EmailStatus, HoldReason, IcpAnalysis, IcpDraftInput, IcpEvidence, IcpInput, IcpProfile, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role } from "@/lib/contracts";
 import type { Finding, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import type { StoredFinding, StoredScore } from "@/lib/domain/evidence";
-import type { OfferKind } from "@/lib/contracts";
+import type { Candidate, DiscoveryCounts, DiscoveryRun, ImportRowResult, OfferKind } from "@/lib/contracts";
+import type { DiscoveredCandidate } from "@/lib/domain/discovery";
 import type { IcpRow } from "@/lib/domain/icp";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
 import type { RunLogRow, RunRow } from "@/lib/domain/run";
@@ -131,7 +132,7 @@ export interface M2Store {
   listCompanies(orgId: string, filter: CompanyListFilter): Promise<{ rows: CompanyRow[]; total: number }>;
   getCompany(orgId: string, companyId: string): Promise<{ company: CompanyRow; contacts: ContactRow[] } | null>;
   /** Service role: does this resource exist in a DIFFERENT organization? Only used to audit cross-organization attempts. */
-  existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer", id: string, orgId: string): Promise<boolean>;
+  existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer" | "discovery_run", id: string, orgId: string): Promise<boolean>;
   listEntries(orgId: string, kind: ListKind): Promise<ListEntry[]>;
   /** Adds entries that do not exist yet; returns the entries actually added. */
   addEntries(orgId: string, kind: ListKind, entries: NewListEntry[], reason: string | null, addedBy: string): Promise<NewListEntry[]>;
@@ -246,7 +247,47 @@ export interface M4dStore {
   listSelections(orgId: string, icpVersion: number): Promise<OfferSelectionRow[]>;
 }
 
-export interface Store extends M2Store, M3Store, M4Store, M4dStore {
+// ---------- Milestone 4b (lead discovery) ----------
+
+/** What a finished search saves: the ranked candidates (no ids) and the run's final facts. */
+export interface FinishedDiscovery {
+  status: "SHORTLISTED" | "FAILED";
+  queries: DiscoveryRun["queries"];
+  counts: DiscoveryCounts;
+  message: string | null;
+  candidates: DiscoveredCandidate[];
+}
+
+/** What the confirmation decided for one candidate. */
+export interface CandidateOutcome {
+  gateResult: ImportRowResult;
+  companyId: string | null;
+  researchStarted: boolean;
+}
+
+/**
+ * Discovery runs and their candidates. Users only READ these tables; EVERY method uses the service role and filters by the verified
+ * organization id (ERR-CO-025, rls-matrix.md). SQL in `20261201010000_be_m4b_discovery.sql`.
+ */
+export interface M4bStore {
+  /** A new run in status SEARCHING. */
+  insertDiscoveryRun(orgId: string, run: { icpVersion: number; offerId: string; createdBy: string }): Promise<DiscoveryRun>;
+  /** The newest run of the organization, or null. */
+  getLatestDiscoveryRun(orgId: string): Promise<DiscoveryRun | null>;
+  getDiscoveryRun(orgId: string, runId: string): Promise<DiscoveryRun | null>;
+  /** SEARCHING -> SHORTLISTED or FAILED, with the candidates saved. False (and nothing saved) when the run was not SEARCHING any more. */
+  finishDiscoveryRun(orgId: string, runId: string, finished: FinishedDiscovery): Promise<boolean>;
+  /** The candidates of a run, in rank order. */
+  listCandidates(orgId: string, runId: string): Promise<Candidate[]>;
+  /** Remove or bring back one candidate of a SHORTLISTED run. Null when the candidate is not in this run or the run is not SHORTLISTED. */
+  setCandidateRemoved(orgId: string, runId: string, candidateId: string, removed: boolean): Promise<Candidate | null>;
+  /** Atomic SHORTLISTED -> CONFIRMED (sets `confirmed_at`). False when another confirmation won or the run is not SHORTLISTED. */
+  claimDiscoveryConfirm(orgId: string, runId: string): Promise<boolean>;
+  /** Records what the gates decided for a candidate and whether research started. */
+  recordCandidateOutcome(orgId: string, candidateId: string, outcome: CandidateOutcome): Promise<void>;
+}
+
+export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore {
   /** The user's OWN membership that is not removed, including `invited` (service role scoped to the verified user id: RLS hides invited rows). Null: no organization. */
   findOwnMembership(userId: string): Promise<MembershipInfo | null>;
   /** Invited -> active on first sign-in (service role: the user cannot yet pass RLS). */
