@@ -1,0 +1,182 @@
+/**
+ * Lead discovery business operations (CR-006, M4b). Same shape as the offers flow: route handlers stay thin, every function takes the SessionContext
+ * from the guard, the organization id is never read from input.
+ *
+ * Search results (titles, snippets, URLs) are untrusted data: this file never reads them as instructions, never sends them anywhere, and never
+ * writes them to the audit log or to logs. The audit carries ids and counts only. Nothing is created or researched before the confirmation.
+ */
+import {
+  ConfirmShortlistResponse,
+  DISCOVERY_RUNS_PER_DAY,
+  type Candidate,
+  type ConfirmShortlistResponse as ConfirmResponse,
+  type DiscoveryRun,
+  type DiscoveryState,
+  type SetCandidateRemovedInput,
+} from "@/lib/contracts";
+import { acceptOutcome, buildDiscoveryState, candidateToRawRow, createdCompany, emptyDiscoveryCounts, isStale, SEARCH_LOST_MESSAGE, SEARCH_TIMEOUT_MS, STALE_MESSAGE, tallyResults, toConfirm } from "@/lib/domain/discovery";
+import type { SessionContext } from "./auth";
+import { getDeps } from "./deps";
+import { DiscoveryError, runDiscoveryLogic, searchForRun } from "./discovery-seam";
+import { ApiError, notFound } from "./errors";
+import { decideAndStore } from "./import-service";
+import { requireSelectedOffer } from "./offers-service";
+import { startResearch } from "./research-service";
+import type { Store } from "./store";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The gate's context as discovery needs it, or null when the gate refuses (no selected offer, no complete ICP): the run is then old. */
+async function currentSelection(ctx: SessionContext): Promise<{ icp_version: number; offer_id: string } | null> {
+  try {
+    const c = await requireSelectedOffer(ctx);
+    return { icp_version: c.icp_version, offer_id: c.offer.id };
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "CONFLICT") return null;
+    throw e;
+  }
+}
+
+const sinceDay = (): string => new Date(Date.now() - DAY_MS).toISOString();
+
+async function loadRun(ctx: SessionContext, store: Store, id: string): Promise<DiscoveryRun> {
+  if (!UUID.test(id)) throw notFound();
+  const run = await store.getDiscoveryRun(ctx.org.id, id);
+  if (run) return run;
+  if (await store.existsInOtherOrg("discovery_run", id, ctx.org.id)) {
+    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "discovery_run", targetId: id });
+  }
+  throw notFound(); // another organization's run is indistinguishable from a missing one (NFR-SEC-2)
+}
+
+/** A run whose request died stays SEARCHING forever; after the timeout it is marked FAILED so the page can offer a new run. */
+async function settleLostSearch(store: Store, orgId: string, run: DiscoveryRun): Promise<DiscoveryRun> {
+  if (run.status !== "SEARCHING" || Date.now() - new Date(run.created_at).getTime() < SEARCH_TIMEOUT_MS) return run;
+  await store.finishDiscoveryRun(orgId, run.id, { status: "FAILED", queries: run.queries, counts: run.counts, message: SEARCH_LOST_MESSAGE, candidates: [] });
+  return (await store.getDiscoveryRun(orgId, run.id)) ?? run;
+}
+
+async function stateFor(ctx: SessionContext, store: Store, run: DiscoveryRun | null): Promise<DiscoveryState> {
+  const settled = run ? await settleLostSearch(store, ctx.org.id, run) : null;
+  return buildDiscoveryState({
+    run: settled,
+    candidates: settled ? await store.listCandidates(ctx.org.id, settled.id) : [],
+    runsToday: await store.countAuditEvents(ctx.org.id, "DISCOVERY_RUN_STARTED", sinceDay()),
+    current: await currentSelection(ctx),
+  });
+}
+
+/** GET /api/discovery (all roles): the latest run with its shortlist, today's use of the allowance and whether the run is stale. */
+export async function getDiscovery(ctx: SessionContext): Promise<DiscoveryState> {
+  const { store } = await getDeps();
+  return stateFor(ctx, store, await store.getLatestDiscoveryRun(ctx.org.id));
+}
+
+/**
+ * POST /api/discovery/runs (admin). Gate: a selected offer of the current complete ICP (409 otherwise). The provider must be set up (503) and the
+ * daily allowance free (429), both checked BEFORE anything is searched. Answers the new state: a finished run, or a FAILED one with a plain message.
+ */
+export async function startDiscovery(ctx: SessionContext): Promise<DiscoveryState> {
+  const { store } = await getDeps();
+  const context = await requireSelectedOffer(ctx); // 409 "Choose an offer first"
+  if (context.criteria.industries.length === 0 || context.criteria.countries.length === 0) {
+    throw new ApiError("CONFLICT", "Finish your ICP before finding companies: it needs at least one customer industry and one country.");
+  }
+  const search = searchForRun(); // 503 before anything is counted
+
+  // Cost guard: reserved BEFORE the search is called. The event is written first and counted afterwards, so parallel requests all count and at most
+  // the allowed number get through. A refused attempt writes nothing.
+  const limited = (): ApiError => new ApiError("RATE_LIMITED", `You have used all ${DISCOVERY_RUNS_PER_DAY} company searches for today. Please try again tomorrow, or work with the shortlist you have.`);
+  const since = sinceDay();
+  if ((await store.countAuditEvents(ctx.org.id, "DISCOVERY_RUN_STARTED", since)) >= DISCOVERY_RUNS_PER_DAY) throw limited();
+  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "DISCOVERY_RUN_STARTED", targetType: "icp_version", targetId: String(context.icp_version), details: { icp_version: context.icp_version, offer_id: context.offer.id } });
+  if ((await store.countAuditEvents(ctx.org.id, "DISCOVERY_RUN_STARTED", since)) > DISCOVERY_RUNS_PER_DAY) throw limited();
+
+  const run = await store.insertDiscoveryRun(ctx.org.id, { icpVersion: context.icp_version, offerId: context.offer.id, createdBy: ctx.user.id });
+  try {
+    const outcome = await runDiscoveryLogic(context, search);
+    const accepted = acceptOutcome(outcome);
+    if (!accepted) throw new DiscoveryError("The search returned something we could not use. Please try again.");
+    const empty = accepted.candidates.length === 0;
+    const saved = await store.finishDiscoveryRun(ctx.org.id, run.id, {
+      status: empty ? "FAILED" : "SHORTLISTED",
+      queries: accepted.queries,
+      counts: accepted.counts,
+      message: empty ? "No companies matched your ICP. Try widening it: add an industry or a country." : null,
+      candidates: accepted.candidates,
+    });
+    if (saved) {
+      await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "DISCOVERY_RUN_COMPLETED", targetType: "discovery_run", targetId: run.id, details: { ...accepted.counts, queries: accepted.queries.length } });
+    }
+  } catch (e) {
+    // A provider failure fails the run cleanly: a plain message, nothing else written. Only our own typed message is shown; anything else is generic.
+    const message = e instanceof DiscoveryError ? e.message.slice(0, 300) : "The company search could not be completed right now. Please try again.";
+    await store.finishDiscoveryRun(ctx.org.id, run.id, { status: "FAILED", queries: [], counts: emptyDiscoveryCounts(), message, candidates: [] });
+    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "DISCOVERY_RUN_FAILED", targetType: "discovery_run", targetId: run.id, details: { kind: e instanceof DiscoveryError ? "provider" : "internal" } });
+  }
+  return stateFor(ctx, store, await store.getDiscoveryRun(ctx.org.id, run.id));
+}
+
+/** PUT /api/discovery/runs/[id]/candidates/[candidateId] (admin): remove or bring back one company before the confirmation. Idempotent. */
+export async function setCandidateRemoved(ctx: SessionContext, runId: string, candidateId: string, input: SetCandidateRemovedInput): Promise<Candidate> {
+  const { store } = await getDeps();
+  const run = await loadRun(ctx, store, runId);
+  if (!UUID.test(candidateId)) throw notFound();
+  if (run.status === "CONFIRMED") throw new ApiError("CONFLICT", "This shortlist was already confirmed, so companies can no longer be removed.");
+  if (run.status !== "SHORTLISTED") throw new ApiError("CONFLICT", "There is no shortlist to change.");
+  const candidate = await store.setCandidateRemoved(ctx.org.id, run.id, candidateId, input.removed);
+  if (!candidate) throw notFound();
+  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "DISCOVERY_CANDIDATE_REMOVED", targetType: "discovery_candidate", targetId: candidate.id, details: { run_id: run.id, removed: input.removed } });
+  return candidate;
+}
+
+async function confirmResponse(store: Store, orgId: string, runId: string): Promise<ConfirmResponse> {
+  const run = await store.getDiscoveryRun(orgId, runId);
+  if (!run) throw notFound();
+  const candidates = await store.listCandidates(orgId, runId);
+  return ConfirmShortlistResponse.parse({ run, candidates, ...tallyResults(candidates) });
+}
+
+/**
+ * POST /api/discovery/runs/[id]/confirm (admin, `confirm: true` checked by the contract). Creates the companies the client kept through the SAME gates
+ * as an import (suppression, existing client, duplicate, hold), then starts research for those the gates accepted. Idempotent: a run that is already
+ * confirmed returns its result and starts nothing. A stale run is refused. Removed candidates are never created or researched.
+ */
+export async function confirmDiscovery(ctx: SessionContext, runId: string): Promise<ConfirmResponse> {
+  const { store } = await getDeps();
+  const run = await loadRun(ctx, store, runId);
+  if (run.status === "CONFIRMED") return confirmResponse(store, ctx.org.id, run.id); // second confirm: nothing starts twice
+  if (run.status !== "SHORTLISTED") throw new ApiError("CONFLICT", "There is no shortlist to confirm.");
+  if (isStale(run, await currentSelection(ctx))) throw new ApiError("CONFLICT", STALE_MESSAGE);
+
+  const todo = toConfirm(await store.listCandidates(ctx.org.id, run.id));
+  if (todo.length === 0) throw new ApiError("CONFLICT", "Every company was removed, so there is nothing to confirm.");
+  if (!(await store.claimDiscoveryConfirm(ctx.org.id, run.id))) return confirmResponse(store, ctx.org.id, run.id); // another confirmation won
+
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = await decideAndStore(store, ctx, todo.map((c) => ({ raw: candidateToRawRow(c, today) })));
+  let started = 0;
+  for (const [i, c] of todo.entries()) {
+    const row = rows[i];
+    const created = createdCompany(row.result) && row.company_id ? row.company_id : null;
+    let researchStarted = false;
+    if (row.result === "ACCEPTED" && created) {
+      try {
+        await startResearch(ctx, created); // the same rules and caps as a research started by hand
+        researchStarted = true;
+        started++;
+      } catch (e) {
+        // A cap or a dispatch problem leaves the company created (status set by startResearch) and the candidate marked "not started".
+        console.error("Discovery research start failed:", e instanceof ApiError ? e.code : "unknown");
+      }
+    }
+    await store.recordCandidateOutcome(ctx.org.id, c.id, { gateResult: row.result, companyId: created, researchStarted });
+    if (created) {
+      await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "COMPANY_CREATED", targetType: "company", targetId: created, details: { via: "discovery", result: row.result, attested: false } });
+    }
+  }
+  const response = await confirmResponse(store, ctx.org.id, run.id);
+  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "DISCOVERY_CONFIRMED", targetType: "discovery_run", targetId: run.id, details: { via: "discovery", ...response.results, research_started: started, removed: (await store.listCandidates(ctx.org.id, run.id)).filter((c) => c.removed).length } });
+  return response;
+}

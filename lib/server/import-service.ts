@@ -42,7 +42,7 @@ export function countRows(rows: readonly { result: ImportRow["result"] }[]): Imp
 }
 
 /** Decides every row (validation, then gates) against a snapshot, then writes the companies. Returns the rows in order. */
-async function decideAndStore(store: Store, ctx: SessionContext, inputs: { raw: RawRow; problem?: string }[]): Promise<ImportRow[]> {
+export async function decideAndStore(store: Store, ctx: SessionContext, inputs: { raw: RawRow; problem?: string }[]): Promise<ImportRow[]> {
   const orgId = ctx.org.id;
   const snap = await store.loadGateSnapshot(orgId);
   const gates = new GateContext({

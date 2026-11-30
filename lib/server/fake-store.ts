@@ -2,11 +2,11 @@
 import { IcpInput } from "@/lib/contracts";
 import type { CompanyStatus, Finding, HoldReason, IcpDraftInput, ImportCounts, ImportRow, ImportSummary, ListEntry, Role, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
-import type { OfferKind } from "@/lib/contracts";
+import type { Candidate, DiscoveryRun, OfferKind } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
 import { isActiveRunStatus, readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
-import type { AuditEvent, AuthUser, CompanyEvidence, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, IcpInsertExtra, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
+import type { AuditEvent, AuthUser, CandidateOutcome, CompanyEvidence, FinishedDiscovery, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, IcpInsertExtra, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
 import type { Deps } from "./deps";
 
 interface Mem extends MemberRow {
@@ -204,7 +204,8 @@ export class FakeStore implements Store {
     if (!c) return null;
     return { company: stripCompany(c), contacts: this.contacts.filter((k) => k.org_id === orgId && k.company_id === companyId).map(({ id, role, email, email_status }) => ({ id, role, email, email_status })) };
   }
-  async existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer", id: string, orgId: string) {
+  async existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer" | "discovery_run", id: string, orgId: string) {
+    if (kind === "discovery_run") return this.discoveryRuns.some((r) => r.id === id && r.org_id !== orgId);
     if (kind === "offer") return this.offers.some((o) => o.id === id && o.org_id !== orgId);
     if (kind === "company") return this.companies.some((c) => c.id === id && c.org_id !== orgId);
     if (kind === "run") return this.runs.some((r) => r.id === id && r.org_id !== orgId);
@@ -287,6 +288,54 @@ export class FakeStore implements Store {
   }
   async listSelections(orgId: string, icpVersion: number): Promise<OfferSelectionRow[]> {
     return this.selections.filter((s) => s.org_id === orgId && s.icp_version === icpVersion).map(stripOrg);
+  }
+
+  // ---------- Milestone 4b (lead discovery) ----------
+  discoveryRuns: (DiscoveryRun & { org_id: string; created_by: string })[] = [];
+  discoveryCandidates: (Candidate & { org_id: string })[] = [];
+
+  async insertDiscoveryRun(orgId: string, run: { icpVersion: number; offerId: string; createdBy: string }): Promise<DiscoveryRun> {
+    const row = { org_id: orgId, created_by: run.createdBy, id: this.id("0b0b0b0b"), icp_version: run.icpVersion, offer_id: run.offerId, status: "SEARCHING" as const, queries: [], counts: { raw: 0, not_a_company: 0, own_domain: 0, excluded: 0, no_quote: 0, duplicates_in_run: 0, shortlisted: 0 }, message: null, created_at: new Date().toISOString(), confirmed_at: null };
+    this.discoveryRuns.push(row);
+    return runOf(row);
+  }
+  async getLatestDiscoveryRun(orgId: string): Promise<DiscoveryRun | null> {
+    const rows = this.discoveryRuns.filter((r) => r.org_id === orgId);
+    const last = rows[rows.length - 1]; // insertion order is time order
+    return last ? runOf(last) : null;
+  }
+  async getDiscoveryRun(orgId: string, runId: string): Promise<DiscoveryRun | null> {
+    const r = this.discoveryRuns.find((x) => x.org_id === orgId && x.id === runId);
+    return r ? runOf(r) : null;
+  }
+  async finishDiscoveryRun(orgId: string, runId: string, f: FinishedDiscovery): Promise<boolean> {
+    const r = this.discoveryRuns.find((x) => x.org_id === orgId && x.id === runId);
+    if (!r || r.status !== "SEARCHING") return false;
+    for (const c of f.candidates) {
+      this.discoveryCandidates.push({ ...c, org_id: orgId, id: this.id("0c0c0c0c"), run_id: runId, removed: false, gate_result: null, company_id: null, research_started: false });
+    }
+    Object.assign(r, { status: f.status, queries: f.queries, counts: f.counts, message: f.message });
+    return true;
+  }
+  async listCandidates(orgId: string, runId: string): Promise<Candidate[]> {
+    return this.discoveryCandidates.filter((c) => c.org_id === orgId && c.run_id === runId).sort((a, b) => a.rank - b.rank).map(stripOrg);
+  }
+  async setCandidateRemoved(orgId: string, runId: string, candidateId: string, removed: boolean): Promise<Candidate | null> {
+    const run = this.discoveryRuns.find((x) => x.org_id === orgId && x.id === runId);
+    const c = this.discoveryCandidates.find((x) => x.org_id === orgId && x.run_id === runId && x.id === candidateId);
+    if (!run || run.status !== "SHORTLISTED" || !c) return null;
+    c.removed = removed;
+    return stripOrg(c);
+  }
+  async claimDiscoveryConfirm(orgId: string, runId: string): Promise<boolean> {
+    const r = this.discoveryRuns.find((x) => x.org_id === orgId && x.id === runId);
+    if (!r || r.status !== "SHORTLISTED") return false;
+    Object.assign(r, { status: "CONFIRMED", confirmed_at: new Date().toISOString() });
+    return true;
+  }
+  async recordCandidateOutcome(orgId: string, candidateId: string, o: CandidateOutcome): Promise<void> {
+    const c = this.discoveryCandidates.find((x) => x.org_id === orgId && x.id === candidateId);
+    if (c) Object.assign(c, { gate_result: o.gateResult, company_id: o.companyId, research_started: o.researchStarted });
   }
 
   // ---------- Milestone 3 ----------
@@ -462,6 +511,12 @@ function stripOrg<T extends { org_id: string }>(x: T): Omit<T, "org_id"> {
   const { org_id: _o, ...rest } = x;
   void _o;
   return rest;
+}
+function runOf(r: DiscoveryRun & { org_id: string; created_by: string }): DiscoveryRun {
+  const { org_id: _o, created_by: _c, ...rest } = r;
+  void _o;
+  void _c;
+  return { ...rest };
 }
 function stripCompany(c: CompanyRow & { org_id: string; company_number: string | null }): CompanyRow {
   const { org_id: _o, company_number: _n, ...rest } = c;
