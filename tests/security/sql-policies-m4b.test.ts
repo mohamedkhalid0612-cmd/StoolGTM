@@ -39,7 +39,8 @@ describe("sec M4b migrations: files", () => {
     }
   });
   it("sort after the WS-BE and WS-AI M4b migrations they depend on (when those exist in the tree)", () => {
-    for (const m of migrations.filter((x) => /_(be|ai)_m4b_/.test(x.name))) expect(m.name < secM4b[0].name, m.name).toBe(true);
+    // The signals column (2026-11-30) was added by a later, additive BE migration that is applied after the SEC ones; it adds no table and no grant.
+    for (const m of migrations.filter((x) => /_(be|ai)_m4b_/.test(x.name) && !/_be_m4b_discovery_signals\.sql$/.test(x.name))) expect(m.name < secM4b[0].name, m.name).toBe(true);
   });
   it("are safe when the WS-BE tables are missing: every table statement sits behind to_regclass", () => {
     expect(grants).toMatch(/to_regclass\('public\.discovery_runs'\) is not null/);
