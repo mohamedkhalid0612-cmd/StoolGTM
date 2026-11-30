@@ -283,7 +283,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Reported by | Coordinator |
 | Tags | #eslint #worktree #ci #tooling |
 | Symptom | `npm run check` on the main checkout failed with hundreds of lint errors while reviewing PR #1 |
-| Exact error message | `error A require() style import is forbidden @typescript-eslint/no-require-imports` in `...\.claude\worktrees\ws-be-m1-api-db71ee\.next\serverpp\_global-error\page.js` |
+| Exact error message | `error A require() style import is forbidden @typescript-eslint/no-require-imports` in `...\.claude\worktrees\ws-be-m1-api-db71ee\.next\server\app\_global-error\page.js` |
 | Where | Local main checkout; agent worktrees live in `.claude/worktrees/` INSIDE the project folder |
 | How to reproduce | Any session runs `npm run build` in its worktree; then run `npm run lint` in the parent checkout |
 | Root cause | ESLint, tsc and Vitest of the parent checkout walked into the nested worktrees and linted their generated `.next` output |
