@@ -93,19 +93,17 @@ describe("queries written like company-site text", () => {
       }
     }
   });
-  it("hiring does not change the query at all; expansion adds the two quoted phrases", () => {
+  it("no signal changes the query at all: signals only rank results (a live check showed the OR phrase broke the search)", () => {
     const plain = buildQueries({ industries: ["Startups"], countries: ["MY"] });
-    expect(buildQueries({ industries: ["Startups"], countries: ["MY"] }, { signals: ["hiring"] })).toEqual(plain);
-    const exp = buildQueries({ industries: ["Startups"], countries: ["MY"] }, { signals: ["expansion"] });
-    expect(exp[0].text).toBe('Startups company "about us" "contact us" Malaysia "new location" OR "now open"');
-    expect(buildQueries({ industries: ["Startups"], countries: ["MY"] }, { signals: ["expansion", "hiring"] })).toEqual(exp);
+    for (const signals of [["hiring"], ["expansion"], ["expansion", "hiring"]] as const) expect(buildQueries({ industries: ["Startups"], countries: ["MY"] }, { signals: [...signals] })).toEqual(plain);
+    expect(plain[0].text).toBe('Startups company "about us" "contact us" Malaysia');
   });
-  it("the owner's real search: niche Startups, IN AE MY, expansion and hiring", () => {
-    const q = buildQueries({ industries: ["Startups"], countries: ["IN", "AE", "MY"], niche: "Startups" }, { signals: ["expansion", "hiring"] });
+  it("the owner's real search: niche B2B software companies, IN AE MY, expansion and hiring", () => {
+    const q = buildQueries({ industries: ["Startups"], countries: ["IN", "AE", "MY"], niche: "B2B software companies" }, { signals: ["expansion", "hiring"] });
     expect(q.map((x) => x.text)).toEqual([
-      'Startups company "about us" "contact us" India "new location" OR "now open"',
-      'Startups company "book a demo" United Arab Emirates "new location" OR "now open"',
-      'Startups company "our team" "get in touch" Malaysia "new location" OR "now open"',
+      'B2B software companies company "about us" "contact us" India',
+      'B2B software companies company "book a demo" United Arab Emirates',
+      'B2B software companies company "our team" "get in touch" Malaysia',
     ]);
     for (const x of q) expect(x.text).not.toMatch(BANNED);
   });

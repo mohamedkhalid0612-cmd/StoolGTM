@@ -22,9 +22,10 @@ describe("buildQueries with a niche", () => {
     expect(q).toEqual({ text: 'cosmetic dentistry clinics company "about us" "contact us" United Kingdom', industry: "Dental clinics", country: "GB" });
     expect(DiscoveryQuery.safeParse(q).success).toBe(true);
   });
-  it("the industry is added only when the niche carries none of its words", () => {
+  it("with a niche the query is the niche alone: the industry is not added, even when the niche carries none of its words (live check 2026-11-30)", () => {
     const [q] = buildQueries({ industries: ["Accounting firms"], countries: ["GB"], niche: "cloud bookkeeping startups" });
-    expect(q.text).toBe('cloud bookkeeping startups Accounting firms company "about us" "contact us" United Kingdom');
+    expect(q.text).toBe('cloud bookkeeping startups company "about us" "contact us" United Kingdom');
+    expect(buildQueries({ industries: ["Startups"], countries: ["IN"], niche: "B2B software companies" })[0].text).toBe('B2B software companies company "about us" "contact us" India');
     expect(buildQueries({ industries: ["Accounting firms"], countries: ["GB"], niche: "tax accountants" })[0].text).toBe('tax accountants company "about us" "contact us" United Kingdom');
     expect(buildQueries({ industries: ["Dental clinics"], countries: ["GB"], niche: "Dentistry" })[0].text).toBe('Dentistry company "about us" "contact us" United Kingdom');
   });

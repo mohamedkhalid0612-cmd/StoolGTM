@@ -31,10 +31,9 @@ const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
  * when the niche does not already carry one of the industry's words ("cosmetic dentistry clinics" already says "dental", so no industry is added).
  */
 function subjectOf(industry: string, niche: string): string {
-  if (!niche) return industry;
-  const nicheTokens = new Set(stemmedTokens(niche));
-  const industryHasWord = industryWords(industry).some((w) => nicheTokens.has(w));
-  return (industryHasWord ? niche : `${niche} ${industry}`).slice(0, 200);
+  // Live check 2026-11-30: with the niche "B2B software companies" and the broad industry "Startups", "<niche> <industry>" muddled the search. The niche is the
+  // owner's chosen, narrower focus, so with a niche the query is the niche alone; the industry is only the fallback (and the fit still counts it).
+  return (niche || industry).slice(0, 200);
 }
 
 /** Words that make "book a demo" the natural company-site phrase (software and tech companies). */
@@ -56,7 +55,10 @@ export function companySitePhrase(subject: string, position: number): string {
 
 export function buildQueries(criteria: Pick<IcpInput, "industries" | "countries"> & { niche?: string }, options: { signals?: IcpSignal[] } = {}): DiscoveryQuery[] {
   const niche = sanitizeQueryPart(criteria.niche ?? "");
-  const signalPhrase = signalQueryPhrase(options.signals);
+  // Buying signals only RANK results (fit.ts). A live check showed that `"new location" OR "now open"` in the query made the engine answer with search-result pages
+  // and unrelated news, so no signal wording goes into any query.
+  void options;
+  const signalPhrase = "";
   const seenIndustry = new Set<string>();
   const industries: Array<{ clean: string }> = [];
   for (const i of criteria.industries) {

@@ -36,23 +36,17 @@ describe("buildQueries with signals", () => {
     expect(buildQueries(base, {})).toEqual(plain);
     expect(plain[0].text).toBe('Dental clinics company "about us" "contact us" United Kingdom');
   });
-  it("one phrase per chosen signal is added to every query text; industry and country fields unchanged", () => {
-    const q = buildQueries({ industries: ["Dental clinics", "Opticians"], countries: ["GB", "DE"] }, { signals: ["expansion"] });
+  it("no signal wording goes into any query; the industry and country fields are unchanged; signals only rank", () => {
+    const q = buildQueries({ industries: ["Dental clinics", "Opticians"], countries: ["GB", "DE"] }, { signals: ["expansion", "hiring"] });
     expect(q.length).toBeGreaterThan(1);
     for (const x of q) {
-      expect(x.text.endsWith(' "new location" OR "now open"')).toBe(true);
+      expect(x.text).not.toMatch(/new location|now open|hiring|careers/i);
       expect(DiscoveryQuery.safeParse(x).success).toBe(true);
     }
-    expect(q[0]).toEqual({ text: 'Dental clinics company "about us" "contact us" United Kingdom "new location" OR "now open"', industry: "Dental clinics", country: "GB" });
-    expect(buildQueries(base, { signals: ["hiring"] })[0].text).toBe('Dental clinics company "about us" "contact us" United Kingdom');
-  });
-  it("both signals use both phrases", () => {
-    expect(buildQueries(base, { signals: ["hiring", "expansion"] })[0].text).toBe('Dental clinics company "about us" "contact us" United Kingdom "new location" OR "now open"');
-  });
-  it("the niche wording stays: niche first, signal phrase last", () => {
-    const [q] = buildQueries({ ...base, niche: "cosmetic dentistry clinics" }, { signals: ["expansion"] });
-    expect(q.text).toBe('cosmetic dentistry clinics company "about us" "contact us" United Kingdom "new location" OR "now open"');
-    expect(q.industry).toBe("Dental clinics");
+    expect(q).toEqual(buildQueries({ industries: ["Dental clinics", "Opticians"], countries: ["GB", "DE"] }));
+    const [n] = buildQueries({ ...base, niche: "cosmetic dentistry clinics" }, { signals: ["expansion"] });
+    expect(n.text).toBe('cosmetic dentistry clinics company "about us" "contact us" United Kingdom');
+    expect(n.industry).toBe("Dental clinics");
   });
   it("still at most 4 queries, within the search limits (300 characters for the text, far under the provider's 500)", () => {
     const q = buildQueries({ industries: ["A".repeat(100), "B".repeat(100), "C".repeat(100)], countries: ["GB", "DE", "FR", "US", "ES"], niche: "n".repeat(100) }, { signals: ["expansion", "hiring"] });
@@ -164,10 +158,10 @@ describe("runDiscovery with signals on the mock", () => {
     expect(none.candidates).toEqual(plain.candidates);
     for (const cand of none.candidates) expect(cand.fit.map((f) => f.criterion)).not.toContain("signal");
   });
-  it("every query carries the phrase; the shortlist is the same set of companies (signals never filter)", async () => {
+  it("no signal changes the queries; the shortlist is the same set of companies (signals never filter)", async () => {
     const plain = await run([]);
     const exp = await run(["expansion"]);
-    expect(exp.queries.every((q) => q.text.endsWith('"new location" OR "now open"'))).toBe(true);
+    expect(exp.queries).toEqual(plain.queries); // no signal changes the search, signals only rank
     const hir = await run(["hiring"]);
     expect(hir.queries).toEqual(plain.queries); // hiring does not change the search at all, it only ranks
     expect(exp.candidates.map((x) => x.domain).sort()).toEqual(plain.candidates.map((x) => x.domain).sort());
