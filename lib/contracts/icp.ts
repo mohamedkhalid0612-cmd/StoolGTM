@@ -5,6 +5,9 @@
  */
 import { z } from "zod";
 
+/** The message when offers or company search are asked for before a niche is chosen. */
+export const NICHE_FIRST = "Choose your niche first";
+
 export const IcpSignal = z.enum(["expansion", "hiring"]);
 export type IcpSignal = z.infer<typeof IcpSignal>;
 
@@ -28,6 +31,12 @@ const icpFields = (min: number) => ({
   signals: z.array(IcpSignal).default([]),
   exclusions: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
   freshness_months: z.number().int().min(1).max(60).default(12),
+  /**
+   * The ONE niche the owner chose (owner request 2026-11-30): a narrower focus inside the customer industries, for example "cosmetic dentistry clinics".
+   * It comes from the owner (a pick from the verified industries, or typed), so it is "From you", never an AI guess. Optional on an ICP, but offers and
+   * company search need it (409 NICHE_FIRST). It narrows the company search and the fit.
+   */
+  niche: z.string().trim().min(2).max(100).optional(),
 });
 const sizeMessage = "Enter both the minimum and the maximum number of employees, or neither";
 

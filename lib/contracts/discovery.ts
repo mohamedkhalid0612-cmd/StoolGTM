@@ -49,7 +49,7 @@ export const RawSearchResult = z.object({
 });
 export type RawSearchResult = z.infer<typeof RawSearchResult>;
 
-export const FitCriterion = z.enum(["industry", "country", "size"]);
+export const FitCriterion = z.enum(["industry", "country", "size", "niche"]);
 export type FitCriterion = z.infer<typeof FitCriterion>;
 
 /** One criterion of the fit: checked against the quote and the domain. `size` appears only when the ICP states a size range. */

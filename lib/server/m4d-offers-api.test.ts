@@ -67,7 +67,7 @@ const richProfile = (): IcpProfile => ({
   purchasing: [item("From 300 per month")],
 });
 const thinProfile = (): IcpProfile => ({ ...richProfile(), pain_points: [], desired_outcomes: [], purchasing: [] });
-const criteria = { industries: ["Dental clinics"], countries: ["GB"], signals: [], exclusions: [], freshness_months: 12 };
+const criteria = { industries: ["Dental clinics"], countries: ["GB"], signals: [], exclusions: [], freshness_months: 12, niche: "Dental clinics" };
 
 async function seedIcp(orgId: string, version: number, profile: IcpProfile | undefined, complete = true) {
   const r = await store.insertIcpVersion(orgId, version, complete ? criteria : { ...criteria, countries: [] }, ADMIN, { source: "manual", evidence: [], ...(profile ? { profile } : {}), complete });
@@ -110,6 +110,21 @@ describe("AC53: exactly three offers from a complete ICP", () => {
     }
     expect(audits("OFFERS_GENERATION_STARTED")).toHaveLength(1);
     expect(audits("OFFERS_GENERATED")).toHaveLength(1);
+  });
+
+  it("refuses with 409 'Choose your niche first' until the ICP has a niche; nothing is counted or asked", async () => {
+    const { niche: _n, ...withoutNiche } = criteria;
+    void _n;
+    const r = await store.insertIcpVersion(ORG, 2, withoutNiche, ADMIN, { source: "manual", evidence: [], profile: richProfile(), complete: true });
+    if (!r.ok) throw new Error("seed failed");
+    const res = await generate();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("Choose your niche first");
+    expect(audits("OFFERS_GENERATION_STARTED")).toHaveLength(0);
+    expect(asked).toHaveLength(0);
+    // with a niche the same ICP works
+    await store.insertIcpVersion(ORG, 3, { ...withoutNiche, niche: "Cosmetic dentistry" }, ADMIN, { source: "manual", evidence: [], profile: richProfile(), complete: true });
+    expect((await generate()).status).toBe(201);
   });
 
   it("refuses with 409 when there is no ICP, or only an incomplete one", async () => {
