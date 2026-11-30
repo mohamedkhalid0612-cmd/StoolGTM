@@ -1,0 +1,162 @@
+/**
+ * Lead discovery contract (CR-006, milestone M4b). Owner: coordinator.
+ *
+ * Flow: a COMPLETE ICP and a SELECTED offer exist (the `requireSelectedOffer` gate of M4d) -> the owner starts a discovery run -> the platform
+ * searches the web from the ICP's verified industries and countries -> candidate COMPANIES are filtered and ranked by CODE -> the top N become a
+ * shortlist with the reason for each match -> the client removes any it does not want and CONFIRMS -> only then are companies created (through the
+ * same gates as an import) and research started for the confirmed ones. Nothing is researched before the confirmation (D-16, P-35).
+ *
+ * Rules that live in CODE (the model is not used at all in discovery):
+ *  - company level only: name, website domain, country, and the public page and quote that show why it matches. No personal data, no contacts;
+ *  - every candidate has provenance: `source_url` and a `quote` that contains a matched criterion term; a candidate without both is dropped;
+ *  - directories, marketplaces, social networks, news and job sites and the client's own domain never reach the shortlist (the list is code, with tests);
+ *  - the fit is counted per criterion by code (industry, country, size only when the ICP states one); the shortlist is the top N by that count;
+ *  - discovered companies are `source = discovery` and pass EVERY gate (suppression, existing client, duplicate); they do not need the import attestation;
+ *  - a daily cap per organization, reserved before the search is called;
+ *  - discovery and confirmation write audit events with counts only (no page text, no snippets).
+ */
+import { z } from "zod";
+import { ImportRowResult } from "./status";
+
+/** Shortlist size (D-17). A hard cap: the server never keeps more than this many candidates per run. */
+export const SHORTLIST_SIZE = 25;
+/** Discovery runs per organization per rolling 24 hours (D-17); reserved before the search is called. */
+export const DISCOVERY_RUNS_PER_DAY = 3;
+/** Raw search results asked for per query, and the most raw results one run may look at (cost control). */
+export const SEARCH_RESULTS_PER_QUERY = 20;
+export const MAX_RAW_RESULTS = 60;
+/** The most search queries one run may send (cost control). */
+export const MAX_QUERIES_PER_RUN = 4;
+
+/** Shown above every shortlist: what it is and what happens next. */
+export const SHORTLIST_NOTICE = "These companies were found on public websites and matched to your ICP by simple rules. Check them before research starts. Nothing is researched until you confirm.";
+
+/** One search the run sent. Recorded on the run so the owner can see exactly what was asked. */
+export const DiscoveryQuery = z.object({
+  /** The search text, built by code from one industry and one country of the ICP (no personal data, no free text from the user). */
+  text: z.string().min(3).max(300),
+  industry: z.string().min(1).max(100),
+  country: z.string().length(2),
+});
+export type DiscoveryQuery = z.infer<typeof DiscoveryQuery>;
+
+/** A raw search result, as the provider port returns it. Untrusted data: used by code only, never shown as HTML, never sent to an AI. */
+export const RawSearchResult = z.object({
+  url: z.string().max(2000),
+  title: z.string().max(300).default(""),
+  /** The text snippet the search engine shows for the page. This is the only page text discovery sees. */
+  snippet: z.string().max(1000).default(""),
+});
+export type RawSearchResult = z.infer<typeof RawSearchResult>;
+
+export const FitCriterion = z.enum(["industry", "country", "size"]);
+export type FitCriterion = z.infer<typeof FitCriterion>;
+
+/** One criterion of the fit: checked against the quote and the domain. `size` appears only when the ICP states a size range. */
+export const FitItem = z.object({
+  criterion: FitCriterion,
+  /** The ICP value that was looked for (an industry word, a country code, a size range as text). */
+  value: z.string().max(100),
+  matched: z.boolean(),
+});
+export type FitItem = z.infer<typeof FitItem>;
+
+export const Candidate = z.object({
+  id: z.string(),
+  run_id: z.string(),
+  /** 1 = best match. Unique within a run. */
+  rank: z.number().int().min(1).max(SHORTLIST_SIZE),
+  name: z.string().min(1).max(200),
+  /** Registrable website domain, lower case, no scheme or path. */
+  domain: z.string().min(3).max(253),
+  /** ISO 3166 alpha-2 when the search or the domain showed one, otherwise null. */
+  country: z.string().length(2).nullable(),
+  /** The public page the match comes from, and the text that shows it. Both are required (FR-DSC-2). */
+  source_url: z.string().min(1).max(2000),
+  quote: z.string().min(10).max(500),
+  fit: z.array(FitItem).min(1).max(6),
+  /** matched / checked, 0 to 1, rounded to 2 decimals. Computed by code; shown with the counts, never as a free-form score. */
+  fit_score: z.number().min(0).max(1),
+  matched_count: z.number().int().min(0).max(6),
+  checked_count: z.number().int().min(1).max(6),
+  /** True when the client removed this company from the shortlist. A removed company is never created or researched. */
+  removed: z.boolean(),
+  /** Set after the confirmation: what the gates decided and the company created, if any. */
+  gate_result: ImportRowResult.nullable(),
+  company_id: z.string().nullable(),
+  /** Set after the confirmation when research was started for this company. */
+  research_started: z.boolean(),
+});
+export type Candidate = z.infer<typeof Candidate>;
+
+export const DiscoveryRunStatus = z.enum([
+  "SEARCHING", // the search is running
+  "SHORTLISTED", // finished: the shortlist waits for the client
+  "CONFIRMED", // the client confirmed; companies were created and research started
+  "FAILED", // the provider failed or returned nothing usable
+]);
+export type DiscoveryRunStatus = z.infer<typeof DiscoveryRunStatus>;
+
+/** Counts only: how many results each filter step removed. Shown to the owner ("12 results, 5 directories removed ..."). */
+export const DiscoveryCounts = z.object({
+  raw: z.number().int().min(0),
+  not_a_company: z.number().int().min(0), // directories, marketplaces, social, news, jobs
+  own_domain: z.number().int().min(0),
+  excluded: z.number().int().min(0), // matched an ICP exclusion word
+  no_quote: z.number().int().min(0), // no snippet, or the snippet shows no matched criterion
+  duplicates_in_run: z.number().int().min(0),
+  shortlisted: z.number().int().min(0).max(SHORTLIST_SIZE),
+});
+export type DiscoveryCounts = z.infer<typeof DiscoveryCounts>;
+
+export const DiscoveryRun = z.object({
+  id: z.string(),
+  icp_version: z.number().int().min(1),
+  offer_id: z.string(),
+  status: DiscoveryRunStatus,
+  queries: z.array(DiscoveryQuery).max(MAX_QUERIES_PER_RUN),
+  counts: DiscoveryCounts,
+  /** Plain-English line for the page when the run failed or found nothing. */
+  message: z.string().max(300).nullable(),
+  created_at: z.string(),
+  confirmed_at: z.string().nullable(),
+});
+export type DiscoveryRun = z.infer<typeof DiscoveryRun>;
+
+/** POST /api/discovery/runs (admin). Needs a complete ICP and a selected offer (409 "Choose an offer first" otherwise). No body fields: the query comes from the ICP. */
+export const StartDiscoveryInput = z.object({}).strict();
+export type StartDiscoveryInput = z.infer<typeof StartDiscoveryInput>;
+
+/** GET /api/discovery: the latest run with its shortlist, and how much of today's allowance is used. */
+export const DiscoveryState = z.object({
+  run: DiscoveryRun.nullable(),
+  candidates: z.array(Candidate),
+  runs_today: z.number().int().min(0),
+  runs_per_day: z.literal(DISCOVERY_RUNS_PER_DAY),
+  /** True when the selected offer or the ICP version changed after this run was made: the shortlist is old and should be made again. */
+  stale: z.boolean(),
+});
+export type DiscoveryState = z.infer<typeof DiscoveryState>;
+
+/** PUT /api/discovery/runs/[id]/candidates/[candidateId] (admin): remove or bring back one company before confirming. */
+export const SetCandidateRemovedInput = z.object({ removed: z.boolean() }).strict();
+export type SetCandidateRemovedInput = z.infer<typeof SetCandidateRemovedInput>;
+
+/** The confirmation text the page shows next to the button (research uses credits). */
+export const CONFIRM_RESEARCH_TEXT = "Research will start for the companies that are not removed. Each one uses research credits, and companies that are already your clients, suppressed or duplicates are skipped.";
+
+/** POST /api/discovery/runs/[id]/confirm (admin). `confirm` must be true. The server creates companies through the gates and starts research for those it created. */
+export const ConfirmShortlistInput = z.object({ confirm: z.literal(true) }).strict();
+export type ConfirmShortlistInput = z.infer<typeof ConfirmShortlistInput>;
+
+export const ConfirmShortlistResponse = z.object({
+  run: DiscoveryRun,
+  candidates: z.array(Candidate),
+  /** Counts by gate result, e.g. { ACCEPTED: 14, DUPLICATE: 2, SUPPRESSED: 1 }, and how many research runs were started. */
+  results: z.record(z.string(), z.number().int().min(0)),
+  research_started: z.number().int().min(0),
+});
+export type ConfirmShortlistResponse = z.infer<typeof ConfirmShortlistResponse>;
+
+/** How a discovered company is recorded in `source_of_record` (no attestation; the source is the public page). */
+export const discoverySourceOfRecord = (sourceUrl: string): string => `discovery: ${sourceUrl}`.slice(0, 300);
