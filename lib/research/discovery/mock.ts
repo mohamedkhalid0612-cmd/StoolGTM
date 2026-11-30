@@ -9,7 +9,9 @@
  * Special industries for the live suites: MOCK_EMPTY_INDUSTRY returns no results; MOCK_FAIL_INDUSTRY throws a provider failure; MOCK_TIMEOUT_INDUSTRY a timeout.
  */
 import type { DiscoveryQuery, RawSearchResult } from "../../contracts/discovery";
+import type { IcpSignal } from "../../contracts/icp";
 import { countryName } from "./countries";
+import { SIGNAL_ORDER, SIGNAL_QUERY_PHRASES } from "./signals";
 import { DiscoveryError } from "./errors";
 import type { DiscoverySearch } from "./provider";
 import { normalizeText } from "./text";
@@ -54,6 +56,17 @@ export function nicheOf(q: DiscoveryQuery): string {
   return prefix.toLowerCase().endsWith(industry) ? prefix.slice(0, prefix.length - industry.length).trim() : prefix;
 }
 
+/** Which buying signals a query asks for, read back from its text (the phrases of signals.ts). */
+export function signalsOf(q: DiscoveryQuery): IcpSignal[] {
+  return SIGNAL_ORDER.filter((sig) => q.text.includes(SIGNAL_QUERY_PHRASES[sig]));
+}
+
+/** With signals chosen: alpha and echo carry expansion words, bravo and echo carry hiring words; the others carry none (a signal ranks, it never filters). */
+const SIGNAL_SNIPPETS: Record<IcpSignal, { keys: string[]; text: string }> = {
+  expansion: { keys: ["alpha", "echo"], text: " We are expanding with a new clinic." },
+  hiring: { keys: ["bravo", "echo"], text: " We're hiring: join our team." },
+};
+
 export function mockResults(q: DiscoveryQuery): RawSearchResult[] {
   const industryKey = normalizeText(q.industry);
   if (industryKey === normalizeText(MOCK_EMPTY_INDUSTRY)) return [];
@@ -68,11 +81,12 @@ export function mockResults(q: DiscoveryQuery): RawSearchResult[] {
   const out: RawSearchResult[] = [];
 
   const niche = nicheOf(q);
+  const signals = signalsOf(q);
   const good = GOOD.map((g) => ({
     url: `https://www.${slug}-${g.key}-${cc}.example/about`,
     title: `${g.key[0].toUpperCase()}${g.key.slice(1)} ${q.industry} ${c} | Home`,
     // with a niche, alpha, bravo and delta also say it; the others match the industry only
-    snippet: `${fill(g.tail)} ${g.size}${niche && NICHE_KEYS.includes(g.key) ? ` We focus on ${niche}.` : ""}`.trim(),
+    snippet: `${fill(g.tail)} ${g.size}${niche && NICHE_KEYS.includes(g.key) ? ` We focus on ${niche}.` : ""}${signals.map((sig) => (SIGNAL_SNIPPETS[sig].keys.includes(g.key) ? SIGNAL_SNIPPETS[sig].text : "")).join("")}`.trim(),
   }));
   out.push(...good.slice(0, 3));
   // a deep page of the first company: must merge into one candidate (duplicates_in_run)
