@@ -47,8 +47,8 @@ const env = (name: string, fallback: string) => process.env[name]?.trim() || fal
  */
 export const FIXTURE = {
   ownDomain: env("M4B_OWN_DOMAIN", "dentalbright.example"),
-  emptyIndustry: env("M4B_EMPTY_INDUSTRY", "Zebra mining"),
-  failIndustry: env("M4B_FAIL_INDUSTRY", "[[DISCOVERY-FAIL]]"),
+  emptyIndustry: env("M4B_EMPTY_INDUSTRY", "Nothing Found Fixture"),
+  failIndustry: env("M4B_FAIL_INDUSTRY", "Provider Failure Fixture"),
 } as const;
 
 /** Optional hints read from the WS-AI mock module when it exists (a dynamic import, so this file compiles and runs without it). */

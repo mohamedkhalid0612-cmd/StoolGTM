@@ -95,7 +95,8 @@ export async function startDiscovery(ctx: SessionContext): Promise<DiscoveryStat
 
   const run = await store.insertDiscoveryRun(ctx.org.id, { icpVersion: context.icp_version, offerId: context.offer.id, createdBy: ctx.user.id });
   try {
-    const outcome = await runDiscoveryLogic(context, search);
+    const site = await store.getOrgWebsite(ctx.org.id);
+    const outcome = await runDiscoveryLogic(context, search, site ? [site] : []);
     const accepted = acceptOutcome(outcome);
     if (!accepted) throw new DiscoveryError("BAD_RESPONSE", "The search returned something we could not use. Please try again.");
     const empty = accepted.candidates.length === 0;

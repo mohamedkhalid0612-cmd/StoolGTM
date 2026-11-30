@@ -15,7 +15,7 @@ export const NOT_SET_UP = "Company search is not set up yet";
 
 export interface DiscoveryOverride {
   search?: DiscoverySearch;
-  run?: (context: LeadGenContext, search: DiscoverySearch) => Promise<DiscoveryOutcome>;
+  run?: (context: LeadGenContext, search: DiscoverySearch, ownDomains?: string[]) => Promise<DiscoveryOutcome>;
 }
 
 let override: DiscoveryOverride | null = null;
@@ -36,6 +36,8 @@ export function searchForRun(): DiscoverySearch {
   }
 }
 
-export function runDiscoveryLogic(context: LeadGenContext, search: DiscoverySearch): Promise<DiscoveryOutcome> {
-  return (override?.run ?? runDiscovery)(context, search);
+/** `ownDomains`: the client's own website (the organization's saved address): its domain never reaches the shortlist. */
+export function runDiscoveryLogic(context: LeadGenContext, search: DiscoverySearch, ownDomains: string[] = []): Promise<DiscoveryOutcome> {
+  if (override?.run) return override.run(context, search, ownDomains);
+  return runDiscovery(context, search, { ownDomains });
 }

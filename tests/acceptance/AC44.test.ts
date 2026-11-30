@@ -80,7 +80,7 @@ describe.skipIf(!!skip)("AC44: the cap and the gate", () => {
 
   it("AC44: a new ICP version without a new selection is refused (409)", async () => {
     const ws = await readyWorkspace(h, "ac44v");
-    await saveIcp(ws.admin, dentalInput({ signals: ["new premises"] }), ws.icp);
+    await saveIcp(ws.admin, dentalInput({ signals: ["expansion"] }), ws.icp);
     const res = await startRunRaw(ws.admin);
     expectApiError(res, 409, "CONFLICT");
     expect((res.json as { error: { message: string } }).error.message).toMatch(CHOOSE_FIRST);
@@ -91,7 +91,7 @@ describe.skipIf(!!skip)("AC44: the cap and the gate", () => {
     const ws = await readyWorkspace(h, "ac44s");
     const state = await startRun(ws.admin);
     expect(state.stale).toBe(false);
-    await saveIcp(ws.admin, dentalInput({ signals: ["new premises"] }), ws.icp);
+    await saveIcp(ws.admin, dentalInput({ signals: ["expansion"] }), ws.icp);
     const after = await getDiscovery(ws.admin);
     expect(after.stale, "the page says the shortlist is old").toBe(true);
     const res = await confirmRaw(ws.admin, state.run!.id);

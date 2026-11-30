@@ -159,14 +159,14 @@ describe.skipIf(!!skip)("M4b discovery: users read, the server writes (live)", (
     expect((await insCand(cand(orgA, runId, 1, { research_started: true, company_id: crypto.randomUUID() }))).status, "insert with research_started on an unconfirmed run").toBeGreaterThanOrEqual(400);
     const ok = await insCand(cand(orgA, runId, 2));
     const id = idOf(ok);
-    const upd = await h.service("PATCH", `/discovery_candidates?id=eq.${id}`, { research_started: true }, "return=representation");
+    const upd = await h.service("PATCH", `/discovery_candidates?id=eq.${id}&org_id=eq.${orgA}`, { research_started: true }, "return=representation");
     expect(upd.status, "update on an unconfirmed run").toBeGreaterThanOrEqual(400);
     // confirmed run
     const confirmed = await makeRun(orgA, { status: "CONFIRMED", confirmed_at: new Date().toISOString() });
     const removed = idOf(await insCand(cand(orgA, confirmed, 1, { removed: true })));
-    expect((await h.service("PATCH", `/discovery_candidates?id=eq.${removed}`, { research_started: true, company_id: crypto.randomUUID() }, "return=representation")).status, "a removed candidate is never researched").toBeGreaterThanOrEqual(400);
+    expect((await h.service("PATCH", `/discovery_candidates?id=eq.${removed}&org_id=eq.${orgA}`, { research_started: true, company_id: crypto.randomUUID() }, "return=representation")).status, "a removed candidate is never researched").toBeGreaterThanOrEqual(400);
     const kept = idOf(await insCand(cand(orgA, confirmed, 2)));
-    expect((await h.service("PATCH", `/discovery_candidates?id=eq.${kept}`, { research_started: true }, "return=representation")).status, "research needs a created company").toBeGreaterThanOrEqual(400);
+    expect((await h.service("PATCH", `/discovery_candidates?id=eq.${kept}&org_id=eq.${orgA}`, { research_started: true }, "return=representation")).status, "research needs a created company").toBeGreaterThanOrEqual(400);
   });
 
   it("a confirmed candidate can be marked researched once, and the mark cannot be reset or the company removed afterwards", async (ctx) => {
@@ -174,11 +174,11 @@ describe.skipIf(!!skip)("M4b discovery: users read, the server writes (live)", (
     const confirmed = await makeRun(orgA, { status: "CONFIRMED", confirmed_at: new Date().toISOString() });
     const kept = idOf(await insCand(cand(orgA, confirmed, 1)));
     const company = crypto.randomUUID();
-    const ok = await h.service("PATCH", `/discovery_candidates?id=eq.${kept}`, { gate_result: "ACCEPTED", company_id: company, research_started: true }, "return=representation");
+    const ok = await h.service("PATCH", `/discovery_candidates?id=eq.${kept}&org_id=eq.${orgA}`, { gate_result: "ACCEPTED", company_id: company, research_started: true }, "return=representation");
     // company_id may be a foreign key in the BE migration: an unknown company then fails for that reason, not for ours
     if (ok.status >= 400) return console.warn(`[rls-m4b] seed company rejected (foreign key): ${ok.text.slice(0, 120)}`);
-    expect((await h.service("PATCH", `/discovery_candidates?id=eq.${kept}`, { research_started: false }, "return=representation")).status, "no reset").toBeGreaterThanOrEqual(400);
-    expect((await h.service("PATCH", `/discovery_candidates?id=eq.${kept}`, { removed: true }, "return=representation")).status, "a researched company cannot be removed").toBeGreaterThanOrEqual(400);
+    expect((await h.service("PATCH", `/discovery_candidates?id=eq.${kept}&org_id=eq.${orgA}`, { research_started: false }, "return=representation")).status, "no reset").toBeGreaterThanOrEqual(400);
+    expect((await h.service("PATCH", `/discovery_candidates?id=eq.${kept}&org_id=eq.${orgA}`, { removed: true }, "return=representation")).status, "a researched company cannot be removed").toBeGreaterThanOrEqual(400);
   });
 
   it("identity and provenance never change on update (rank, domain, source_url, quote, run, organization)", async (ctx) => {
@@ -186,9 +186,9 @@ describe.skipIf(!!skip)("M4b discovery: users read, the server writes (live)", (
     const runId = await makeRun(orgA);
     const id = idOf(await insCand(cand(orgA, runId, 1)));
     for (const over of [{ rank: 2 }, { domain: "changed.example" }, { source_url: "https://changed.example/x" }, { quote: "A different quote that was never matched." }, { name: "Renamed" }, { org_id: orgB }]) {
-      expect((await h.service("PATCH", `/discovery_candidates?id=eq.${id}`, over, "return=representation")).status, JSON.stringify(over)).toBeGreaterThanOrEqual(400);
+      expect((await h.service("PATCH", `/discovery_candidates?id=eq.${id}&org_id=eq.${orgA}`, over, "return=representation")).status, JSON.stringify(over)).toBeGreaterThanOrEqual(400);
     }
-    const removed = await h.service("PATCH", `/discovery_candidates?id=eq.${id}`, { removed: true }, "return=representation");
+    const removed = await h.service("PATCH", `/discovery_candidates?id=eq.${id}&org_id=eq.${orgA}`, { removed: true }, "return=representation");
     expect(removed.status, "removing is allowed before the confirmation").toBe(200);
   });
 
@@ -198,11 +198,11 @@ describe.skipIf(!!skip)("M4b discovery: users read, the server writes (live)", (
     expect((await insRun(orgA, { queries: Array(5).fill({ text: "dental clinics in United Kingdom", industry: "dental", country: "GB" }) })).status).toBeGreaterThanOrEqual(400);
     expect((await insRun(orgA, { status: "CONFIRMED", confirmed_at: null })).status).toBeGreaterThanOrEqual(400);
     const id = await makeRun(orgA);
-    expect((await h.service("PATCH", `/discovery_runs?id=eq.${id}`, { org_id: orgB }, "return=representation")).status).toBeGreaterThanOrEqual(400);
-    expect((await h.service("PATCH", `/discovery_runs?id=eq.${id}`, { icp_version: 9999 }, "return=representation")).status).toBeGreaterThanOrEqual(400);
-    const conf = await h.service("PATCH", `/discovery_runs?id=eq.${id}`, { status: "CONFIRMED", confirmed_at: new Date().toISOString() }, "return=representation");
+    expect((await h.service("PATCH", `/discovery_runs?id=eq.${id}&org_id=eq.${orgA}`, { org_id: orgB }, "return=representation")).status).toBeGreaterThanOrEqual(400);
+    expect((await h.service("PATCH", `/discovery_runs?id=eq.${id}&org_id=eq.${orgA}`, { icp_version: 9999 }, "return=representation")).status).toBeGreaterThanOrEqual(400);
+    const conf = await h.service("PATCH", `/discovery_runs?id=eq.${id}&org_id=eq.${orgA}`, { status: "CONFIRMED", confirmed_at: new Date().toISOString() }, "return=representation");
     expect(conf.status, conf.text.slice(0, 160)).toBe(200);
-    expect((await h.service("PATCH", `/discovery_runs?id=eq.${id}`, { status: "SHORTLISTED" }, "return=representation")).status, "a confirmed run stays confirmed").toBeGreaterThanOrEqual(400);
+    expect((await h.service("PATCH", `/discovery_runs?id=eq.${id}&org_id=eq.${orgA}`, { status: "SHORTLISTED" }, "return=representation")).status, "a confirmed run stays confirmed").toBeGreaterThanOrEqual(400);
   });
 
   describe.skipIf(!appBase)("routes (needs APP_BASE_URL): 403 for non-admins, 404 across organizations, same body as a missing id, nothing created before a confirm", () => {
