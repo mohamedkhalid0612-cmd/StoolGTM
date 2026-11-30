@@ -14,14 +14,14 @@ import { createdTables, parsePolicies, readMigrations, stripSqlComments } from "
 const migrations = readMigrations();
 const secM4b = migrations.filter((m) => /_sec_m4b_/.test(m.name));
 const grants = stripSqlComments(secM4b.find((m) => m.name.includes("discovery_grants"))!.sql);
-const guardRaw = secM4b.find((m) => m.name.includes("discovery_guard"))!.sql;
+const guardRaw = secM4b.find((m) => m.name.endsWith("discovery_guard.sql"))!.sql;
 const guard = stripSqlComments(guardRaw);
 const candFn = /create or replace function private\.m4b_check_discovery_candidates[\s\S]*?\$\$;/i.exec(guard)?.[0] ?? "";
 const runFn = /create or replace function private\.m4b_check_discovery_runs[\s\S]*?\$\$;/i.exec(guard)?.[0] ?? "";
 
 describe("sec M4b migrations: files", () => {
   it("use the WS-SEC block 20261201030000-20261201039999, grants before guard", () => {
-    expect(secM4b.length).toBe(2);
+    expect(secM4b.length).toBe(3);
     for (const m of secM4b) {
       const ts = Number(m.name.slice(0, 14));
       expect(ts).toBeGreaterThanOrEqual(20261201030000);
@@ -136,5 +136,61 @@ describe("run guard trigger", () => {
   it("organization, ICP version and offer never change; a confirmed run stays confirmed", () => {
     for (const f of ["org_id", "icp_version", "offer_id"]) expect(runFn).toContain(`'${f}'`);
     expect(runFn).toMatch(/a confirmed run stays confirmed/);
+  });
+});
+
+describe("guard 2 migration (20261201030200): the state machine, offline review", () => {
+  const g2raw = secM4b.find((m) => m.name.endsWith("discovery_guard2.sql"))!.sql;
+  const g2 = stripSqlComments(g2raw);
+  const cand2 = /create or replace function private\.m4b_check_discovery_candidates[\s\S]*?\$\$;/i.exec(g2)?.[0] ?? "";
+  const run2 = /create or replace function private\.m4b_check_discovery_runs[\s\S]*?\$\$;/i.exec(g2)?.[0] ?? "";
+  it("is a new file after the applied guard, replaces both functions, creates no table, trigger, grant or policy", () => {
+    expect(secM4b.map((m) => m.name)).toContain("20261201030200_sec_m4b_discovery_guard2.sql");
+    expect(cand2).not.toBe("");
+    expect(run2).not.toBe("");
+    expect(g2).not.toMatch(/\bcreate\s+(table|trigger|policy)\b|\bgrant\b|\bdrop\s+trigger\b|\balter\b/i);
+    for (const f of [cand2, run2]) {
+      expect(f).toMatch(/security definer/i);
+      expect(f).toMatch(/set search_path = ''/i);
+    }
+    expect(g2).toMatch(/revoke all on function private\.m4b_check_discovery_runs\(\) from public, anon, authenticated/i);
+    expect(g2).toMatch(/revoke all on function private\.m4b_check_discovery_candidates\(\) from public, anon, authenticated/i);
+  });
+  it("runs: only SEARCHING -> SHORTLISTED or FAILED and SHORTLISTED -> CONFIRMED; confirmed_at only on a confirmed run and never changed", () => {
+    expect(run2).toMatch(/v_from = 'SEARCHING' and v_to in \('SHORTLISTED', 'FAILED'\)/);
+    expect(run2).toMatch(/v_from = 'SHORTLISTED' and v_to = 'CONFIRMED'/);
+    expect(run2).toMatch(/v_from is distinct from v_to and not/);
+    expect(run2).toMatch(/v_to = 'CONFIRMED' and v_row ->> 'confirmed_at' is null/);
+    expect(run2).toMatch(/v_to <> 'CONFIRMED' and v_row ->> 'confirmed_at' is not null/);
+    expect(run2).toMatch(/confirmed_at cannot be changed/);
+  });
+  it("candidates: insert only while the run is SEARCHING, with no outcome; the run row is read FOR SHARE (race with the confirm)", () => {
+    expect(cand2).toMatch(/where r\.id::text = v_row ->> 'run_id' for share/);
+    expect(cand2).toMatch(/v_status is distinct from 'SEARCHING'/);
+    expect(cand2).toMatch(/a new candidate carries no outcome/);
+  });
+  it("candidates: removed changes only while SHORTLISTED; gate_result and company_id are written once and only on a CONFIRMED run", () => {
+    expect(cand2).toMatch(/v_row -> 'removed' is distinct from v_old -> 'removed' and v_status is distinct from 'SHORTLISTED'/);
+    expect(cand2).toMatch(/array\['gate_result', 'company_id'\]/);
+    expect(cand2).toMatch(/v_old ->> v_field is not null/);
+    expect(cand2).toMatch(/v_status is distinct from 'CONFIRMED'/);
+  });
+  it("candidates: the company belongs to the same organization; research_started needs ACCEPTED, a company, a confirmed run and not removed", () => {
+    expect(cand2).toMatch(/from public\.companies c where c\.id::text = v_row ->> 'company_id'/);
+    expect(cand2).toMatch(/v_company_org is distinct from v_row ->> 'org_id'/);
+    expect(cand2).toMatch(/v_row ->> 'gate_result' is distinct from 'ACCEPTED'/);
+    expect(cand2).toMatch(/v_row ->> 'company_id' is null/);
+    expect(cand2).toMatch(/a removed candidate is never researched/);
+  });
+  it("keeps every older rule: provenance, rank cap equal to SHORTLIST_SIZE, immutable identity, no reset", () => {
+    for (const f of ["source_url", "quote", "domain"]) expect(cand2).toMatch(new RegExp(`v_row ->> '${f}' is null or length\\(btrim\\(v_row ->> '${f}'\\)\\) = 0`));
+    expect(Number(/v_rank > (\d+)/.exec(cand2)?.[1])).toBe(SHORTLIST_SIZE);
+    for (const f of ["run_id", "org_id", "rank", "domain", "name", "source_url", "quote"]) expect(cand2).toContain(`'${f}'`);
+    expect(cand2).toMatch(/research_started cannot be reset/);
+    expect(run2).toMatch(/jsonb_array_length\(v_row -> 'queries'\) > 4/);
+  });
+  it("does not touch the DELETE privilege (the BE grant stays; see SEC-F33)", () => {
+    expect(g2).not.toMatch(/delete/i);
+    expect(g2raw).toMatch(/SEC-F33/);
   });
 });
