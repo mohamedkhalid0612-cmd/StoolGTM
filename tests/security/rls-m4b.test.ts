@@ -325,7 +325,10 @@ describe.skipIf(!!skip)("M4b discovery: users read, the server writes (live)", (
       refused(await patchCand(orgA, a, { gate_result: "ACCEPTED", research_started: true }), "no company");
       refused(await patchCand(orgA, b, { gate_result: "DUPLICATE", company_id: co.id, research_started: true }), "gate result is not ACCEPTED");
       expect((await patchCand(orgA, c, { gate_result: "ACCEPTED", company_id: co.id, research_started: true })).status, "the one valid outcome").toBe(200);
-      const removed = await seedRun(orgA, "CONFIRMED", [[1, { removed: true }]]);
+      // a candidate cannot be inserted removed (guard 2: a new candidate carries no outcome): remove it while the run is SHORTLISTED, then confirm the run
+      const removed = await seedRun(orgA, "SHORTLISTED", [[1]]);
+      expect((await patchCand(orgA, removed.ids[0], { removed: true })).status, "removing before the confirmation").toBe(200);
+      expect((await patchRun(orgA, removed.runId, { status: "CONFIRMED", confirmed_at: new Date().toISOString() })).status).toBe(200);
       const co2 = await mkCompany(orgA);
       if (co2) refused(await patchCand(orgA, removed.ids[0], { gate_result: "ACCEPTED", company_id: co2.id, research_started: true }), "removed candidate");
     });
