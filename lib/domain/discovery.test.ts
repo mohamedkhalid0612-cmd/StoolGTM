@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Candidate, DiscoveryRun } from "@/lib/contracts";
-import { acceptOutcome, buildDiscoveryState, candidateToRawRow, createdCompany, emptyDiscoveryCounts, isStale, tallyResults, toConfirm } from "./discovery";
+import { acceptOutcome, buildDiscoveryState, candidateToRawRow, createdCompany, dedupeSignals, emptyDiscoveryCounts, isStale, tallyResults, toConfirm } from "./discovery";
 
 const fit = [{ criterion: "industry", value: "dental", matched: true }];
 const base = { name: "Acme Dental", domain: "acme-dental.example", country: "GB", source_url: "https://acme-dental.example/about", quote: "Acme is a dental clinic in Leeds", fit, fit_score: 1, matched_count: 1, checked_count: 1 };
@@ -67,5 +67,17 @@ describe("confirm planning", () => {
     expect(["ACCEPTED", "ON_HOLD", "SUPPRESSED", "BLOCKED_EXISTING_CLIENT"].every((r) => createdCompany(r as never))).toBe(true);
     expect(createdCompany("DUPLICATE")).toBe(false);
     expect(createdCompany("REJECTED_INVALID")).toBe(false);
+  });
+});
+
+describe("signals and staleness", () => {
+  it("dedupeSignals keeps each word once, in order", () => {
+    expect(dedupeSignals(["hiring", "expansion", "hiring"])).toEqual(["hiring", "expansion"]);
+    expect(dedupeSignals([])).toEqual([]);
+  });
+  it("a run with signals is stale by the ICP version and the offer only", () => {
+    const r = { ...run(), signals: ["hiring" as const] };
+    expect(isStale(r, { icp_version: 2, offer_id: "o1" })).toBe(false);
+    expect(isStale(r, { icp_version: 3, offer_id: "o1" })).toBe(true);
   });
 });

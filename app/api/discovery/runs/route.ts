@@ -10,6 +10,7 @@ import { handle, json, parseBody } from "@/lib/server/http";
 export const POST = handle(async (req: Request) => {
   const ctx = await requireRole("admin");
   const text = await req.text();
-  if (text.trim() !== "") await parseBody(new Request(req.url, { method: "POST", body: text }), StartDiscoveryInput); // no fields are accepted
-  return json(await startDiscovery(ctx), 201);
+  // An empty body means no signals; unknown fields and unknown signal words are 400.
+  const input = text.trim() === "" ? StartDiscoveryInput.parse({}) : await parseBody(new Request(req.url, { method: "POST", body: text }), StartDiscoveryInput);
+  return json(await startDiscovery(ctx, input), 201);
 });
