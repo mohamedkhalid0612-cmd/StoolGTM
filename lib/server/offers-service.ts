@@ -317,6 +317,7 @@ export async function selectOffer(ctx: SessionContext, input: SelectOfferInput):
   if (block) throw new ApiError("CONFLICT", block);
   if (!toOffer(row)) throw new ApiError("INTERNAL", "This offer could not be read. Please make the offers again.");
   const previous = currentSelection(await store.listSelections(ctx.org.id, row.icp_version), row.icp_version);
+  if (previous?.offer_id === row.id) return getOffers(ctx); // already the selected offer: no duplicate history row
   await store.insertSelection(ctx.org.id, { icpVersion: row.icp_version, offerId: row.id, offerKind: row.kind, selectedBy: ctx.user.id });
   await store.audit({
     orgId: ctx.org.id,

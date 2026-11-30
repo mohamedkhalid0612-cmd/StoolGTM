@@ -221,6 +221,11 @@ export function OffersView() {
                     ) : null}
                   </Alert>
                 ) : null}
+                {(state.unreadable ?? 0) > 0 ? (
+                  <Alert tone="warning" title={state.unreadable === 1 ? "One offer could not be read" : `${state.unreadable} offers could not be read`}>
+                    <span className="block">It is not shown. Make the offers again to get a full set of three.</span>
+                  </Alert>
+                ) : null}
                 {selected && !state.stale ? (
                   <Alert tone="success" title={`Selected: ${selected.name}`}>
                     It guides your lead generation and outreach messaging. You can choose a different offer at any time.
@@ -296,6 +301,11 @@ export function OffersView() {
       >
         <span className="block font-medium text-ink">{selecting?.name}</span>
         <span className="mt-1 block">{SELECT_CONFIRMATION}</span>
+        {selecting && selecting.to_confirm.length > 0 ? (
+          <span className="mt-1 block">
+            {selecting.to_confirm.length === 1 ? "1 detail is" : `${selecting.to_confirm.length} details are`} still to fill in (see “Fill these in before you use this offer”).
+          </span>
+        ) : null}
       </ConfirmDialog>
     </FadeIn>
   );

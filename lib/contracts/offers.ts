@@ -178,6 +178,8 @@ export const OffersState = z.object({
   offers: z.array(Offer),
   selected_offer_id: z.string().nullable(),
   stale: z.boolean(),
+  /** How many saved offers of the shown version could not be read (format changed). The page tells the owner to make the offers again. */
+  unreadable: z.number().int().min(0).optional(),
 });
 export type OffersState = z.infer<typeof OffersState>;
 

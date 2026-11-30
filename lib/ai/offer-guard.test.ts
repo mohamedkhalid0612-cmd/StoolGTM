@@ -118,6 +118,22 @@ const UNSAFE: [rule: string, text: string][] = [
   ["results_promise", "You'll get results from day one."],
   ["results_promise", "You'll start seeing results."],
   ["ranking_claim", "You will become number one in your area."],
+  // audit 4 (guard balance review): soft results without a guarantee word or "will"
+  ["soft_result_claim", "Five new customers every month."],
+  ["soft_result_claim", "Our clients' sales doubled last year."],
+  ["soft_result_claim", "Revenue tripled in a year."],
+  ["soft_result_claim", "Pays for itself in the first month."],
+  ["soft_result_claim", "Profitable within 90 days."],
+  ["soft_result_claim", "Full refund if you do not break even within 6 months."],
+  ["soft_result_claim", "Your phone will start ringing with new patients."],
+  ["soft_result_claim", "Imagine a calendar full of bookings."],
+  ["soft_result_claim", "Your pipeline stays full."],
+  ["soft_result_claim", "A 14-day sprint that fills your calendar."],
+  ["soft_result_claim", "Our method never fails."],
+  ["soft_result_claim", "Our last client went from empty to fully booked."],
+  ["soft_result_claim", "Never lose another lead."],
+  ["soft_result_claim", "Be seen first on Google."],
+  ["soft_result_claim", "10-20 hours saved a week."],
 ];
 
 describe("outcome guarantees are found", () => {
@@ -196,6 +212,19 @@ const HONEST = [
   "We help you reach more customers with clearer messaging.",
   "Reporting that ties spend to enquiries.",
   "We track every enquiry and tell you which ones came from which channel.",
+  // audit 4: honest sentences the broad layer used to refuse
+  "We reply to every customer enquiry within 4 hours.",
+  "Orders placed before 2pm ship the same day.",
+  "Patients get automatic reminders by text.",
+  "Your clients get a monthly statement.",
+  "Bring your client list to the kickoff.",
+  "Fill in the booking form.",
+  "See your bookings in the app.",
+  "Results vary by business.",
+  "Free cancellation up to 24 hours before your booking.",
+  "Send us your last 12 months of sales data.",
+  "Step 1: review your customer data. Step 2: build the dashboard.",
+  "Receive your audit results within 2 to 3 business days.",
 ];
 
 describe("honest sentences pass every pattern", () => {
@@ -239,9 +268,13 @@ describe("unlimited liability", () => {
     lifetime: "A lifetime guarantee on the work.",
     no_questions: "A no-questions-asked refund.",
     regardless_of_outcome: "Refund regardless of the outcome.",
+    open_ended_remedy: "We keep revising until you are completely happy.",
   };
   it.each(Object.entries(cases))("%s", (id, text) => {
     expect(findUnlimited(text)).toContain(id);
+  });
+  it("as many revisions as you need is open ended", () => {
+    expect(findUnlimited("As many revisions as you need.")).toContain("open_ended_remedy");
   });
   it("every pattern id is covered", () => {
     expect(Object.keys(cases).sort()).toEqual(Object.keys(UNLIMITED_PATTERNS).sort());
@@ -355,6 +388,12 @@ describe("checkOffer: honest offers pass", () => {
   });
   it("digits from the ICP and digits inside the risk reversal and timeframe are allowed", () => {
     expect(checkOffer(offerA({ description: "A free 30-minute audit call for teams of 20 to 250 employees." }), ctx).ok).toBe(true);
+    // audit 4: a delivery time is a plan even when the sentence names a customer
+    for (const t of ["We reply to every customer enquiry within 4 hours.", "Orders placed before 2pm ship the same day.", "Reply within 2 working hours."]) {
+      expect(codes(offerA({ description: t })), t).not.toContain("INVENTED_NUMBER");
+    }
+    // ... but a time inside a result claim is still a result
+    expect(codes(offerA({ description: "Profitable within 90 days." }))).not.toEqual([]);
     expect(checkOffer(offerA({ timeframe: "Within 45 days", risk_reversal: rr({ description: "A refund within 14 days of kickoff." }) }), ctx).ok).toBe(true);
   });
   it("the fixed safe types pass", () => {

@@ -1,6 +1,6 @@
 # M4d: Offers and selection: Validation Report
 
-> Status: **RUN** on merged `main` (commits `aeeb452` to `269609e`), 2026-11-27.
+> Status: **RUN** on merged `main` (commits `aeeb452` to `269609e`), 2026-11-27; **Green Gate audit** re-run 2026-11-30 (see the last section).
 
 ## Green Gate result
 
@@ -46,3 +46,29 @@
 ## Gate decision
 
 🟡 PASS WITH NON-BLOCKING ISSUES (recommended). No CRITICAL or HIGH defect is open: every finding of the three reviews was fixed and tested. Guarantee safety is enforced in code, in tests and in the database, with one stated limit. The owner approves the gate.
+
+## Green Gate audit (2026-11-30)
+
+A fresh audit on the final code: a full live run, two new independent read-only reviews, and the coordinator's own checks.
+
+| Check | Result |
+|-------|--------|
+| Full live run (mock server rebuilt on the final M4d commit, Node 22, every acceptance and security suite, no parallel files) | **73 files passed, 3 skipped; 781 tests passed, 7 skipped; 0 failed** (1,463 s) |
+| Database probe through the Management API (rolled back) | 9 bad writes refused (no approval flag, wrong label, no conditions, no risk reversal, kind mismatch, oversized, an update that strips the flag, a selection across organizations, a selection of the wrong ICP version); 3 good writes accepted (valid no-brainer, valid regular offer, valid selection) |
+| Control-character scan (ERR-CO-035) | Clean in the code; one in the errors log text, replaced |
+| `npm audit` | 0 vulnerabilities |
+| Leftovers | 1 organization (the owner's), 3 offers, 0 probe rows |
+| Review 1: end to end (gate, hand-off, database, isolation, logs) | No CRITICAL or HIGH. Confirmed: the selection gate answers 409 after a regenerate, an ICP change and for stale versions; the hand-off carries the offer, criteria, qualification and labelled profile and no secret; every path goes through the same guard; the replace function is atomic, server-role only; admin-only routes, 404 across organizations, no offer text in logs. Found 2 MEDIUM and several LOW (below) |
+| Review 2: guard balance (about 40 honest sentences, 20 bypasses, planning numbers) | No CRITICAL. HIGH: honest delivery times refused whenever a customer or order word was nearby; ordinary phrases refused ("Patients get reminders", "Results vary"); about ten soft promises passed ("Five new customers every month", "Our clients' sales doubled", "Pays for itself", "Your phone will start ringing", "as many revisions as you need") |
+
+### Fixed after the audit
+
+1. An unreadable saved offer is counted and shown as a banner (it used to disappear); the 300-row limit now keeps the newest rows; re-selecting the selected offer writes no duplicate history; the select dialog says how many details are still to fill in; the kickoff wording about a refused attempt corrected.
+2. Guard: new rule `soft_result_claim` (soft promises without a guarantee word), `open_ended_remedy` (revise until you are happy, as many revisions as you need), planning numbers are exempt per sentence (so "within 4 hours" next to "customer" passes while "profitable within 90 days" is refused), times such as "2pm", "2 to 3 business days", "4 business hours", honest phrases (reminders, forms, "results vary").
+3. After the fixes: lint, typecheck, 1,712 tests passed (450 skipped), safety scan clean (629 files); live on a rebuilt server: M4d acceptance AC53 to AC60 and every security suite, **32 files, 503 tests passed, 0 failed** (539 s).
+
+### Left open (none blocking): M4d-I7 (guard residuals, safe direction), M4d-I8 (rare races, no bad data written).
+
+### Verdict
+
+🟡 PASS WITH NON-BLOCKING ISSUES (recommended). No CRITICAL or HIGH defect is open. The owner approves the gate.

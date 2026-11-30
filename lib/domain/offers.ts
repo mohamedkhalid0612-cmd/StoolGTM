@@ -141,9 +141,10 @@ export function offersState(input: { currentVersion: number | null; rows: readon
           const offer = row ? toOffer(row) : null;
           return offer ? [offer] : [];
         });
+  const unreadable = shown === null ? 0 : withVersion(shown).length - offers.length;
   const stale = shown !== null && currentVersion !== null && shown < currentVersion;
   const selected = shown !== null && !stale ? input.selectedOfferId : null;
-  return { current_icp_version: currentVersion, icp_version: shown, offers, selected_offer_id: selected && offers.some((o) => o.id === selected) ? selected : null, stale };
+  return { current_icp_version: currentVersion, icp_version: shown, offers, selected_offer_id: selected && offers.some((o) => o.id === selected) ? selected : null, stale, unreadable };
 }
 
 /** The kinds to make: absent or empty means all three; duplicates are removed; the order is fixed. */

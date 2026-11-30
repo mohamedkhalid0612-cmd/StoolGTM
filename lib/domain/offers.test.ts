@@ -69,6 +69,13 @@ describe("stale rule", () => {
     expect(stale).toMatchObject({ icp_version: 1, stale: true, selected_offer_id: null });
     expect(stale.offers.map((o) => o.kind)).toEqual(["NO_BRAINER_A", "NO_BRAINER_B", "REGULAR"]);
   });
+  it("an offer that cannot be read is counted, not silently dropped", () => {
+    const bad = { ...row("REGULAR", 1), content: { kind: "REGULAR" } } as OfferRow;
+    const st = offersState({ currentVersion: 1, rows: [row("NO_BRAINER_A", 1), row("NO_BRAINER_B", 1), bad], selectedOfferId: null });
+    expect(st.offers).toHaveLength(2);
+    expect(st.unreadable).toBe(1);
+    expect(offersState({ currentVersion: 1, rows: all(1), selectedOfferId: null }).unreadable).toBe(0);
+  });
   it("no ICP: nothing shown; a selection that is not among the shown offers is ignored", () => {
     expect(offersState({ currentVersion: null, rows: [], selectedOfferId: null })).toMatchObject({ icp_version: null, offers: [], stale: false });
     expect(offersState({ currentVersion: 1, rows: all(1), selectedOfferId: "gone" }).selected_offer_id).toBeNull();

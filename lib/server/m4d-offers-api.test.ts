@@ -401,6 +401,15 @@ describe("M4d audit fixes (2026-11-27)", () => {
     expect(other.warnings.join(" ")).not.toMatch(/please choose your offer again/);
   });
 
+  it("selecting the offer that is already selected writes no second history row", async () => {
+    const [, b] = (await make()).offers;
+    await select({ offer_id: b!.id, confirm: true });
+    const before = audits("OFFER_SELECTED").length;
+    await select({ offer_id: b!.id, confirm: true });
+    expect(audits("OFFER_SELECTED").length).toBe(before);
+    expect((await state()).selected_offer_id).toBe(b!.id);
+  });
+
   it("regenerating one offer tells the AI about the other two, so the new one can differ from them", async () => {
     await make();
     asked = [];

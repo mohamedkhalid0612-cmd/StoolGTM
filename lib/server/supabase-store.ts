@@ -656,9 +656,9 @@ function createM4dMethods(): M4dStore {
   const db = serviceClient;
   return {
     async listOffers(orgId) {
-      const { data, error } = await db().from("offers").select(OFFER_COLUMNS).eq("org_id", orgId).order("created_at", { ascending: true }).order("id", { ascending: true }).limit(300);
+      const { data, error } = await db().from("offers").select(OFFER_COLUMNS).eq("org_id", orgId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(300);
       if (error) fail("listOffers", error);
-      return (data ?? []).map(offerRowOf);
+      return (data ?? []).map(offerRowOf).reverse(); // newest 300, returned oldest first
     },
     async getOffer(orgId, offerId) {
       const { data, error } = await db().from("offers").select(OFFER_COLUMNS).eq("org_id", orgId).eq("id", offerId).maybeSingle();

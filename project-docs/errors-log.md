@@ -576,7 +576,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Reported by | Coordinator |
 | Tags | #process #python #regex |
 | Symptom | A guard rule added through a Python script never fired: "We never miss a deadline and guarantee more sales" was still accepted. No error anywhere. |
-| Root cause | In a non-raw Python string, `` is the BACKSPACE character (0x08), not a regex word boundary, so the written regex required a backspace character after the match. The earlier ERR-CO-019 (escaped Python strings) in another form. |
+| Root cause | In a non-raw Python string, `\b` is the BACKSPACE character (0x08), not a regex word boundary, so the written regex required a backspace character after the match. The earlier ERR-CO-019 (escaped Python strings) in another form. |
 | Fix | Replaced the control character by a real backslash-b; found by printing the function's `negatedAt` inputs and the raw bytes of the line (`od -c`). |
 | Prevention | Write regexes with the Write or Edit tool, or in a raw Python string (r"...") or with chr(92); after a scripted edit, search the file for control characters (`s.count(chr(8))`) and always add a test for the new rule. |
 

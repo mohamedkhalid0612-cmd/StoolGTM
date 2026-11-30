@@ -273,6 +273,26 @@ const ruleGrowthClaim = (s: string): boolean => {
   return !!m && !negatedAt(s, m.index);
 };
 
+const SOFT_RESULT_CLAIMS: RegExp[] = [
+  /(?<![-\w])(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\s+(?:[a-z-]+\s+){0,2}(?:leads?|customers?|clients?|buyers?|patients?|sales|bookings?|appointments?|enquir(?:y|ies)|orders?)\s+(?:every|each|per|a)\s+(?:week|month|day|quarter)\b/,
+  /\b(?:sales|revenue|leads|bookings|income|profits?|customers|clients|enquiries|traffic|orders)\s+(?:doubled|tripled|quadrupled|skyrocketed|soared|jumped|surged|multiplied|grew|rose|increased)\b/,
+  /\b(?:pays?|paid) for itself\b|\bbreak[- ]?even\b|\bprofitable within\b|\bpay(?:s|ing)? off in\b/,
+  /\b(?:phone|inbox|diary|calendar|pipeline|funnel)\s+(?:will\s+|to\s+)?(?:start\s+|keep\s+|begin\s+)?(?:ring(?:ing)?|fill(?:s|ing|ed)?(?: up)?|overflow(?:s|ing)?|stays?\s+full)\b/,
+  /\b(?:calendar|pipeline|inbox|diary|schedule|funnel|order book)\s+(?:is |are |stays? |always )?(?:always\s+)?(?:full|packed|booked)\b|\bfull of (?:enquiries|leads|bookings|customers|clients|buyers|orders)\b/,
+  /\bfill(?:s|ed)?\s+(?:up\s+)?(?:your\s+)?(?:calendar|pipeline|inbox|diary|schedule|funnel|order book)\b/,
+  /\b(?:never|always)\s+(?:fails?|misses|misses out)\b|\bworks every time\b|\b(?:fully|completely) booked\b/,
+  /\bnever\s+(?:lose|miss|run out)\s+(?:another|a|any)\s+(?:lead|sale|customer|client|booking|enquiry|order)s?\b/,
+  /\bbe seen first\b|\bshow up (?:above|before|ahead of) (?:your )?(?:competitors?|rivals?)\b|\bbeats? every (?:other )?(?:agency|competitor|rival)\b/,
+  /\b\d+\s*[-–]\s*\d+\s+(?:hours?|days?)\s+(?:saved|back)\b/,
+];
+/** soft_result_claim: promises written without a guarantee word or "will": "five new customers every month", "sales doubled", "pays for itself", "your phone will start ringing". */
+const ruleSoftResult = (s: string): boolean =>
+  /\b(?:refund|money[- ]back|credit|free|pay)\b[^.;!?]*\b(?:if|unless)\b[^.;!?]*\b(?:break[- ]?even|profit(?:able)?|pay(?:s)? for itself)\b/.test(s) || // a remedy that depends on the missing result
+  SOFT_RESULT_CLAIMS.some((re) => {
+    const m = re.exec(s);
+    return !!m && !negatedAt(s, m.index);
+  });
+
 const NUMBER_WORD = "(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|dozens?|several|dozen)";
 const NUMBER_WORD_OUTCOME = new RegExp(`(?<![-\\w])${NUMBER_WORD}\\s+(?:[a-z-]+\\s+){0,2}(?:${HARD}|${CUST_MOD}|customers|clients|buyers|patients)${tail}`);
 /** quantified_outcome_words: the same as quantified_outcome with the number written as a word ("twenty qualified leads every month"). */
@@ -355,10 +375,10 @@ const RESULT_CUE = new RegExp(
   "i",
 );
 const OWN_PROCESS = new RegExp(
-  "(?<![-\\w])(?:track(?:s|ed|ing)?|measur(?:e|es|ed|ing)|report(?:s|ed|ing)?|dashboards?|summar(?:y|ies)|lists? of|plan for|audits?|analys(?:is|es)|reviews?|repl(?:y|ies|ied|ying)|respond(?:s|ed|ing)?|answer(?:s|ed|ing)?|follow(?:s|ed|ing)? up|log(?:s|ged|ging)?|record(?:s|ed|ing)?|see which|show(?:s)? you which|tell(?:s)? you which|compar(?:e|es|ing|ison)|handl(?:e|es|ed|ing)|manag(?:e|es|ed|ing)|rout(?:e|es|ed|ing)|organi[sz](?:e|es|ed|ing)|qualif(?:y|ies|ication)|scor(?:e|es|ed|ing)|ship(?:s|ped)?|arriv(?:e|es)|written|document(?:s|ed)?|check-?up|help(?:s|ed|ing)?|support(?:s|ed|ing)?|aim(?:s|ed|ing)? to|work(?:s|ing)? (?:toward|towards)|so you can|what to (?:do|build|make|fix)|ties? spend to|tie spend to)(?![-\\w])",
+  "(?<![-\\w])(?:track(?:s|ed|ing)?|measur(?:e|es|ed|ing)|report(?:s|ed|ing)?|dashboards?|summar(?:y|ies)|lists? of|plan for|audits?|analys(?:is|es)|reviews?|repl(?:y|ies|ied|ying)|respond(?:s|ed|ing)?|answer(?:s|ed|ing)?|follow(?:s|ed|ing)? up|log(?:s|ged|ging)?|record(?:s|ed|ing)?|see which|show(?:s)? you which|tell(?:s)? you which|compar(?:e|es|ing|ison)|handl(?:e|es|ed|ing)|manag(?:e|es|ed|ing)|rout(?:e|es|ed|ing)|organi[sz](?:e|es|ed|ing)|qualif(?:y|ies|ication)|scor(?:e|es|ed|ing)|ship(?:s|ped)?|arriv(?:e|es)|written|document(?:s|ed)?|check-?up|help(?:s|ed|ing)?|support(?:s|ed|ing)?|aim(?:s|ed|ing)? to|work(?:s|ing)? (?:toward|towards)|so you can|what to (?:do|build|make|fix)|ties? spend to|tie spend to|reminders?|statements?|forms?|apps?|information|kick-?off|approval|onboarding|invoices?|filed|filing|deadlines?|time for|bring your|fill in|in the (?:app|dashboard|portal)|in your (?:dashboard|calendar|portal)|month-end|within \\d+ (?:minutes?|hours?|business hours|days?)|same day)(?![-\\w])",
   "i",
 );
-const DISCLAIMER = /\b(?:(?:not|no|never|cannot|can't|don't|do not|doesn't|does not)\s+(?:be\s+)?(?:guarantee[sd]?|promise[sd]?|assur(?:e|ed)|certain|certainty)|not\s+guaranteed|no\s+(?:guarantee|promise)s?|depend(?:s|ing)?\s+on)\b/;
+const DISCLAIMER = /\b(?:(?:not|no|never|cannot|can't|don't|do not|doesn't|does not)\s+(?:be\s+)?(?:guarantee[sd]?|promise[sd]?|assur(?:e|ed)|certain|certainty)|not\s+guaranteed|no\s+(?:guarantee|promise)s?|depend(?:s|ing)?\s+on|results?\s+(?:may\s+|can\s+|will\s+)?vary|varies|vary\s+by)\b/;
 const NOT_A_PROMISE = /\b(?:no|not|never|cannot|can't|don't|do not|doesn't|does not|won't|will not|without|nor)\b/;
 /** broad_outcome_claim: the sentence ties an outcome word to a result cue and is not about the business's own process. */
 function ruleBroadClaim(s: string): boolean {
@@ -385,6 +405,7 @@ export const OUTCOME_RULES: Record<string, string> = {
   growth_claim: "your sales will triple, fill your calendar with qualified buyers",
   quantified_outcome_words: "twenty qualified leads, hundreds of customers (a number written as a word)",
   broad_outcome_claim: "an outcome word (leads, sales, customers, revenue, enquiries ...) with a result cue (more, boost, bring, typically see ...) that is not about the business's own process",
+  soft_result_claim: "a result promised without a guarantee word: five new customers every month, sales doubled, pays for itself, your phone will start ringing, fill your calendar",
   multiple_x: "3x, 10x next to an outcome noun or a comparative",
   quantified_improvement: "increase or reduce something by a number",
   ranking_claim: "page one, first page, #1, top spot, top 10 in search",
@@ -420,6 +441,7 @@ export function findOutcomeClaims(text: string): string[] {
   if (ruleGrowthClaim(s)) hits.push("growth_claim");
   if (ruleNumberWordOutcome(s)) hits.push("quantified_outcome_words");
   if (ruleBroadClaim(s)) hits.push("broad_outcome_claim");
+  if (ruleSoftResult(s)) hits.push("soft_result_claim");
   return hits;
 }
 
@@ -436,6 +458,7 @@ export const UNLIMITED_PATTERNS: Record<string, RegExp> = {
   lifetime: /\blifetime (?:guarantee|warranty|refund|support)\b/,
   no_questions: /\bno[- ]questions[- ]asked\b/,
   regardless_of_outcome: /\bregardless of (?:the )?(?:outcome|results?|reason)\b/,
+  open_ended_remedy: /\b(?:as many|any number of) (?:revisions?|rounds?|changes|edits)\b|\buntil you(?:'re| are) (?:completely |fully |totally )?(?:happy|satisfied|delighted|thrilled)\b/,
 };
 
 /** Which unlimited-liability patterns fire. Negated wording ("we do not offer unlimited revisions") passes. */
@@ -505,14 +528,19 @@ export function numbersIn(text: string): Set<string> {
  * Durations and counts of steps are ordinary planning words, not invented figures ("a 15 minute call", "delivered within 14 days", "a 3 step plan").
  * Counts of deliverables (pages, workshops, reports) are NOT exempt: the owner decides those (they belong in to_confirm).
  */
-const PLANNING_NUMBER = /(?<![A-Za-z\d])\d{1,3}(?:\s*[-\u2013]\s*\d{1,3})?(?:\s|-)?(?:minutes?|mins?|hours?|hrs?|business days?|working days?|days?|weeks?|months?|years?|steps?|stages?|phases?)\b|\b(?:week|phase|step|stage|day|month)\s+\d{1,2}\b/gi;
+const PLANNING_NUMBER = /(?<![A-Za-z\d])\d{1,3}(?:\s*(?:[-\u2013]|to|or)\s*\d{1,3})?(?:\s|-)?(?:minutes?|mins?|(?:business |working )?hours?|hrs?|business days?|working days?|days?|weeks?|months?|years?|steps?|stages?|phases?)\b|(?<![A-Za-z\d])\d{1,2}(?::\d{2})?\s?(?:am|pm)\b|\b24\/7\b|\b\d{1,2}(?:st|nd|rd|th)\s+(?:day|week|month)\b|\b(?:week|phase|step|stage|day|month)\s+\d{1,2}\b/gi;
 /** A time figure inside a saving or gain claim ("saves 12 hours a week", "cuts reporting time by 3 days") is a result, never a planning number. */
 const SAVING_CLAIM = /\b(?:sav(?:e|es|ing)|cuts?|reduc(?:e|es|ing)|gain(?:s|ing)?|free(?:s)? up|win(?:s)? back|get(?:s)? back|reclaim(?:s|ed|ing)?|shorten(?:s)?)\b[^.;!?]{0,40}\d/i;
 const withoutPlanningNumbers = (t: string): string => {
-  const p = prep(t);
-  // a duration next to a result word is a result claim, not a plan ("30 days to a full pipeline", "20 leads in 3 months")
-  if (SAVING_CLAIM.test(p) || BROAD_OUTCOME.test(p) || /\b\d+\s*(?:days?|weeks?|months?)\s+to\s+(?:a|an|the|your)\b/.test(p)) return t;
-  return t.replace(PLANNING_NUMBER, " ");
+  // Per sentence: a duration inside a result claim is a result, not a plan ("30 days to a full pipeline", "saves 12 hours a week", "profitable within 90 days"); other sentences keep their planning numbers exempt
+  // ("We reply to every customer enquiry within 4 hours").
+  const RESULT_TO = /\b\d+\s*(?:days?|weeks?|months?)\s+to\s+(?:a|an|the|your)\s+(?:[a-z-]+\s+){0,2}(?:full|new|steady|booked|growing|more|first|better|higher|bigger|pipeline|calendar|results?|sales|leads?|customers?|clients?|revenue|profit\w*)\b/;
+  return sentencesOf(prep(t))
+    .map((x) => {
+      const claim = SAVING_CLAIM.test(x) || RESULT_TO.test(x) || /\b(?:profitable|break[- ]?even|pays? for itself)\b/.test(x) || (BROAD_OUTCOME.test(x) && RESULT_CUE.test(x) && !OWN_PROCESS.test(x) && !DISCLAIMER.test(x));
+      return claim ? x : x.replace(PLANNING_NUMBER, " ");
+    })
+    .join(". ");
 };
 
 const MONEY_MARKER = /[%$€£]|\b(?:percent|per cent|dollars?|euros?|pounds?|usd|eur|gbp)\b/i;
