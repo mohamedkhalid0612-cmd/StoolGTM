@@ -143,7 +143,7 @@ export function QualificationCard({ analysis, nicheChosen = true }: { analysis: 
       })}
       {analysis.missing.some((m) => m.critical) ? null : !nicheChosen ? (
         <div className="space-y-2 border-t border-line pt-4">
-          <button type="button" disabled aria-describedby="offers-blocked" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-primary bg-primary px-4 text-sm font-medium text-white opacity-60 disabled:cursor-not-allowed">
+          <button type="button" disabled aria-describedby="offers-blocked" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-primary bg-primary px-5 text-sm font-medium text-white opacity-60 disabled:cursor-not-allowed">
             Continue to offers
             <ArrowRight aria-hidden className="size-4" />
           </button>
@@ -153,7 +153,7 @@ export function QualificationCard({ analysis, nicheChosen = true }: { analysis: 
         </div>
       ) : (
         <div className="border-t border-line pt-4">
-          <Link href="/offers" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-primary bg-primary px-4 no-underline text-sm font-medium text-white transition-colors hover:border-secondary hover:bg-secondary">
+          <Link href="/offers" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-primary bg-primary px-5 no-underline text-sm font-medium text-white transition-colors hover:border-secondary hover:bg-secondary">
             Continue to offers
             <ArrowRight aria-hidden className="size-4" />
           </Link>
