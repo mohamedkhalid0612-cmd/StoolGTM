@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Building2, LoaderCircle, RefreshCw, Search, SearchX } from "lucide-react";
+import { Building2, LoaderCircle, TriangleAlert, RefreshCw, Search, SearchX } from "lucide-react";
 import type { IcpSignal } from "@/lib/contracts/icp";
 import { CONFIRM_RESEARCH_TEXT, SHORTLIST_NOTICE, type Candidate, type DiscoveryState } from "@/lib/contracts/discovery";
 import type { LeadGenContext } from "@/lib/contracts/offers";
@@ -26,6 +26,7 @@ import {
   runsTodayText,
   startBlockReason,
 } from "@/lib/ui/discovery";
+import { NICHE_SPECIFIC_HINT, isBroadNiche } from "@/lib/ui/niche";
 import { Button } from "@/components/ui/Button";
 import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -277,6 +278,12 @@ export function DiscoverView() {
                 {context?.criteria.niche ? (
                   <p className="text-sm text-ink">
                     Your niche: <span className="font-medium break-words">{context.criteria.niche}</span> <span className="rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 text-xs font-medium text-secondary">From you</span>
+                  </p>
+                ) : null}
+                {isBroadNiche(context?.criteria.niche) ? (
+                  <p className="flex items-start gap-2 text-sm text-warning">
+                    <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+                    <span>This niche is a single broad word. {NICHE_SPECIFIC_HINT} You can change it on the Review step of your ICP.</span>
                   </p>
                 ) : null}
                 <p className="text-sm text-muted-aa">These searches will run. They are built from your niche (or your ICP&apos;s industries) and countries only.</p>
