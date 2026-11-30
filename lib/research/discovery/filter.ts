@@ -2,8 +2,35 @@
  * Company-only filter (decision 6, FR-DSC-3). Pure. Compares on the registrable domain, so a subdomain of a blocked domain is blocked too.
  * The lists are code, not data: every entry has a test (filter.test.ts walks the lists), so adding one is a reviewed change.
  */
-import { getRegistrableDomain, hostOf } from "../domain";
-import { hasPhrase } from "./text";
+import { parse } from "tldts";
+import { hostOf } from "../domain";
+import { hasPhrase, normalizeText } from "./text";
+
+/**
+ * Brand labels: the part of the registrable domain before the public suffix. A brand is blocked in EVERY country variant
+ * (indeed.co.uk, google.co.uk, amazon.de, yelp.ca, glassdoor.com.au ...). Only distinctive names belong here; a common word
+ * (clutch, medium, monster, reed, yell, box) stays a full-domain entry in the lists below so a real company with that name
+ * on another suffix is not removed.
+ */
+export const BRAND_LABELS = [
+  // social and content platforms
+  "linkedin", "facebook", "instagram", "twitter", "youtube", "tiktok", "pinterest", "reddit", "snapchat", "tumblr", "whatsapp", "quora", "substack",
+  // marketplaces, reviews, directories, company databases
+  "yelp", "trustpilot", "capterra", "crunchbase", "glassdoor", "tripadvisor", "amazon", "ebay", "etsy", "alibaba", "aliexpress", "wikipedia", "wikidata",
+  "zoominfo", "opencorporates", "rocketreach", "owler", "mapquest", "foursquare", "groupon", "gumtree", "yellowpages", "checkatrade", "trustatrader",
+  "ratedpeople", "mybuilder", "thomsonlocal", "softwareadvice", "getapp",
+  // search, hosting and code platforms
+  "google", "yahoo", "duckduckgo", "github", "wordpress", "blogspot", "dropbox", "scribd", "slideshare", "issuu",
+  // news and wire services
+  "bbc", "cnn", "reuters", "theguardian", "nytimes", "forbes", "dailymail", "techcrunch", "businessinsider", "washingtonpost", "cnbc", "euronews",
+  "prnewswire", "businesswire", "globenewswire", "thetimes",
+  // job sites
+  "indeed", "totaljobs", "ziprecruiter", "simplyhired", "careerbuilder", "recruitee",
+  // local directories, company registers and job boards (GB, US, DE, FR, IN)
+  "xing", "stepstone", "gelbeseiten", "dasoertliche", "meinestadt", "kununu", "northdata", "firmenwissen", "firmenabc", "creditreform",
+  "pagesjaunes", "infogreffe", "pappers", "manageo", "justdial", "naukri", "indiamart", "sulekha", "tradeindia", "tofler", "zaubacorp", "exportersindia",
+  "kompass", "europages", "endole", "hotfrog", "cylex", "freeindex", "touchlocal", "superpages", "citysearch", "angieslist", "homeadvisor", "thumbtack", "chamberofcommerce",
+];
 
 export const SOCIAL_DOMAINS = [
   "linkedin.com", "facebook.com", "fb.com", "instagram.com", "x.com", "twitter.com", "t.co", "youtube.com", "youtu.be", "tiktok.com", "pinterest.com",
@@ -36,11 +63,14 @@ export const FILE_HOSTING_DOMAINS = ["dropbox.com", "box.com", "scribd.com", "sl
 export const BLOCKED_SUFFIXES = ["gov", "gov.uk", "gov.au", "gov.in", "gov.ie", "gouv.fr", "mil", "edu", "edu.au", "ac.uk", "nhs.uk", "europa.eu"];
 
 /** Portals that are real companies but publish news and job boards for others: only their /news/, /jobs/ and /careers/ paths are blocked, the rest of the host is allowed. */
-export const AGGREGATOR_PATH_HOSTS = ["sky.com", "aol.com", "yahoo.co.uk", "bt.com", "virginmedia.com", "talktalk.net"];
+export const AGGREGATOR_PATH_HOSTS = ["sky.com", "aol.com", "bt.com", "virginmedia.com", "talktalk.net"];
 export const AGGREGATOR_PATHS = ["/news/", "/jobs/", "/careers/", "/job/", "/vacancies/"];
 
 const NOT_A_COMPANY = new Set<string>([...SOCIAL_DOMAINS, ...DIRECTORY_AND_MARKETPLACE_DOMAINS, ...NEWS_DOMAINS, ...JOB_DOMAINS, ...FILE_HOSTING_DOMAINS]);
+const BRANDS = new Set<string>(BRAND_LABELS);
 const AGGREGATOR_HOSTS = new Set(AGGREGATOR_PATH_HOSTS);
+/** Subdomain labels that mark a news or jobs section of a portal (news.sky.com, jobs.aol.com). */
+export const AGGREGATOR_SUBDOMAINS = ["news", "jobs", "careers", "job", "vacancies"];
 
 export type DomainVerdict = { kind: "ok"; domain: string; host: string; url: string } | { kind: "not_a_company" } | { kind: "own_domain" };
 
@@ -65,11 +95,22 @@ function pathBlocked(path: string): boolean {
   return AGGREGATOR_PATHS.some((x) => p.includes(x));
 }
 
+/**
+ * The company's own registrable domain. Private suffixes count (a.wixsite.com, acme.github.io, x.myshopify.com are each their own site, not one shared
+ * "wixsite.com"). Pass a full URL or host: a bare "wixsite.com" has no site of its own and gives null.
+ */
+export function companyDomainOf(hostOrUrl: string): string | null {
+  const host = hostOf(hostOrUrl);
+  if (!host) return null;
+  const info = parse(host, { allowPrivateDomains: true });
+  return info.isIp ? null : (info.domain ?? null);
+}
+
 /** The registrable domains of the client's own sites (e.g. from the website the ICP was built from). */
 export function normalizeOwnDomains(list: string[]): Set<string> {
   const out = new Set<string>();
   for (const d of list) {
-    const r = getRegistrableDomain(d);
+    const r = companyDomainOf(d);
     if (r) out.add(r);
   }
   return out;
@@ -80,16 +121,32 @@ export function classifyUrl(rawUrl: string, ownDomains: Set<string>): DomainVerd
   const u = parseHttpUrl(rawUrl);
   if (!u) return { kind: "not_a_company" };
   const host = hostOf(u.href);
-  const domain = host ? getRegistrableDomain(host) : null;
-  if (!host || !domain) return { kind: "not_a_company" };
+  const icann = host ? parse(host) : null; // ICANN suffixes only: platform hosts (blogspot, wordpress) stay blocked as one domain
+  const domain = host ? companyDomainOf(host) : null;
+  if (!host || !icann || icann.isIp || !icann.domain || !domain) return { kind: "not_a_company" };
   if (ownDomains.has(domain)) return { kind: "own_domain" };
-  if (NOT_A_COMPANY.has(domain)) return { kind: "not_a_company" };
+  if (NOT_A_COMPANY.has(icann.domain) || BRANDS.has(icann.domainWithoutSuffix ?? "")) return { kind: "not_a_company" };
   if (suffixBlocked(host)) return { kind: "not_a_company" };
-  if (AGGREGATOR_HOSTS.has(domain) && pathBlocked(u.pathname)) return { kind: "not_a_company" };
+  if (AGGREGATOR_HOSTS.has(icann.domain)) {
+    const sub = host.slice(0, Math.max(0, host.length - icann.domain.length - 1)).split(".");
+    if (sub.some((l) => AGGREGATOR_SUBDOMAINS.includes(l)) || pathBlocked(u.pathname)) return { kind: "not_a_company" };
+  }
+  u.search = ""; // a query string or fragment never identifies a company and may carry tracking data
+  u.hash = "";
   return { kind: "ok", domain, host, url: u.href };
 }
 
-/** ICP exclusion words found in the text (whole words or phrases, case and accent insensitive). */
+const NON_ALNUM = /[^\p{L}\p{N}]+/u;
+
+/**
+ * ICP exclusion words found in the text: whole words or phrases, stem-, case- and accent-insensitive. An exclusion of two characters or fewer
+ * ("IT") is ignored unless it is written in upper case, and then it only matches the same upper-case token.
+ */
 export function matchesExclusion(text: string, exclusions: string[]): boolean {
-  return exclusions.some((e) => hasPhrase(text, e));
+  return exclusions.some((raw) => {
+    const e = raw.trim();
+    if (!e) return false;
+    if (normalizeText(e).length <= 2) return e === e.toUpperCase() && e !== e.toLowerCase() && text.split(NON_ALNUM).includes(e);
+    return hasPhrase(text, e);
+  });
 }

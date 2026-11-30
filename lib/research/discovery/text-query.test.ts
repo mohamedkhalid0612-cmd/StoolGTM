@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MAX_QUERIES_PER_RUN } from "../../contracts/discovery";
-import { COUNTRIES, countryName, countrySuffix, detectCountry, hostHasCountrySuffix, textNamesCountry } from "./countries";
+import { COUNTRIES, countryName, countrySuffix, detectCountry, hostHasCountrySuffix, normalizeCountryCodes, textNamesCountry } from "./countries";
 import { buildQueries, sanitizeQueryPart } from "./query";
-import { cleanText, hasPhrase, hasWord, industryWords, normalizeText, stem, tokenSet, trimAtWord } from "./text";
+import { cleanText, hasPhrase, hasWord, industryMatcher, industryWords, matchesIndustry, normalizeText, removePhrase, stem, tokenSet, trimAtWord, upperCaseShare } from "./text";
 
 describe("text helpers (one test per pattern)", () => {
   it("normalizeText: case, accents, punctuation runs", () => {
@@ -21,15 +21,58 @@ describe("text helpers (one test per pattern)", () => {
     expect(stem("bus")).toBe("bus");
   });
   it("industryWords drops generic words and duplicates", () => {
-    expect(industryWords("Dental clinics")).toEqual(["dental", "clinic"]);
+    expect(industryWords("Dental clinics")).toEqual(["dent", "clinic"]);
     expect(industryWords("Services and Solutions of the Industry")).toEqual([]);
     expect(industryWords("Clinic clinics")).toEqual(["clinic"]);
+    expect(industryWords("Management consulting technology systems")).toEqual([]);
   });
   it("hasWord is whole-word and stem-insensitive", () => {
     const t = tokenSet("We run Dental Clinics and a dentistry school");
     expect(hasWord(t, "clinic")).toBe(true);
     expect(hasWord(t, "dental")).toBe(true);
-    expect(hasWord(t, "dent")).toBe(false);
+    expect(hasWord(t, "den")).toBe(false);
+    expect(hasWord(t, "clin")).toBe(false);
+  });
+  it("stemmer: dentist, dentistry and dental share a root; accounting, accountants and accountancy; taxes and tax", () => {
+    expect(new Set(["dentist", "dentistry", "dental", "dentists"].map(stem)).size).toBe(1);
+    expect(new Set(["accounting", "accountants", "accountant", "accountancy", "account"].map(stem)).size).toBe(1);
+    expect(stem("taxes")).toBe(stem("tax"));
+    expect(stem("engineering")).toBe(stem("engineers"));
+    expect(stem("boxes")).toBe("box");
+    expect(stem("churches")).toBe("church");
+    expect(stem("analysis")).toBe("analysis");
+    expect(stem("ring")).toBe("ring"); // never cut below four letters
+  });
+  it("industryMatcher and matchesIndustry: one word, two words or a non-broad head, short and generic-only industries", () => {
+    const dental = industryMatcher("Dental clinics");
+    expect(matchesIndustry(dental, "Family dental clinic")).toBe(true);
+    expect(matchesIndustry(dental, "Leading dentists in Leeds and dental clinics")).toBe(true);
+    expect(matchesIndustry(dental, "A veterinary clinic")).toBe(false); // broad head noun alone
+    expect(matchesIndustry(dental, "Dental care products shop")).toBe(false); // modifier alone
+    expect(matchesIndustry(industryMatcher("Accountancy firms"), "Independent accountants in Leeds")).toBe(true);
+    expect(matchesIndustry(industryMatcher("Marketing agency"), "A creative agency")).toBe(false);
+    expect(matchesIndustry(industryMatcher("Marketing agency"), "Our marketing team")).toBe(false); // one hit, and it is the modifier
+    expect(matchesIndustry(industryMatcher("Marketing agency"), "A marketing agency")).toBe(true);
+    expect(matchesIndustry(industryMatcher("Dental implants"), "Implants and more")).toBe(true); // head noun that is not broad matches alone
+  });
+  it("IT, AI, HR and generic-only industries match as whole upper-case tokens or phrases", () => {
+    expect(matchesIndustry(industryMatcher("IT"), "We provide IT support")).toBe(true);
+    expect(matchesIndustry(industryMatcher("IT"), "it is a great place and it works")).toBe(false);
+    expect(matchesIndustry(industryMatcher("AI"), "Applied AI lab")).toBe(true);
+    expect(matchesIndustry(industryMatcher("HR"), "HR consultancy")).toBe(true);
+    expect(matchesIndustry(industryMatcher("HR"), "Chrome browser")).toBe(false);
+    expect(matchesIndustry(industryMatcher("IT services"), "Managed IT services for schools")).toBe(true);
+    expect(matchesIndustry(industryMatcher("IT services"), "Our services are great")).toBe(false);
+    expect(matchesIndustry(industryMatcher("Business services"), "Business services and facilities")).toBe(true);
+    expect(matchesIndustry(industryMatcher("Business services"), "A small business")).toBe(false);
+    expect(matchesIndustry(industryMatcher("!!"), "anything")).toBe(false);
+  });
+  it("removePhrase and upperCaseShare", () => {
+    expect(removePhrase("Offices in New England and Leeds", "new england")).toBe("offices in and leeds");
+    expect(removePhrase("anything", "")).toBe("anything");
+    expect(upperCaseShare("ABC def")).toBeCloseTo(0.5);
+    expect(upperCaseShare("1234")).toBe(0);
+    expect(upperCaseShare("ALL CAPS")).toBe(1);
   });
   it("hasPhrase: whole words, phrases, never a pattern", () => {
     expect(hasPhrase("We are a charity shop", "charity")).toBe(true);
@@ -76,6 +119,27 @@ describe("countries", () => {
     expect(textNamesCountry("offices in sg", "SG")).toBe(false);
     expect(textNamesCountry("Office in ZZ", "ZZ")).toBe(true);
   });
+  it("aliases do not fire inside other places (New England, Northern Ireland, New South Wales, North America, Bank of America)", () => {
+    expect(textNamesCountry("Based in New England", "GB")).toBe(false);
+    expect(textNamesCountry("Based in England and New England", "GB")).toBe(true);
+    expect(textNamesCountry("Offices in Northern Ireland", "IE")).toBe(false);
+    expect(textNamesCountry("Offices in Northern Ireland", "GB")).toBe(true);
+    expect(textNamesCountry("Offices in Dublin, Ireland", "IE")).toBe(true);
+    expect(textNamesCountry("Sydney, New South Wales", "GB")).toBe(false);
+    expect(textNamesCountry("Bank of America and North America", "US")).toBe(false);
+    expect(textNamesCountry("Serving the United States", "US")).toBe(true);
+    expect(textNamesCountry("Made in the USA", "US")).toBe(true);
+  });
+  it("bare two-letter codes are ignored in all-caps text, and codes that are ordinary words never match", () => {
+    for (const c of ["SE", "PT", "CH", "FI", "ES", "IE"]) {
+      expect(textNamesCountry(`OFFICES IN ${c} AND MORE`, c), c).toBe(false);
+    }
+    expect(textNamesCountry("Offices in SG", "SG")).toBe(true);
+    expect(textNamesCountry("Offices in PT and Lisbon", "PT")).toBe(true);
+  });
+  it("normalizeCountryCodes: UK becomes GB, duplicates and bad codes go", () => {
+    expect(normalizeCountryCodes(["uk", "GB", "de", "DEU", "", " fr "])).toEqual(["GB", "DE", "FR"]);
+  });
   it("detectCountry prefers the ICP countries, then the table, else null", () => {
     expect(detectCountry("clinic in Germany and France", "x.com", ["FR"])).toBe("FR");
     expect(detectCountry("clinic in Germany", "x.com", ["FR"])).toBe("DE");
@@ -112,9 +176,19 @@ describe("buildQueries (decision 5)", () => {
     expect(buildQueries({ industries: ['""'], countries: ["GB"] })).toEqual([]);
   });
   it("search operators and quotes are stripped from ICP text (sanitizeQueryPart pattern)", () => {
-    expect(sanitizeQueryPart('Dental "clinics" site:evil.example -filetype:pdf')).toBe("Dental clinics site evil.example -filetype pdf");
+    expect(sanitizeQueryPart('Dental "clinics" site:evil.example -filetype:pdf')).toBe("Dental clinics site evil.example filetype pdf");
+    expect(sanitizeQueryPart("-evil --worse well-known")).toBe("evil worse well-known"); // leading hyphens are operators, inner ones are not
+    expect(sanitizeQueryPart("- -")).toBe("");
     expect(sanitizeQueryPart("Bars & Pubs (UK)")).toBe("Bars & Pubs (UK)");
     expect(sanitizeQueryPart("x".repeat(300)).length).toBe(100);
+  });
+  it("industries are de-duplicated case-insensitively; UK is sent as GB", () => {
+    const q = buildQueries({ industries: ["Dental clinics", "dental CLINICS", "Opticians"], countries: ["uk", "GB", "de"] });
+    expect(new Set(q.map((x) => x.industry.toLowerCase())).size).toBe(2);
+    expect(q.every((x) => x.country !== "UK")).toBe(true);
+    expect(q.filter((x) => x.country === "GB").length).toBeGreaterThan(0);
+    expect(q[0].text).toBe("Dental clinics companies in United Kingdom");
+    expect(buildQueries({ industries: ["-site:evil.example"], countries: ["UK"] })[0].text).toBe("site evil.example companies in United Kingdom");
   });
   it("exclusions are never put in the query", () => {
     const q = buildQueries({ industries: ["Dental clinics"], countries: ["GB"], exclusions: ["charity"] } as never);

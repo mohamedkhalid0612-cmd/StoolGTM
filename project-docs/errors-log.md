@@ -1132,6 +1132,19 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `node scripts/safety-scan/scan.mjs` lists exactly those two lines; all other suites pass |
 | Prevention | When a milestone adds a provider endpoint or a second snippet kind, the kickoff names the scan rules to extend and who owns that change |
 
+### ERR-AI-017: Sixteen discovery logic defects found by the independent M4b review (M4b audit)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Milestone | M4b audit fixes |
+| Reported by | WS-AI (found by the reviewer, fixed here) |
+| Tags | #discovery #filter #fit #audit |
+| Symptom | Raw cap dropped the 4th query; brand blocklists matched only the `.com` domain; industry provenance looked at the first matching industry only; short or generic industries never matched; one generic word matched; short exclusions ("IT") matched everything; country aliases fired inside other places; customer counts read as staff counts; private suffixes collapsed (wixsite); news.sky.com passed; the search timer stopped before the body was read; plus four low items |
+| Root cause | First version tested the happy path of each rule, not its neighbours (other suffixes, other industries, other nouns) |
+| Fix | Round-robin interleave before the cap; brand labels on every suffix; all industries checked; industry matcher (phrase, upper-case token, broad head noun); exclusion stemming and length guard; negative contexts and all-caps rule for countries; employee-specific words and a customer lead-word guard; private-suffix aware domains; portal subdomains; one timer around the whole exchange; best page per domain; UK to GB; query operators stripped; source URL without query string; richer stemmer. `highlights` was re-checked and IS documented for v2 search (kept) |
+| Verified by | New tests per finding (`filter-audit.test.ts`, `run-audit.test.ts`, additions in `fit`, `text-query`); `npm run check` exit 0 |
+| Prevention | A rule's tests include a near miss on each side (another suffix, another noun, another place); process note: the fixes were written before their tests this time, not test first, so the tests were not seen failing on the old code |
+
 ## Security & compliance (ERR-SEC-xxx)
 
 ### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing

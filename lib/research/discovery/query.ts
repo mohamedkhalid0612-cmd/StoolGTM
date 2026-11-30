@@ -5,29 +5,37 @@
  */
 import { MAX_QUERIES_PER_RUN, type DiscoveryQuery } from "../../contracts/discovery";
 import type { IcpInput } from "../../contracts/icp";
-import { countryName } from "./countries";
+import { countryName, normalizeCountryCodes } from "./countries";
 import { cleanText } from "./text";
 
 /** Letters, digits, spaces and a few harmless marks survive; quotes, colons and other search operators become spaces. */
 const UNSAFE_QUERY_CHARS = /[^\p{L}\p{N} &'./,()-]+/gu;
 
+/** A word that starts with "-" is a search operator ("-filetype", "-site"): the hyphens in front of every word are removed. */
+const LEADING_HYPHENS = /^-+/;
+
 export function sanitizeQueryPart(s: string): string {
-  return cleanText(s.replace(UNSAFE_QUERY_CHARS, " ")).slice(0, 100).trim();
+  const words = cleanText(s.replace(UNSAFE_QUERY_CHARS, " "))
+    .split(" ")
+    .map((w) => w.replace(LEADING_HYPHENS, ""))
+    .filter(Boolean);
+  return words.join(" ").slice(0, 100).trim();
 }
 
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
 export function buildQueries(criteria: Pick<IcpInput, "industries" | "countries">): DiscoveryQuery[] {
-  const industries = criteria.industries.map((i) => ({ raw: i, clean: sanitizeQueryPart(i) })).filter((i) => i.clean.length > 0);
-  const seenCountry = new Set<string>();
-  const countries: string[] = [];
-  for (const c of criteria.countries) {
-    const code = c.trim().toUpperCase();
-    if (code.length === 2 && !seenCountry.has(code)) {
-      seenCountry.add(code);
-      countries.push(code);
+  const seenIndustry = new Set<string>();
+  const industries: Array<{ clean: string }> = [];
+  for (const i of criteria.industries) {
+    const clean = sanitizeQueryPart(i);
+    const key = clean.toLowerCase();
+    if (clean.length > 0 && !seenIndustry.has(key)) {
+      seenIndustry.add(key);
+      industries.push({ clean });
     }
   }
+  const countries = normalizeCountryCodes(criteria.countries); // "UK" is sent to the provider as GB
   const nI = industries.length;
   const nC = countries.length;
   if (nI === 0 || nC === 0) return [];

@@ -160,7 +160,10 @@ describe("drop reasons", () => {
     expect(nameFrom("Bright Smile Dental | Home", "x.example")).toBe("Bright Smile Dental");
     expect(nameFrom("Bright Smile - Leeds", "x.example")).toBe("Bright Smile");
     expect(nameFrom("", "bright-smile.co.uk")).toBe("Bright smile");
-    expect(nameFrom("| Home", "acme.example")).toBe("Home"); // leading separators are stripped
+    expect(nameFrom("| Home", "acme.example")).toBe("Acme"); // leading separators are stripped; "Home" is a page label, not a name
+    expect(nameFrom("Home | Bright Smile", "bright-smile.co.uk")).toBe("Bright smile");
+    expect(nameFrom("Welcome - Acme Dental", "acme-dental.co.uk")).toBe("Acme dental");
+    expect(nameFrom("Contact us", "acme.example")).toBe("Acme");
     expect(nameFrom("| - |", "acme.example")).toBe("Acme");
     expect(nameFrom("x".repeat(300), "acme.example")).toBe("Acme");
   });

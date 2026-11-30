@@ -8,7 +8,7 @@
 import { SHORTLIST_SIZE, type FitItem } from "../../contracts/discovery";
 import type { IcpInput } from "../../contracts/icp";
 import { detectCountry, hostHasCountrySuffix, textNamesCountry } from "./countries";
-import { cleanText, hasWord, industryWords, tokenSet } from "./text";
+import { cleanText, industryMatcher, matchesIndustry } from "./text";
 
 export interface FitInput {
   title: string;
@@ -28,26 +28,43 @@ export interface FitResult {
 }
 
 const NUM = "(\\d{1,3}(?:,\\d{3})+|\\d+)";
-/** "1,200 employees", "250+ staff", "about 40 people" */
-const SIZE_SINGLE = new RegExp(`${NUM}\\s*\\+?\\s*(?:full[- ]time\\s+)?(?:employees|staff|team members|people)\\b`, "i");
-/** "50-200 employees", "50 to 200 staff", "50–200 people" */
-const SIZE_RANGE = new RegExp(`${NUM}\\s*(?:-|–|—|to)\\s*${NUM}\\s*(?:full[- ]time\\s+)?(?:employees|staff|team members|people)\\b`, "i");
+/** Employee-specific nouns only ("people" is not one: "trusted by 5,000 people" counts customers). */
+const NOUN = "(?:full[- ]time\\s+)?(?:employees|staff members|staff|team members)\\b";
+/** "1,200 employees", "250+ staff" */
+const SIZE_SINGLE = new RegExp(`${NUM}\\s*\\+?\\s*${NOUN}`, "gi");
+/** "50-200 employees", "50 to 200 staff" */
+const SIZE_RANGE = new RegExp(`${NUM}\\s*(?:-|–|—|to)\\s*${NUM}\\s*${NOUN}`, "gi");
+/** "team of 40", "workforce of 1,200" */
+const SIZE_TEAM_OF = new RegExp(`\\b(?:team|workforce|staff)\\s+of\\s+(?:about\\s+|around\\s+|over\\s+)?${NUM}`, "gi");
+/** "employs 40", "employs over 300" */
+const SIZE_EMPLOYS = new RegExp(`\\bemploys\\s+(?:about\\s+|around\\s+|over\\s+|more than\\s+)?${NUM}`, "gi");
+
+/** A number that follows one of these words counts people the company served, not its own staff. */
+const CUSTOMER_LEAD_WORDS = new Set(["by", "helped", "helping", "serving", "serves", "supporting", "trained", "training", "for", "trusted"]);
 
 const toNumber = (s: string): number => Number(s.replace(/,/g, ""));
+
+function guardedOut(text: string, index: number): boolean {
+  const before = text.slice(0, index).toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const last = before[before.length - 1];
+  return last !== undefined && CUSTOMER_LEAD_WORDS.has(last);
+}
 
 /** The employee count a snippet states: a single number, or a range as [low, high]; null when it states none. */
 export function parseEmployees(text: string): { low: number; high: number } | null {
   const t = cleanText(text);
-  const r = SIZE_RANGE.exec(t);
-  if (r) {
-    const a = toNumber(r[1]);
-    const b = toNumber(r[2]);
+  for (const m of t.matchAll(SIZE_RANGE)) {
+    if (guardedOut(t, m.index ?? 0)) continue;
+    const a = toNumber(m[1]);
+    const b = toNumber(m[2]);
     return a > 0 && b >= a ? { low: a, high: b } : null; // a malformed range states no size
   }
-  const s = SIZE_SINGLE.exec(t);
-  if (s) {
-    const n = toNumber(s[1]);
-    if (n > 0) return { low: n, high: n };
+  for (const pattern of [SIZE_SINGLE, SIZE_TEAM_OF, SIZE_EMPLOYS]) {
+    for (const m of t.matchAll(pattern)) {
+      if (guardedOut(t, m.index ?? 0)) continue;
+      const n = toNumber(m[1]);
+      if (n > 0) return { low: n, high: n };
+    }
   }
   return null;
 }
@@ -57,21 +74,13 @@ const clip = (s: string): string => (s.length > 100 ? s.slice(0, 100) : s);
 export function evaluateFit(input: FitInput): FitResult {
   const { criteria } = input;
   const all = `${input.title} ${input.snippet}`;
-  const allTokens = tokenSet(all);
-  const quoteTokens = tokenSet(input.snippet);
   const items: FitItem[] = [];
 
-  // industry
-  let industryHit: string | null = null;
-  let industryInQuote = false;
-  for (const ind of criteria.industries) {
-    const words = industryWords(ind);
-    if (words.some((w) => hasWord(allTokens, w))) {
-      industryHit = ind;
-      industryInQuote = words.some((w) => hasWord(quoteTokens, w));
-      break;
-    }
-  }
+  // industry: every ICP industry is checked; the first that matches (snippet or title) names the chip, and ANY industry matching in the quote satisfies provenance
+  const matchers = criteria.industries.map((ind) => ({ ind, m: industryMatcher(ind) }));
+  const inQuote = matchers.find((x) => matchesIndustry(x.m, input.snippet));
+  const industryHit: string | null = (inQuote ?? matchers.find((x) => matchesIndustry(x.m, all)))?.ind ?? null;
+  const industryInQuote = inQuote !== undefined;
   items.push({ criterion: "industry", value: clip(industryHit ?? criteria.industries.join(", ")), matched: industryHit !== null });
 
   // country

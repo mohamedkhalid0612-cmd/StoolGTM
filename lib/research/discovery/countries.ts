@@ -2,7 +2,7 @@
  * Fixed country table for discovery: name used in a query, names that count as a match in a snippet, and the country's domain suffix.
  * A code that is not in the table is used as-is in the query and matches only as an upper-case whole word and by its ccTLD.
  */
-import { hasPhrase } from "./text";
+import { hasPhrase, removePhrase, upperCaseShare } from "./text";
 
 interface CountryInfo {
   name: string;
@@ -12,7 +12,7 @@ interface CountryInfo {
 
 export const COUNTRIES: Record<string, CountryInfo> = {
   GB: { name: "United Kingdom", aliases: ["UK", "Great Britain", "Britain", "England", "Scotland", "Wales", "Northern Ireland"], tld: "uk" },
-  US: { name: "United States", aliases: ["USA", "United States of America", "America"], tld: "us" },
+  US: { name: "United States", aliases: ["USA", "United States of America"], tld: "us" },
   DE: { name: "Germany", aliases: ["Deutschland"], tld: "de" },
   FR: { name: "France", aliases: [], tld: "fr" },
   ES: { name: "Spain", aliases: ["Espana"], tld: "es" },
@@ -43,6 +43,27 @@ const AMBIGUOUS_CODES = new Set(["US", "IT", "IN", "BE", "NO", "DE", "AT", "ME",
 
 const UPPER_TOKEN = /\b[A-Z]{2}\b/g;
 
+/** Phrases that contain a country name but name another place: removed from the text before that country's names are looked for. */
+const NEGATIVE_CONTEXT: Record<string, string[]> = {
+  GB: ["New England", "New South Wales", "New Britain"],
+  IE: ["Northern Ireland"],
+  NL: ["New Holland"],
+};
+
+/** A text that is mostly upper case ("OFFICES IN SE AND PT") says nothing about bare two-letter codes. */
+const MOSTLY_UPPER = 0.5;
+
+/** Normalizes ICP country codes: upper case, "UK" becomes "GB", duplicates removed, only two-letter codes kept. */
+export function normalizeCountryCodes(codes: string[]): string[] {
+  const out: string[] = [];
+  for (const raw of codes) {
+    let c = (raw ?? "").trim().toUpperCase();
+    if (c === "UK") c = "GB";
+    if (c.length === 2 && !out.includes(c)) out.push(c);
+  }
+  return out;
+}
+
 export function countryName(code: string): string {
   return COUNTRIES[code.toUpperCase()]?.name ?? code.toUpperCase();
 }
@@ -61,8 +82,12 @@ export function hostHasCountrySuffix(host: string, code: string): boolean {
 export function textNamesCountry(text: string, code: string): boolean {
   const c = code.toUpperCase();
   const info = COUNTRIES[c];
-  if (info && [info.name, ...info.aliases].some((n) => hasPhrase(text, n))) return true;
-  if (AMBIGUOUS_CODES.has(c)) return false;
+  if (info) {
+    let scan = text;
+    for (const neg of NEGATIVE_CONTEXT[c] ?? []) scan = removePhrase(scan, neg);
+    if ([info.name, ...info.aliases].some((n) => hasPhrase(scan, n))) return true;
+  }
+  if (AMBIGUOUS_CODES.has(c) || upperCaseShare(text) > MOSTLY_UPPER) return false;
   const tokens: string[] = text.match(UPPER_TOKEN) ?? [];
   return tokens.includes(c);
 }

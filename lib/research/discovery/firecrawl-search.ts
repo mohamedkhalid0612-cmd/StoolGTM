@@ -4,7 +4,9 @@
  * API facts, from the official docs read on 2026-11-30:
  *  - POST https://api.firecrawl.dev/v2/search, header `Authorization: Bearer <key>`   (docs.firecrawl.dev/api-reference/endpoint/search)
  *  - body: `query` (required, max 500 chars), `limit` (1 to 100, default 10), `country` (ISO code, default US), `sources` ([{type:"web"}]),
- *    `timeout` (ms, default 60000), `ignoreInvalidURLs`, `highlights` (false = plain descriptions), `scrapeOptions` (NOT used here)
+ *    `timeout` (ms, default 60000), `ignoreInvalidURLs`, `highlights`, `scrapeOptions` (NOT used here)
+ *  - `highlights` IS documented for v2 search (re-checked 2026-11-30 against the API reference and the search feature page): boolean, default true;
+ *    false returns the provider's plain description or snippet instead of query-relevant highlights. Plain snippets are what discovery wants.
  *  - response: `{ success, data: { web: [{ title, description, url, markdown? }] }, warning, id, creditsUsed }`; `markdown` exists only when
  *    scrapeOptions was sent, which this module never does.                                 (docs.firecrawl.dev/features/search)
  *  - cost: 2 credits per 10 results, rounded up (docs.firecrawl.dev/features/search, firecrawl.dev/pricing). Scraping each result costs extra: not requested.
@@ -104,29 +106,41 @@ export function createFirecrawlSearch(opts: FirecrawlSearchOptions): DiscoverySe
       const body = buildSearchRequest(q, timeoutMs);
       assertSnippetOnly(FIRECRAWL_SEARCH_URL, body as unknown as Record<string, unknown>);
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs + 3000);
-      let res: Response;
+      // The timer covers the whole exchange, the body included: a stalled body must not hang the run. The race also covers a fetch that ignores the signal.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new DiscoveryError("TIMEOUT", "The company search took too long. Try again later."));
+        }, timeoutMs + 3000);
+      });
+      const exchange = (async (): Promise<unknown> => {
+        let res: Response;
+        try {
+          res = await opts.fetch(FIRECRAWL_SEARCH_URL, {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: `Bearer ${opts.apiKey}` },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          } as never);
+        } catch {
+          if (controller.signal.aborted) throw new DiscoveryError("TIMEOUT", "The company search took too long. Try again later.");
+          throw new DiscoveryError("PROVIDER_FAILED", "The company search could not be reached. Try again later.");
+        }
+        if (res.status >= 400) throw mapStatusError(res.status);
+        try {
+          return await res.json();
+        } catch {
+          if (controller.signal.aborted) throw new DiscoveryError("TIMEOUT", "The company search took too long. Try again later.");
+          throw new DiscoveryError("BAD_RESPONSE", "The company search returned an answer we could not read.");
+        }
+      })();
+      exchange.catch(() => undefined); // the race below reports it; this keeps a late failure from being an unhandled rejection
       try {
-        res = await opts.fetch(FIRECRAWL_SEARCH_URL, {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${opts.apiKey}` },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        } as never);
-      } catch {
-        if (controller.signal.aborted) throw new DiscoveryError("TIMEOUT", "The company search took too long. Try again later.");
-        throw new DiscoveryError("PROVIDER_FAILED", "The company search could not be reached. Try again later.");
+        return mapSearchResponse(await Promise.race([exchange, timedOut]));
       } finally {
         clearTimeout(timer);
       }
-      if (res.status >= 400) throw mapStatusError(res.status);
-      let json: unknown;
-      try {
-        json = await res.json();
-      } catch {
-        throw new DiscoveryError("BAD_RESPONSE", "The company search returned an answer we could not read.");
-      }
-      return mapSearchResponse(json);
     },
   };
 }
