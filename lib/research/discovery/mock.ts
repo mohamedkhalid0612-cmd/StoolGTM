@@ -42,6 +42,18 @@ const GOOD = [
   { key: "foxtrot", tail: "Leading {i} provider for {c} households.", size: "Over 1,500 employees." },
 ];
 
+/** Companies whose snippet carries the niche when the query was built around one. */
+const NICHE_KEYS = ["alpha", "bravo", "delta"];
+
+/** The niche a query was built around, read back from its text ("<niche> [industry] companies in <country>"); empty when the text is only the industry. */
+export function nicheOf(q: DiscoveryQuery): string {
+  const at = q.text.lastIndexOf(" companies in ");
+  const prefix = (at >= 0 ? q.text.slice(0, at) : q.text).trim();
+  if (normalizeText(prefix) === normalizeText(q.industry)) return "";
+  const industry = q.industry.trim().toLowerCase();
+  return prefix.toLowerCase().endsWith(industry) ? prefix.slice(0, prefix.length - industry.length).trim() : prefix;
+}
+
 export function mockResults(q: DiscoveryQuery): RawSearchResult[] {
   const industryKey = normalizeText(q.industry);
   if (industryKey === normalizeText(MOCK_EMPTY_INDUSTRY)) return [];
@@ -55,10 +67,12 @@ export function mockResults(q: DiscoveryQuery): RawSearchResult[] {
   const fill = (t: string): string => t.replace("{i}", ind).replace("{c}", c);
   const out: RawSearchResult[] = [];
 
+  const niche = nicheOf(q);
   const good = GOOD.map((g) => ({
     url: `https://www.${slug}-${g.key}-${cc}.example/about`,
     title: `${g.key[0].toUpperCase()}${g.key.slice(1)} ${q.industry} ${c} | Home`,
-    snippet: `${fill(g.tail)} ${g.size}`.trim(),
+    // with a niche, alpha, bravo and delta also say it; the others match the industry only
+    snippet: `${fill(g.tail)} ${g.size}${niche && NICHE_KEYS.includes(g.key) ? ` We focus on ${niche}.` : ""}`.trim(),
   }));
   out.push(...good.slice(0, 3));
   // a deep page of the first company: must merge into one candidate (duplicates_in_run)

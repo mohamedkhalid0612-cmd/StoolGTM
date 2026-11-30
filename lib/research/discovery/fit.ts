@@ -8,13 +8,13 @@
 import { SHORTLIST_SIZE, type FitItem } from "../../contracts/discovery";
 import type { IcpInput } from "../../contracts/icp";
 import { detectCountry, hostHasCountrySuffix, textNamesCountry } from "./countries";
-import { cleanText, industryMatcher, matchesIndustry } from "./text";
+import { cleanText, hasPhrase, industryMatcher, industryWords, matchesIndustry, tokenSet } from "./text";
 
 export interface FitInput {
   title: string;
   snippet: string; // the quote
   host: string;
-  criteria: Pick<IcpInput, "industries" | "countries" | "employees_min" | "employees_max">;
+  criteria: Pick<IcpInput, "industries" | "countries" | "employees_min" | "employees_max"> & { niche?: string };
 }
 
 export interface FitResult {
@@ -25,6 +25,8 @@ export interface FitResult {
   country: string | null;
   /** True when the QUOTE itself (not only the title or the domain) contains an industry word or a country name or code (the provenance rule, decision 7). */
   quote_shows_criterion: boolean;
+  /** 0 = no niche chosen or not matched, 1 = some words of the niche matched, 2 = the whole niche phrase matched. Ranks first; not a filter. */
+  niche_level: number;
 }
 
 const NUM = "(\\d{1,3}(?:,\\d{3})+|\\d+)";
@@ -69,6 +71,19 @@ export function parseEmployees(text: string): { low: number; high: number } | nu
   return null;
 }
 
+/**
+ * How well a text shows the niche: 2 = the whole niche as a phrase, 1 = ALL of its significant words (stemmed, any order), 0 = otherwise.
+ * Some of the words is not enough: a niche narrows the industry, so "dental clinic" does not show "cosmetic dentistry clinics".
+ * A niche made only of generic or very short words is matched as a phrase.
+ */
+export function nicheLevelOf(niche: string, text: string): number {
+  if (hasPhrase(text, niche)) return 2;
+  const words = industryWords(niche);
+  if (words.length === 0) return 0;
+  const tokens = tokenSet(text);
+  return words.every((w) => tokens.has(w)) ? 1 : 0;
+}
+
 const clip = (s: string): string => (s.length > 100 ? s.slice(0, 100) : s);
 
 export function evaluateFit(input: FitInput): FitResult {
@@ -82,6 +97,16 @@ export function evaluateFit(input: FitInput): FitResult {
   const industryHit: string | null = (inQuote ?? matchers.find((x) => matchesIndustry(x.m, all)))?.ind ?? null;
   const industryInQuote = inQuote !== undefined;
   items.push({ criterion: "industry", value: clip(industryHit ?? criteria.industries.join(", ")), matched: industryHit !== null });
+
+  // niche (only when the owner chose one): checked like an industry; the whole niche as a phrase is a stronger match than some of its words
+  const niche = (criteria.niche ?? "").trim();
+  let nicheLevel = 0;
+  let nicheInQuote = false;
+  if (niche) {
+    nicheLevel = nicheLevelOf(niche, all);
+    nicheInQuote = nicheLevelOf(niche, input.snippet) > 0;
+    items.push({ criterion: "niche", value: clip(niche), matched: nicheLevel > 0 });
+  }
 
   // country
   let countryHit: string | null = null;
@@ -109,20 +134,26 @@ export function evaluateFit(input: FitInput): FitResult {
     checked_count: checked,
     fit_score: Math.round((matched / checked) * 100) / 100,
     country: detectCountry(all, input.host, criteria.countries),
-    quote_shows_criterion: industryInQuote || countryInQuote,
+    quote_shows_criterion: industryInQuote || nicheInQuote || countryInQuote,
+    niche_level: nicheLevel,
   };
 }
 
 export interface Rankable {
   fit_score: number;
   matched_count: number;
+  /** Optional: 2 whole niche phrase, 1 some niche words, 0 none (or no niche). */
+  niche_level?: number;
 }
 
-/** Stable rank: score desc, matched count desc, then input order (the provider's order). Returns at most SHORTLIST_SIZE, with `rank` 1.. added. */
+/**
+ * Stable rank: niche level desc (a niche match ranks above an industry-only match; all 0 without a niche), score desc, matched count desc,
+ * then input order (the provider's order). Returns at most SHORTLIST_SIZE, with `rank` 1.. added.
+ */
 export function rankCandidates<T extends Rankable>(list: T[], cap: number = SHORTLIST_SIZE): Array<T & { rank: number }> {
   return list
     .map((c, order) => ({ c, order }))
-    .sort((a, b) => b.c.fit_score - a.c.fit_score || b.c.matched_count - a.c.matched_count || a.order - b.order)
+    .sort((a, b) => (b.c.niche_level ?? 0) - (a.c.niche_level ?? 0) || b.c.fit_score - a.c.fit_score || b.c.matched_count - a.c.matched_count || a.order - b.order)
     .slice(0, Math.min(cap, SHORTLIST_SIZE))
     .map(({ c }, i) => ({ ...c, rank: i + 1 }));
 }
