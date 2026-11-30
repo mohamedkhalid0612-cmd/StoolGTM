@@ -45,7 +45,7 @@ export const RawSearchResult = z.object({
   url: z.string().max(2000),
   title: z.string().max(300).default(""),
   /** The text snippet the search engine shows for the page. This is the only page text discovery sees. */
-  snippet: z.string().max(1000).default(""),
+  snippet: z.string().max(300).default(""),
 });
 export type RawSearchResult = z.infer<typeof RawSearchResult>;
 
