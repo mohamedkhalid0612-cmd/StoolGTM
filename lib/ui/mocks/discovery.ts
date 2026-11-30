@@ -18,7 +18,7 @@ import {
   type DiscoveryState,
 } from "@/lib/contracts/discovery";
 import type { ImportRowResult } from "@/lib/contracts/status";
-import { isIcpComplete, type IcpVersion } from "@/lib/contracts/icp";
+import { NICHE_FIRST, isIcpComplete, type IcpVersion } from "@/lib/contracts/icp";
 import { buildOffers, seedM4d } from "./offers";
 import { normalizeDomain, processRow } from "./intake";
 import { emptyDiscovery, saveMockDb, type MockDb } from "./state";
@@ -80,8 +80,9 @@ export function buildMockCandidates(runId: string, count = FIXTURE.length): Cand
 }
 
 function queriesFor(icp: IcpVersion): DiscoveryQuery[] {
-  const { industries, countries } = icp.criteria;
+  const { industries, countries, niche } = icp.criteria;
   const out: DiscoveryQuery[] = [];
+  if (niche) return countries.slice(0, 4).map((country) => ({ text: `${niche} companies in ${country}`, industry: niche, country }));
   for (let p = 0; p < countries.length && out.length < 4; p++) {
     for (let i = 0; i < industries.length && out.length < 4; i++) {
       const country = countries[(i + p) % countries.length];
@@ -167,6 +168,7 @@ export function discoveryHandlers(db: MockDb, guard: (adminOnly: boolean) => Res
       if (denied) return denied;
       const cur = currentVersion(db);
       const offerId = selectedOfferId(db);
+      if (cur && !cur.criteria.niche) return fail(409, "CONFLICT" as never, NICHE_FIRST);
       if (!cur || !offerId) return fail(409, "CONFLICT" as never, "Choose an offer first");
       if (d().run?.status === "SEARCHING") return fail(409, "CONFLICT" as never, "A search is already running.");
       if (runsToday() >= DISCOVERY_RUNS_PER_DAY) return fail(429, "RATE_LIMITED" as never, `You have used all ${DISCOVERY_RUNS_PER_DAY} searches for the last 24 hours. Try again later.`);

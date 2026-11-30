@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check } from "lucide-react";
+import { NICHE_FIRST } from "@/lib/contracts/icp";
 import { api } from "@/lib/ui/api";
 import { cx } from "@/lib/ui/cx";
 
@@ -43,6 +44,23 @@ function useOffersDone(given: boolean | undefined): boolean {
   return given ?? fetched;
 }
 
+/** Is a niche chosen on the current ICP? While unknown it counts as chosen, so the step does not flash as blocked. A failed lookup is also treated as chosen: the server still refuses. */
+function useNicheChosen(given: boolean | undefined): boolean {
+  const [fetched, setFetched] = useState(true);
+  useEffect(() => {
+    if (given !== undefined) return;
+    let live = true;
+    api
+      .getIcp()
+      .then((s) => live && setFetched(!s.current || !!s.current.criteria.niche))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [given]);
+  return given ?? fetched;
+}
+
 /**
  * Five steps: Business information, ICP, Review, Offers, Find companies. The first three are buttons on the ICP page (`onStep`) or links back to
  * it (on the Offers page); Offers is a link to /offers; Find companies is a link to /discover once an offer is selected, and says what is missing until then.
@@ -52,14 +70,18 @@ export function IcpStepper({
   onStep,
   reviewEnabled,
   offersDone,
+  nicheChosen,
 }: {
   step: StepperStep;
   onStep?: (s: IcpStep) => void;
   reviewEnabled: boolean;
   /** Leave out to let the stepper look it up. */
   offersDone?: boolean;
+  /** Does the current ICP have a niche? Offers are not reachable until it does. Leave out to let the stepper look it up. */
+  nicheChosen?: boolean;
 }) {
   const done = useOffersDone(offersDone);
+  const niche = useNicheChosen(nicheChosen);
   return (
     <nav aria-label="ICP steps" className="mb-6">
       <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -97,7 +119,15 @@ export function IcpStepper({
           );
         })}
         <li>
-          {reviewEnabled ? (
+          {reviewEnabled && !niche ? (
+            <button type="button" disabled className={cx(BASE, tone(false), "disabled:cursor-not-allowed disabled:opacity-60")}>
+              <Num n={4} current={false} />
+              <span>
+                Offers
+                <span className="block text-xs font-normal">{NICHE_FIRST}</span>
+              </span>
+            </button>
+          ) : reviewEnabled ? (
             <Link href="/offers" aria-current={step === "offers" ? "step" : undefined} className={cx(BASE, tone(step === "offers"))}>
               <Num n={4} current={step === "offers"} done={done} />
               <span>

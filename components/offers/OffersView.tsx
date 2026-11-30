@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { FileQuestion, RefreshCw, Sparkles } from "lucide-react";
+import { NICHE_FIRST } from "@/lib/contracts/icp";
 import { OFFER_KINDS, SELECT_CONFIRMATION, type Offer, type OfferKind, type OffersState } from "@/lib/contracts/offers";
 import { api } from "@/lib/ui/api";
 import type { WaitingInfo } from "@/lib/ui/icp-generate";
@@ -37,6 +38,8 @@ export function OffersView() {
   const [selecting, setSelecting] = useState<Offer | null>(null);
   const [selectBusy, setSelectBusy] = useState(false);
   const noticeRef = useRef<HTMLDivElement>(null);
+  // The ICP has no niche yet (offers need one). Known from the ICP itself, or from the server answering 409 "Choose your niche first".
+  const [nicheMissing, setNicheMissing] = useState(false);
 
   const refresh = useCallback(async () => {
     const s = await api.getOffers();
@@ -47,11 +50,21 @@ export function OffersView() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      await refresh();
+      const [, icp] = await Promise.all([refresh(), api.getIcp().catch(() => null)]);
+      if (icp?.current) setNicheMissing(!icp.current.criteria.niche);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     }
   }, [refresh]);
+
+  /** A 409 "Choose your niche first" is shown as the empty state with a link to the ICP, not as a generic error. */
+  const fail = useCallback((e: unknown, fallback: string) => {
+    if (e instanceof Error && e.message === NICHE_FIRST) {
+      setNicheMissing(true);
+      return;
+    }
+    setActionError(e instanceof Error ? e.message : fallback);
+  }, []);
 
   useEffect(() => {
     // Fetch on mount; state is set after the await.
@@ -77,7 +90,7 @@ export function OffersView() {
           announce({ title: "Your offers are ready", lines: res.warnings });
         }
       } catch (e) {
-        if (!cancelled) setActionError(e instanceof Error ? e.message : "We could not make the offers. Please try again.");
+        if (!cancelled) fail(e, "We could not make the offers. Please try again.");
       } finally {
         if (!cancelled) setBusy(null);
       }
@@ -99,7 +112,7 @@ export function OffersView() {
       await refresh();
       announce({ title: done, lines: res.warnings });
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : "We could not make the offers. Please try again.");
+      fail(e, "We could not make the offers. Please try again.");
     } finally {
       setBusy(null);
     }
@@ -124,7 +137,7 @@ export function OffersView() {
       announce({ title: `You selected “${offer.name}”`, lines: ["It will guide your lead generation and outreach messaging. You can select one more offer, or find companies that match your ICP."] });
     } catch (e) {
       setSelecting(null);
-      setActionError(e instanceof Error ? e.message : "We could not save your choice. Please try again.");
+      fail(e, "We could not save your choice. Please try again.");
       await refresh().catch(() => undefined); // the offers may have changed in another tab: show what is really there
     } finally {
       setSelectBusy(false);
@@ -139,7 +152,7 @@ export function OffersView() {
       await refresh();
       announce({ title: `“${offer.name}” is no longer selected`, lines: ["Your other selected offer stays."] });
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : "We could not save your choice. Please try again.");
+      fail(e, "We could not save your choice. Please try again.");
       await refresh().catch(() => undefined);
     } finally {
       setSelectBusy(false);
@@ -167,7 +180,7 @@ export function OffersView() {
         </div>
       ) : (
         <>
-          <IcpStepper step="offers" reviewEnabled={hasIcp} offersDone={selectedIds.length > 0 && !state.stale} />
+          <IcpStepper step="offers" reviewEnabled={hasIcp} nicheChosen={!nicheMissing} offersDone={selectedIds.length > 0 && !state.stale} />
           <div className="space-y-6">
             {!isAdmin ? (
               <Alert tone="info" title="View only">
@@ -194,7 +207,19 @@ export function OffersView() {
 
             {busy ? <OffersWorking what={busy.what} waiting={busy.waiting} /> : null}
 
-            {!hasIcp ? (
+            {hasIcp && nicheMissing ? (
+              <EmptyState
+                icon={FileQuestion}
+                title={NICHE_FIRST}
+                action={
+                  <Link href="/icp" className="inline-flex min-h-11 items-center rounded-control border border-primary bg-primary px-4 no-underline text-sm font-medium text-white hover:bg-secondary">
+                    Go to your ICP to choose it
+                  </Link>
+                }
+              >
+                Offers are made for one niche. Choose it on the Review step of your ICP, then come back here.
+              </EmptyState>
+            ) : !hasIcp ? (
               <EmptyState
                 icon={FileQuestion}
                 title="Finish your ICP first"

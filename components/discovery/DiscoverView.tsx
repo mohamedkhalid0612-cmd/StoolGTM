@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Building2, LoaderCircle, RefreshCw, Search, SearchX } from "lucide-react";
 import { CONFIRM_RESEARCH_TEXT, SHORTLIST_NOTICE, type Candidate, type DiscoveryState } from "@/lib/contracts/discovery";
 import type { LeadGenContext } from "@/lib/contracts/offers";
+import { NICHE_FIRST } from "@/lib/contracts/icp";
 import { api, ApiClientError } from "@/lib/ui/api";
 import {
   SEARCH_TAKES_LONG_MS,
@@ -43,6 +44,7 @@ export function DiscoverView() {
   const { isAdmin } = useSession();
   const [state, setState] = useState<DiscoveryState | null>(null);
   const [context, setContext] = useState<LeadGenContext | null>(null);
+  const [nicheMissing, setNicheMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -70,7 +72,10 @@ export function DiscoverView() {
         api.getDiscovery(),
         // 409 "Choose an offer first" is the normal "not ready" answer, not an error.
         api.getSelectedOffer().catch((e: unknown) => {
-          if (e instanceof ApiClientError && e.status === 409) return null;
+          if (e instanceof ApiClientError && e.status === 409) {
+            setNicheMissing(e.message === NICHE_FIRST);
+            return null;
+          }
           throw e;
         }),
       ]);
@@ -222,17 +227,31 @@ export function DiscoverView() {
             ) : null}
 
             {view === "not_ready" ? (
-              <EmptyState
-                icon={Building2}
-                title="Choose an offer first"
-                action={
-                  <Link href="/offers" className={LINK_PRIMARY}>
-                    Go to Offers
-                  </Link>
-                }
-              >
-                Finding companies uses your ICP and the offer you selected. Select an offer, then come back here.
-              </EmptyState>
+              nicheMissing ? (
+                <EmptyState
+                  icon={Building2}
+                  title={NICHE_FIRST}
+                  action={
+                    <Link href="/icp" className={LINK_PRIMARY}>
+                      Go to your ICP to choose it
+                    </Link>
+                  }
+                >
+                  Finding companies needs one niche. Choose it on the Review step of your ICP, make your offers, then come back here.
+                </EmptyState>
+              ) : (
+                <EmptyState
+                  icon={Building2}
+                  title="Choose an offer first"
+                  action={
+                    <Link href="/offers" className={LINK_PRIMARY}>
+                      Go to Offers
+                    </Link>
+                  }
+                >
+                  Finding companies uses your ICP and the offer you selected. Select an offer, then come back here.
+                </EmptyState>
+              )
             ) : null}
 
             {view === "ready" && state ? (
@@ -240,7 +259,12 @@ export function DiscoverView() {
                 <h2 id="ready-h" className="text-lg">
                   Ready to search
                 </h2>
-                <p className="text-sm text-muted-aa">These searches will run. They are built from your ICP&apos;s industries and countries only.</p>
+                {context?.criteria.niche ? (
+                  <p className="text-sm text-ink">
+                    Your niche: <span className="font-medium break-words">{context.criteria.niche}</span> <span className="rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 text-xs font-medium text-secondary">From you</span>
+                  </p>
+                ) : null}
+                <p className="text-sm text-muted-aa">These searches will run. They are built from your niche (or your ICP&apos;s industries) and countries only.</p>
                 {preview.length > 0 ? (
                   <ul aria-label="Searches that will run" className="space-y-2">
                     {preview.map((q) => (

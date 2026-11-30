@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, CircleCheck, ClipboardCheck, Gauge, ListChecks, MessageCircleQuestion, TriangleAlert } from "lucide-react";
-import type { IcpAnalysis, IcpVersion } from "@/lib/contracts/icp";
+import { NICHE_FIRST, type IcpAnalysis, type IcpVersion } from "@/lib/contracts/icp";
 import { SECTION_META } from "@/lib/ui/icp-sections";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
@@ -113,7 +113,7 @@ export function MissingCard({ version, analysis, canEdit, onSaved }: { version: 
 const KIND_TITLE = { must_have: "Must have", good_to_have: "Good to have", disqualifying: "Rules a company out" } as const;
 
 /** Qualification criteria built by code from the fields above. */
-export function QualificationCard({ analysis }: { analysis: IcpAnalysis }) {
+export function QualificationCard({ analysis, nicheChosen = true }: { analysis: IcpAnalysis; nicheChosen?: boolean }) {
   const kinds = ["must_have", "good_to_have", "disqualifying"] as const;
   return (
     <Card aria-labelledby="qual-heading" className="space-y-4">
@@ -141,7 +141,17 @@ export function QualificationCard({ analysis }: { analysis: IcpAnalysis }) {
           </div>
         );
       })}
-      {analysis.missing.some((m) => m.critical) ? null : (
+      {analysis.missing.some((m) => m.critical) ? null : !nicheChosen ? (
+        <div className="space-y-2 border-t border-line pt-4">
+          <button type="button" disabled aria-describedby="offers-blocked" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-primary bg-primary px-4 text-sm font-medium text-white opacity-60 disabled:cursor-not-allowed">
+            Continue to offers
+            <ArrowRight aria-hidden className="size-4" />
+          </button>
+          <p id="offers-blocked" className="text-sm text-muted-aa">
+            {NICHE_FIRST}. Pick or type your niche in the step above.
+          </p>
+        </div>
+      ) : (
         <div className="border-t border-line pt-4">
           <Link href="/offers" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-primary bg-primary px-4 no-underline text-sm font-medium text-white transition-colors hover:border-secondary hover:bg-secondary">
             Continue to offers

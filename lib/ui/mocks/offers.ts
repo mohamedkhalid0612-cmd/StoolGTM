@@ -5,7 +5,7 @@
  * "server", pricing is only ever a From you purchasing item, and an unsafe edit is refused with a plain reason.
  */
 import { delay, http, HttpResponse } from "msw";
-import { isIcpComplete, type IcpItem, type IcpVersion } from "@/lib/contracts/icp";
+import { NICHE_FIRST, isIcpComplete, type IcpItem, type IcpVersion } from "@/lib/contracts/icp";
 import {
   EditOfferInput,
   GUARANTEE_LABEL,
@@ -109,7 +109,7 @@ export function buildOffers(icp: IcpVersion, run: number, now = new Date().toISO
 /** Seeds a complete rich ICP for the Offers page. `m4d-offers` also saves the three offers; `m4d-stale` saves them for an older version and adds a newer one. */
 export function seedM4d(db: MockDb, seed: string): void {
   const f = fixtureFor("brightpath.example");
-  const make = (n: number): IcpVersion => ({ id: `icp_${n}`, version: n, criteria: f.criteria, source: "website", evidence: f.evidence, complete: true, profile: f.profile, analysis: analyse(f), created_by: db.user.email, created_at: "2026-11-24T09:00:00.000Z" });
+  const make = (n: number): IcpVersion => ({ id: `icp_${n}`, version: n, criteria: seed === "m4d-noniche" ? f.criteria : { ...f.criteria, niche: "Logistics" }, source: "website", evidence: f.evidence, complete: true, profile: f.profile, analysis: analyse(f), created_by: db.user.email, created_at: "2026-11-24T09:00:00.000Z" });
   db.icpVersions = [make(1)];
   if (seed === "m4d-offers" || seed === "m4d-stale") db.offers = buildOffers(db.icpVersions[0], 0);
   if (seed === "m4d-stale") db.icpVersions.push(make(2));
@@ -145,6 +145,7 @@ export function offersHandlers(db: MockDb, guard: (adminOnly: boolean) => Respon
       if (!parsed.success) return fail(400, "VALIDATION_FAILED" as never, "Check the request.");
       const cur = currentVersion(db);
       if (!cur) return fail(409, "CONFLICT" as never, "Finish your ICP first: it needs a customer industry and a country.");
+      if (!cur.criteria.niche) return fail(409, "CONFLICT" as never, NICHE_FIRST);
       if (process.env.NODE_ENV !== "test") await delay(900);
       db.offerRuns += 1;
       const kinds = parsed.data.kinds && parsed.data.kinds.length > 0 ? parsed.data.kinds : OFFER_KINDS;
@@ -201,6 +202,7 @@ export function offersHandlers(db: MockDb, guard: (adminOnly: boolean) => Respon
       if (denied) return denied;
       const cur = currentVersion(db);
       const offer = cur ? db.offers.find((o) => o.id === db.offerSelections[cur.version]?.[0]) : undefined;
+      if (cur && !cur.criteria.niche) return fail(409, "CONFLICT" as never, NICHE_FIRST);
       if (!cur || !offer || !cur.profile || !cur.analysis) return fail(409, "CONFLICT" as never, "Choose an offer first");
       return HttpResponse.json({ icp_version: cur.version, offer, criteria: cur.criteria, qualification: cur.analysis.qualification, profile: cur.profile });
     }),
