@@ -157,7 +157,7 @@ describe("AC44: the gate, the roles and the daily cap", () => {
 
   it("the cap is reserved before the search: a search that fails still uses an attempt", async () => {
     outcome = () => {
-      throw new DiscoveryError("The search service did not answer in time.");
+      throw new DiscoveryError("TIMEOUT", "The search service did not answer in time.");
     };
     for (let i = 0; i < DISCOVERY_RUNS_PER_DAY; i++) await startOk();
     expect((await start()).status).toBe(429);
@@ -252,7 +252,7 @@ describe("AC38 and AC42: a run produces a shortlist and starts nothing", () => {
 describe("AC45: a provider failure fails the run cleanly", () => {
   it("shows the plain message of a typed error and writes nothing else", async () => {
     outcome = () => {
-      throw new DiscoveryError("The search service did not answer in time. Please try again.");
+      throw new DiscoveryError("TIMEOUT", "The search service did not answer in time. Please try again.");
     };
     const state = await startOk();
     expect(state.run?.status).toBe("FAILED");

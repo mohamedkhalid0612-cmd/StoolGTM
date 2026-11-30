@@ -1,57 +1,17 @@
 /**
- * THE SEAM between the discovery backend and the discovery logic of WS-AI (`lib/research/discovery/`), M4b.
- *
- * STAND-IN until the WS-AI PR lands. The coordinator joins the two by replacing the stand-in section below with:
- *
- *   import { DiscoveryError, runDiscovery, type DiscoveryOutcome } from "@/lib/research/discovery/run";
- *   import { resolveDiscoverySearch, type DiscoverySearch } from "@/lib/research/discovery/provider";
- *
- * and re-exporting them (keep `setDiscoveryOverride`, tests use it), then moving the stand-in tests to the real fixtures.
- * Signatures coded against (kickoff, "Merge order inside M4b"):
- *   runDiscovery(context: LeadGenContext, search: DiscoverySearch): Promise<DiscoveryOutcome>   // { queries, candidates (ranked, no ids, <= 25), counts }
- *   resolveDiscoverySearch(env): DiscoverySearch                                                // throws ApiError 503 "Company search is not set up yet" when neither mock nor Firecrawl is set up
- *   DiscoveryError                                                                              // typed, plain-English message
- *
- * The stand-in never searches: with no override it answers "not set up" (503), exactly like production without a provider. It has no network code.
+ * THE SEAM between the discovery backend and the discovery logic of WS-AI (`lib/research/discovery/`), M4b. Joined by the coordinator.
+ * The backend calls `searchForRun()` (503 when no provider is set up, checked BEFORE the daily allowance is used) and `runDiscoveryLogic`.
+ * Tests replace both with `setDiscoveryOverride` (no provider, no network).
  */
-import type { DiscoveryCounts, DiscoveryQuery, LeadGenContext, RawSearchResult } from "@/lib/contracts";
-import type { DiscoveredCandidate } from "@/lib/domain/discovery";
+import type { LeadGenContext } from "@/lib/contracts";
+import { DiscoveryError, type DiscoveryErrorCode } from "@/lib/research/discovery/errors";
+import { resolveDiscoverySearch, type DiscoverySearch } from "@/lib/research/discovery/provider";
+import { runDiscovery, type DiscoveryOutcome } from "@/lib/research/discovery/run";
 import { ApiError } from "./errors";
 
-// ---------- STAND-IN (replace with the WS-AI exports) ----------
-
-export interface DiscoverySearch {
-  search(q: DiscoveryQuery): Promise<RawSearchResult[]>;
-}
-
-export interface DiscoveryOutcome {
-  queries: DiscoveryQuery[];
-  candidates: DiscoveredCandidate[];
-  counts: DiscoveryCounts;
-}
-
-/** A search failure with a message that is safe to show the owner. */
-export class DiscoveryError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "DiscoveryError";
-  }
-}
+export { DiscoveryError, type DiscoveryErrorCode, type DiscoverySearch, type DiscoveryOutcome };
 
 export const NOT_SET_UP = "Company search is not set up yet";
-
-export function resolveDiscoverySearch(_env: Record<string, string | undefined>): DiscoverySearch {
-  void _env;
-  throw new ApiError("AI_NOT_CONFIGURED", NOT_SET_UP);
-}
-
-export async function runDiscovery(_context: LeadGenContext, _search: DiscoverySearch): Promise<DiscoveryOutcome> {
-  void _context;
-  void _search;
-  throw new DiscoveryError("Company search is not available in this build.");
-}
-
-// ---------- END STAND-IN ----------
 
 export interface DiscoveryOverride {
   search?: DiscoverySearch;
@@ -67,7 +27,13 @@ export function setDiscoveryOverride(o: DiscoveryOverride | null): void {
 
 /** The search port for this request, or 503 when none is set up (decision 2). Checked BEFORE the daily allowance is used. */
 export function searchForRun(): DiscoverySearch {
-  return override?.search ?? resolveDiscoverySearch(process.env);
+  if (override?.search) return override.search;
+  try {
+    return resolveDiscoverySearch(process.env);
+  } catch (e) {
+    if (e instanceof DiscoveryError && e.code === "NOT_CONFIGURED") throw new ApiError("AI_NOT_CONFIGURED", NOT_SET_UP);
+    throw e;
+  }
 }
 
 export function runDiscoveryLogic(context: LeadGenContext, search: DiscoverySearch): Promise<DiscoveryOutcome> {
