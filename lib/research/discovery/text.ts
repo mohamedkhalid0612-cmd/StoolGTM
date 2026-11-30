@@ -40,6 +40,29 @@ export function stem(word: string): string {
   return w;
 }
 
+/**
+ * Plural-only stemming (companies/company, vacancies/vacancy, careers/career). No derivational endings, so "careers" never becomes "care".
+ * Used where a word list must match whole words closely (buying signals).
+ */
+export function lightStem(word: string): string {
+  const w = word;
+  if (w.length > 4 && w.endsWith("ies")) return `${w.slice(0, -3)}y`;
+  if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") && !w.endsWith("is")) return w.slice(0, -1);
+  return w;
+}
+
+/** True when the phrase occurs in the text as whole words, plural-insensitive only (see lightStem). */
+export function hasPhraseLight(text: string, phrase: string): boolean {
+  const tokens = (t: string): string[] => normalizeText(t).split(" ").filter(Boolean).map(lightStem);
+  const needle = tokens(phrase);
+  const hay = tokens(text);
+  if (needle.length === 0) return false;
+  for (let i = 0; i + needle.length <= hay.length; i++) {
+    if (needle.every((n, j) => hay[i + j] === n)) return true;
+  }
+  return false;
+}
+
 /** Words that say nothing about an industry ("services", "management", "technology"), compared after stemming. */
 const GENERIC = new Set([
   "and", "or", "of", "the", "a", "an", "for", "in", "to", "with", "service", "company", "business", "industry", "sector", "firm", "provider", "group",

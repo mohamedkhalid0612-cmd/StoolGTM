@@ -6,6 +6,8 @@
 import { MAX_QUERIES_PER_RUN, type DiscoveryQuery } from "../../contracts/discovery";
 import type { IcpInput } from "../../contracts/icp";
 import { countryName, normalizeCountryCodes } from "./countries";
+import type { IcpSignal } from "../../contracts/icp";
+import { signalQueryPhrase } from "./signals";
 import { cleanText, industryWords, stemmedTokens } from "./text";
 
 /** Letters, digits, spaces and a few harmless marks survive; quotes, colons and other search operators become spaces. */
@@ -35,8 +37,9 @@ function subjectOf(industry: string, niche: string): string {
   return (industryHasWord ? niche : `${niche} ${industry}`).slice(0, 200);
 }
 
-export function buildQueries(criteria: Pick<IcpInput, "industries" | "countries"> & { niche?: string }): DiscoveryQuery[] {
+export function buildQueries(criteria: Pick<IcpInput, "industries" | "countries"> & { niche?: string }, options: { signals?: IcpSignal[] } = {}): DiscoveryQuery[] {
   const niche = sanitizeQueryPart(criteria.niche ?? "");
+  const signalPhrase = signalQueryPhrase(options.signals);
   const seenIndustry = new Set<string>();
   const industries: Array<{ clean: string }> = [];
   for (const i of criteria.industries) {
@@ -63,7 +66,7 @@ export function buildQueries(criteria: Pick<IcpInput, "industries" | "countries"
     const key = `${i % nI}|${country}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const text = `${subjectOf(ind.clean, niche)} companies in ${countryName(country)}`.slice(0, 300);
+    const text = `${subjectOf(ind.clean, niche)} companies in ${countryName(country)}${signalPhrase ? ` ${signalPhrase}` : ""}`.slice(0, 300);
     const textKey = `${text.toLowerCase()}|${country}`;
     if (seenText.has(textKey)) continue;
     seenText.add(textKey);

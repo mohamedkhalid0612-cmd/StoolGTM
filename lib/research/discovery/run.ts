@@ -19,9 +19,11 @@ import type { LeadGenContext } from "../../contracts/offers";
 import { normalizeCountryCodes } from "./countries";
 import { DiscoveryError } from "./errors";
 import { classifyUrl, companyDomainOf, matchesExclusion, normalizeOwnDomains } from "./filter";
-import { evaluateFit, rankCandidates } from "./fit";
+import { compareRank, evaluateFit, rankCandidates } from "./fit";
 import type { DiscoverySearch } from "./provider";
 import { buildQueries } from "./query";
+import { normalizeSignals } from "./signals";
+import type { IcpSignal } from "../../contracts/icp";
 import { cleanText, normalizeText, trimAtWord } from "./text";
 
 /** A shortlist entry before the server gives it an id and the confirm-time fields. */
@@ -35,6 +37,8 @@ export interface DiscoveryOutcome {
 }
 
 export interface RunDiscoveryOptions {
+  /** The buying signals the owner chose for THIS run (0 to 2). They add a phrase to every query and rank matching companies higher; they never drop a company. */
+  signals?: IcpSignal[];
   /** Registrable domains (or URLs) of the client's own sites. The domains of the ICP's own verified profile pages are added automatically. */
   ownDomains?: string[];
 }
@@ -90,7 +94,8 @@ function plainFailure(e: unknown): DiscoveryError {
 
 export async function runDiscovery(context: LeadGenContext, search: DiscoverySearch, opts: RunDiscoveryOptions = {}): Promise<DiscoveryOutcome> {
   const criteria = context.criteria;
-  const queries = buildQueries(criteria);
+  const signals = normalizeSignals(opts.signals);
+  const queries = buildQueries(criteria, { signals });
   if (queries.length === 0) throw new DiscoveryError("NO_QUERIES", "Your ICP needs at least one industry and one country before companies can be searched.");
 
   // 1. search, one query after the other (deterministic order, a failure stops the run before more credits are used)
@@ -120,7 +125,7 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
   const own = normalizeOwnDomains([...(opts.ownDomains ?? []), ...profileDomains(context)]);
   const counts: DiscoveryCounts = { raw: looked.length, not_a_company: 0, own_domain: 0, excluded: 0, no_quote: 0, duplicates_in_run: 0, shortlisted: 0 };
   const seen = new Map<string, number>(); // domain -> index in `kept`
-  const kept: Array<Omit<DiscoveryCandidate, "rank"> & { niche_level: number }> = [];
+  const kept: Array<Omit<DiscoveryCandidate, "rank"> & { niche_level: number; signal_matches: number }> = [];
   const fitCriteria = { ...criteria, countries: normalizeCountryCodes(criteria.countries) };
 
   for (const r of looked) {
@@ -139,7 +144,7 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       continue;
     }
     const quote = trimAtWord(r.snippet, QUOTE_MAX);
-    const fit = evaluateFit({ title, snippet: quote, host: verdict.host, criteria: fitCriteria });
+    const fit = evaluateFit({ title, snippet: quote, host: verdict.host, criteria: fitCriteria, signals });
     if (quote.length < QUOTE_MIN || !fit.quote_shows_criterion) {
       counts.no_quote++;
       continue;
@@ -155,6 +160,7 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       matched_count: fit.matched_count,
       checked_count: fit.checked_count,
       niche_level: fit.niche_level,
+      signal_matches: fit.signal_matches,
     };
     const at = seen.get(verdict.domain);
     if (at === undefined) {
@@ -165,12 +171,13 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
     counts.duplicates_in_run++;
     // The best-fitting page of a domain represents it; on a tie the first page seen stays. The company keeps its first-seen position.
     const old = kept[at];
-    if (entry.niche_level > old.niche_level || (entry.niche_level === old.niche_level && entry.fit_score > old.fit_score) || (entry.niche_level === old.niche_level && entry.fit_score === old.fit_score && entry.matched_count > old.matched_count)) kept[at] = entry;
+    if (compareRank(entry, old) < 0) kept[at] = entry;
   }
 
   // 3. rank and cap
-  const candidates: DiscoveryCandidate[] = rankCandidates(kept, SHORTLIST_SIZE).map(({ niche_level, ...c }) => {
-    void niche_level; // used for the order only: the contract has no niche level field
+  const candidates: DiscoveryCandidate[] = rankCandidates(kept, SHORTLIST_SIZE).map(({ niche_level, signal_matches, ...c }) => {
+    void niche_level; // used for the order only: the contract has no niche level or signal count field
+    void signal_matches;
     return c;
   });
   counts.shortlisted = candidates.length;

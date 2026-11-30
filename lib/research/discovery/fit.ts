@@ -8,6 +8,8 @@
 import { SHORTLIST_SIZE, type FitItem } from "../../contracts/discovery";
 import type { IcpInput } from "../../contracts/icp";
 import { detectCountry, hostHasCountrySuffix, textNamesCountry } from "./countries";
+import type { IcpSignal } from "../../contracts/icp";
+import { normalizeSignals, textShowsSignal } from "./signals";
 import { cleanText, hasPhrase, industryMatcher, industryWords, matchesIndustry, tokenSet } from "./text";
 
 export interface FitInput {
@@ -15,6 +17,8 @@ export interface FitInput {
   snippet: string; // the quote
   host: string;
   criteria: Pick<IcpInput, "industries" | "countries" | "employees_min" | "employees_max"> & { niche?: string };
+  /** The buying signals chosen for this run. One fit item per signal; none = no signal criterion. */
+  signals?: IcpSignal[];
 }
 
 export interface FitResult {
@@ -27,6 +31,8 @@ export interface FitResult {
   quote_shows_criterion: boolean;
   /** 0 = no niche chosen or not matched, 1 = some words of the niche matched, 2 = the whole niche phrase matched. Ranks first; not a filter. */
   niche_level: number;
+  /** How many of the chosen buying signals the title or snippet shows (0 when none were chosen). Ranks after the niche; never a filter. */
+  signal_matches: number;
 }
 
 const NUM = "(\\d{1,3}(?:,\\d{3})+|\\d+)";
@@ -119,6 +125,15 @@ export function evaluateFit(input: FitInput): FitResult {
   const countryInQuote = criteria.countries.some((c) => textNamesCountry(input.snippet, c));
   items.push({ criterion: "country", value: clip(countryHit ?? criteria.countries.join(", ")), matched: countryHit !== null });
 
+  // buying signals (chosen for this run): one criterion each, matched when the title or the snippet carries a signal term. Never a filter.
+  const signals = normalizeSignals(input.signals);
+  let signalMatches = 0;
+  for (const sig of signals) {
+    const hit = textShowsSignal(sig, all);
+    if (hit) signalMatches++;
+    items.push({ criterion: "signal", value: sig, matched: hit });
+  }
+
   // size: only with a stated range and a stated number
   const { employees_min: min, employees_max: max } = criteria;
   if (min !== undefined && max !== undefined) {
@@ -136,6 +151,7 @@ export function evaluateFit(input: FitInput): FitResult {
     country: detectCountry(all, input.host, criteria.countries),
     quote_shows_criterion: industryInQuote || nicheInQuote || countryInQuote,
     niche_level: nicheLevel,
+    signal_matches: signalMatches,
   };
 }
 
@@ -144,16 +160,22 @@ export interface Rankable {
   matched_count: number;
   /** Optional: 2 whole niche phrase, 1 some niche words, 0 none (or no niche). */
   niche_level?: number;
+  /** Optional: how many chosen buying signals matched. */
+  signal_matches?: number;
 }
 
 /**
  * Stable rank: niche level desc (a niche match ranks above an industry-only match; all 0 without a niche), score desc, matched count desc,
  * then input order (the provider's order). Returns at most SHORTLIST_SIZE, with `rank` 1.. added.
  */
+export function compareRank(a: Rankable, b: Rankable): number {
+  return (b.niche_level ?? 0) - (a.niche_level ?? 0) || (b.signal_matches ?? 0) - (a.signal_matches ?? 0) || b.fit_score - a.fit_score || b.matched_count - a.matched_count;
+}
+
 export function rankCandidates<T extends Rankable>(list: T[], cap: number = SHORTLIST_SIZE): Array<T & { rank: number }> {
   return list
     .map((c, order) => ({ c, order }))
-    .sort((a, b) => (b.c.niche_level ?? 0) - (a.c.niche_level ?? 0) || b.c.fit_score - a.c.fit_score || b.c.matched_count - a.c.matched_count || a.order - b.order)
+    .sort((a, b) => compareRank(a.c, b.c) || a.order - b.order)
     .slice(0, Math.min(cap, SHORTLIST_SIZE))
     .map(({ c }, i) => ({ ...c, rank: i + 1 }));
 }
