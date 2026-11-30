@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Crosshair, Pencil } from "lucide-react";
 import type { IcpVersion } from "@/lib/contracts/icp";
 import { api } from "@/lib/ui/api";
-import { NICHE_HELP, buildNicheSave, initialNicheChoice, nicheOptions, type NicheChoice } from "@/lib/ui/niche";
+import { NICHE_HELP, NICHE_SPECIFIC_HINT, buildNicheSave, initialNicheChoice, nicheOptions, type NicheChoice } from "@/lib/ui/niche";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FieldError, TextField } from "@/components/ui/Field";
@@ -126,7 +126,7 @@ export function NicheCard({ version, canEdit, onSaved }: { version: IcpVersion; 
           {pick === OWN ? (
             <TextField
               label="Your niche"
-              hint="For example “cosmetic dentistry clinics”. 2 to 100 characters. It is marked From you."
+              hint={`For example “cosmetic dentistry clinics”. 2 to 100 characters. It is marked From you. ${NICHE_SPECIFIC_HINT}`}
               value={own}
               maxLength={100}
               autoComplete="off"

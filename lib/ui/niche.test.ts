@@ -7,7 +7,7 @@ import { createMockDb } from "./mocks/state";
 import { seedM4d } from "./mocks/offers";
 import { seedM4b } from "./mocks/discovery";
 import { previewQueries } from "./discovery";
-import { buildNicheSave, hasNiche, initialNicheChoice, nicheOptions, offersBlockedReason, validateNiche } from "./niche";
+import { buildNicheSave, hasNiche, isBroadNiche, initialNicheChoice, nicheOptions, offersBlockedReason, validateNiche } from "./niche";
 
 const db = createMockDb({ signedIn: true });
 const server = setupServer(...createHandlers(db));
@@ -111,5 +111,16 @@ describe("mock backend follows the niche rules", () => {
     expect(s.run?.queries.every((q) => q.text.startsWith("Logistics companies in"))).toBe(true);
     db.icpVersions = db.icpVersions.map((v) => ({ ...v, criteria: { ...v.criteria, niche: undefined } }));
     await expect(api.startDiscovery()).rejects.toMatchObject({ status: 409, message: NICHE_FIRST });
+  });
+});
+
+describe("isBroadNiche", () => {
+  it("warns for a single short or catch-all word", () => {
+    for (const n of ["startups", "Startup", "SMEs", "brands", "Logistics", "retail", "Enterprises", "  businesses "]) expect(isBroadNiche(n), n).toBe(true);
+  });
+  it("does not warn for specific niches, long single words or nothing", () => {
+    for (const n of ["dental clinics", "D2C beauty brands", "B2B software companies", "cosmetic dentistry clinics", "manufacturing"]) expect(isBroadNiche(n), n).toBe(false);
+    expect(isBroadNiche(undefined)).toBe(false);
+    expect(isBroadNiche("")).toBe(false);
   });
 });

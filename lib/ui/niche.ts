@@ -65,3 +65,17 @@ export const hasNiche = (v: Pick<IcpVersion, "criteria"> | null | undefined): bo
 export function offersBlockedReason(nicheChosen: boolean): string | null {
   return nicheChosen ? null : NICHE_FIRST;
 }
+
+export const NICHE_SPECIFIC_HINT =
+  "Be specific. A broad word like “startups” mostly finds lists and articles about startups. Names like “D2C beauty brands”, “B2B software companies” or “dental clinics” find real company websites.";
+
+const BROAD_WORDS = new Set(["startups", "startup", "business", "businesses", "companies", "company", "sme", "smes", "enterprises", "brands"]);
+
+/** A niche that is a single very broad word: one word of 10 letters or fewer, or a known catch-all word. Such a niche mostly finds lists and articles. */
+export function isBroadNiche(niche: string | undefined | null): boolean {
+  const t = (niche ?? "").trim().toLowerCase();
+  if (!t) return false;
+  const words = t.split(/\s+/);
+  if (words.length !== 1) return false;
+  return BROAD_WORDS.has(words[0]) || words[0].length <= 10;
+}
