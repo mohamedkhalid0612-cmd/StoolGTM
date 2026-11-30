@@ -135,7 +135,7 @@ export function IcpView() {
 
             {step === "info" ? (
               <>
-                <h2 ref={heading} tabIndex={-1} className="text-xl outline-none">
+                <h2 ref={heading} tabIndex={-1} className="text-[1.375rem] font-semibold tracking-[-0.02em] outline-none">
                   Business information
                 </h2>
                 {canEdit ? (
@@ -155,8 +155,15 @@ export function IcpView() {
 
             {step === "icp" ? (
               <>
-                <h2 ref={heading} tabIndex={-1} className="text-xl outline-none">
-                  Your ideal customer{view ? ` (version ${view.version}${isIcpComplete(view) ? "" : ", draft"})` : ""}
+                <h2 ref={heading} tabIndex={-1} className="text-[1.375rem] font-semibold tracking-[-0.02em] outline-none">
+                  Your ideal customer
+                  {view ? (
+                    <span className="font-medium text-muted-aa">
+                      {" "}
+                      · version {view.version}
+                      {isIcpComplete(view) ? "" : ", draft"}
+                    </span>
+                  ) : null}
                 </h2>
                 {!view ? (
                   <EmptyState
@@ -188,18 +195,18 @@ export function IcpView() {
                         {regenError}
                       </Alert>
                     ) : null}
-                    <p className="text-sm text-ink">
-                      Niche:{" "}
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] text-ink">
+                      <span className="text-muted-aa">Niche:</span>
                       {view.criteria.niche ? (
                         <>
-                          <span className="font-medium break-words">{view.criteria.niche}</span>{" "}
-                          <span className="rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 text-xs font-medium text-secondary">From you</span>
+                          <span className="font-semibold break-words">{view.criteria.niche}</span>
+                          <span className="rounded-full border border-secondary/30 bg-secondary/10 px-2.5 py-0.5 text-xs font-semibold text-secondary">From you</span>
                         </>
                       ) : (
                         <span className="text-muted-aa">not chosen yet. Choose it on the Review step. Offers need it.</span>
                       )}
                     </p>
-                    <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="grid items-start gap-4 lg:grid-cols-2">
                       {sectionsFor(view).map((s) => (
                         <IcpSectionCard
                           key={`${view.version}-${s}`}
@@ -214,7 +221,8 @@ export function IcpView() {
                         />
                       ))}
                     </div>
-                    <div>
+                    <div className="flex flex-wrap items-center justify-between gap-4 rounded-panel bg-tint px-5 py-4">
+                      <p className="text-[15px] text-ink">Checked every section? Next, choose your niche and see what is missing.</p>
                       <Button onClick={() => go("review")}>Continue to review</Button>
                     </div>
                   </>
@@ -224,7 +232,7 @@ export function IcpView() {
 
             {step === "review" && view ? (
               <>
-                <h2 ref={heading} tabIndex={-1} className="text-xl outline-none">
+                <h2 ref={heading} tabIndex={-1} className="text-[1.375rem] font-semibold tracking-[-0.02em] outline-none">
                   Review
                 </h2>
                 <NicheCard version={view} canEdit={canEdit} onSaved={(v) => void adopt(v, `Niche saved as version ${v.version}`, ["Offers have to be made again for this version."])} />
