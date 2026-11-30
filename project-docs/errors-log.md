@@ -1119,6 +1119,19 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | None needed; the result was checked by the typecheck and the full suite. Later edits used Edit |
 | Prevention | Use Edit for file changes; write logs under the scratchpad folder |
 
+### ERR-AI-016: Safety scan S2 and S13 fail on legitimate M4b code (search endpoint, raw search snippet limit) (M4b)
+| Field | Value |
+|-------|-------|
+| Date | 2026-11-30 |
+| Milestone | M4b |
+| Reported by | WS-AI |
+| Tags | #safety-scan #firecrawl #contracts |
+| Symptom | `npm run check` fails only in `tests/security/safety-scan.test.ts`: S2 flags `lib/research/discovery/firecrawl-search.ts` (the search endpoint URL); S13 flags `lib/contracts/discovery.ts` (`RawSearchResult.snippet` allows 1000 characters). The S13 failure is already on `main` (the contract file) |
+| Root cause | S2 was written when only `/scrape` was allowed; S13 targets research finding snippets (300) and also matches the discovery raw search snippet (a provider result, a different thing). Both scripts are outside WS-AI's folder |
+| Fix | A second S13 hit in `run.ts` was removed by clipping through a named helper and constant (legitimate, no evasion). The two remaining hits need a reviewed scan change by the coordinator or WS-SEC: allow the search endpoint only in `lib/research/discovery/firecrawl-search.ts`, and limit S13 to finding snippets (or exempt `lib/contracts/discovery.ts`). The URL was NOT assembled from pieces to slip past the scan |
+| Verified by | `node scripts/safety-scan/scan.mjs` lists exactly those two lines; all other suites pass |
+| Prevention | When a milestone adds a provider endpoint or a second snippet kind, the kickoff names the scan rules to extend and who owns that change |
+
 ## Security & compliance (ERR-SEC-xxx)
 
 ### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing

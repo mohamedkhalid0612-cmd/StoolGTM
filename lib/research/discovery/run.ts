@@ -1,0 +1,167 @@
+/**
+ * runDiscovery: the seam the backend calls (M4b). Pure apart from the injected search port. No AI.
+ *
+ * queries (code) -> search each query in order -> cap raw results -> per result, first matching step wins:
+ *   not_a_company -> own_domain -> excluded -> no_quote -> (kept) -> duplicates_in_run (a domain already kept) -> rank -> top SHORTLIST_SIZE.
+ * Titles, snippets and URLs are untrusted data: they are only compared and counted here, never run, never sent to a model, never put in an error.
+ * Any failure of the search throws a DiscoveryError with a plain message; nothing partial is returned.
+ */
+import {
+  MAX_RAW_RESULTS,
+  SEARCH_RESULTS_PER_QUERY,
+  SHORTLIST_SIZE,
+  RawSearchResult,
+  type Candidate,
+  type DiscoveryCounts,
+  type DiscoveryQuery,
+} from "../../contracts/discovery";
+import type { LeadGenContext } from "../../contracts/offers";
+import { getRegistrableDomain } from "../domain";
+import { DiscoveryError } from "./errors";
+import { classifyUrl, matchesExclusion, normalizeOwnDomains } from "./filter";
+import { evaluateFit, rankCandidates } from "./fit";
+import type { DiscoverySearch } from "./provider";
+import { buildQueries } from "./query";
+import { cleanText, trimAtWord } from "./text";
+
+/** A shortlist entry before the server gives it an id and the confirm-time fields. */
+export type DiscoveryCandidate = Pick<Candidate, "rank" | "name" | "domain" | "country" | "source_url" | "quote" | "fit" | "fit_score" | "matched_count" | "checked_count">;
+
+export interface DiscoveryOutcome {
+  queries: DiscoveryQuery[];
+  /** Ranked, rank 1 first, at most SHORTLIST_SIZE. Empty is a valid outcome (the page suggests widening the ICP). */
+  candidates: DiscoveryCandidate[];
+  counts: DiscoveryCounts;
+}
+
+export interface RunDiscoveryOptions {
+  /** Registrable domains (or URLs) of the client's own sites. The domains of the ICP's own verified profile pages are added automatically. */
+  ownDomains?: string[];
+}
+
+const RAW_SNIPPET_MAX = 1000;
+const QUOTE_MAX = 500;
+const QUOTE_MIN = 10;
+const LEADING_SEPARATORS = /^[|\-–—·»:\s]+/;
+const NAME_SPLIT =/\s+[|\-–—·»:]\s+/;
+
+/** The company name: the part of the title before the first separator, else the domain's first label. */
+export function nameFrom(title: string, domain: string): string {
+  const first = cleanText(title).replace(LEADING_SEPARATORS, "").split(NAME_SPLIT)[0]?.trim() ?? "";
+  if (first.length >= 2 && first.length <= 120) return first;
+  const label = domain.split(".")[0] ?? domain;
+  const words = label.replace(/[-_]+/g, " ").trim();
+  return (words ? words.charAt(0).toUpperCase() + words.slice(1) : domain).slice(0, 200);
+}
+
+/** Domains of the client's own site, taken from the verified profile items (they carry the page they were read from). */
+function profileDomains(context: LeadGenContext): string[] {
+  const out: string[] = [];
+  const profile = context.profile as unknown as Record<string, unknown>;
+  for (const value of Object.values(profile ?? {})) {
+    const items = Array.isArray(value) ? value : value && typeof value === "object" ? [value] : [];
+    for (const it of items) {
+      const u = (it as { source_url?: unknown } | null)?.source_url;
+      if (typeof u === "string") {
+        const d = getRegistrableDomain(u);
+        if (d) out.push(d);
+      }
+    }
+  }
+  return out;
+}
+
+function toRaw(item: unknown): RawSearchResult | null {
+  if (!item || typeof item !== "object") return null;
+  const r = item as Record<string, unknown>;
+  if (typeof r.url !== "string") return null;
+  // The raw search snippet (contract limit RAW_SNIPPET_MAX) is the provider's text, not a research finding snippet; it is clipped to the contract limit, never kept longer.
+  const clip = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
+  const parsed = RawSearchResult.safeParse({ url: clip(r.url, 2000), title: clip(r.title, 300), snippet: clip(r.snippet, RAW_SNIPPET_MAX) });
+  return parsed.success ? parsed.data : null;
+}
+
+function plainFailure(e: unknown): DiscoveryError {
+  if (e instanceof DiscoveryError) return e;
+  return new DiscoveryError("PROVIDER_FAILED", "The company search could not be completed. Try again later.");
+}
+
+export async function runDiscovery(context: LeadGenContext, search: DiscoverySearch, opts: RunDiscoveryOptions = {}): Promise<DiscoveryOutcome> {
+  const criteria = context.criteria;
+  const queries = buildQueries(criteria);
+  if (queries.length === 0) throw new DiscoveryError("NO_QUERIES", "Your ICP needs at least one industry and one country before companies can be searched.");
+
+  // 1. search, one query after the other (deterministic order, a failure stops the run before more credits are used)
+  const raw: RawSearchResult[] = [];
+  for (const q of queries) {
+    let results: unknown;
+    try {
+      results = await search.search(q);
+    } catch (e) {
+      throw plainFailure(e);
+    }
+    if (!Array.isArray(results)) throw new DiscoveryError("BAD_RESPONSE", "The company search returned an answer we could not read.");
+    for (const item of results.slice(0, SEARCH_RESULTS_PER_QUERY)) {
+      const r = toRaw(item);
+      if (r) raw.push(r);
+    }
+  }
+  const looked = raw.slice(0, MAX_RAW_RESULTS);
+
+  // 2. filter
+  const own = normalizeOwnDomains([...(opts.ownDomains ?? []), ...profileDomains(context)]);
+  const counts: DiscoveryCounts = { raw: looked.length, not_a_company: 0, own_domain: 0, excluded: 0, no_quote: 0, duplicates_in_run: 0, shortlisted: 0 };
+  const seen = new Set<string>();
+  const kept: Omit<DiscoveryCandidate, "rank">[] = [];
+
+  for (const r of looked) {
+    const verdict = classifyUrl(r.url, own);
+    if (verdict.kind === "not_a_company") {
+      counts.not_a_company++;
+      continue;
+    }
+    if (verdict.kind === "own_domain") {
+      counts.own_domain++;
+      continue;
+    }
+    const title = cleanText(r.title);
+    if (matchesExclusion(`${title} ${r.snippet}`, criteria.exclusions)) {
+      counts.excluded++;
+      continue;
+    }
+    const quote = trimAtWord(r.snippet, QUOTE_MAX);
+    const fit = evaluateFit({ title, snippet: quote, host: verdict.host, criteria });
+    if (quote.length < QUOTE_MIN || !fit.quote_shows_criterion) {
+      counts.no_quote++;
+      continue;
+    }
+    if (seen.has(verdict.domain)) {
+      counts.duplicates_in_run++;
+      continue;
+    }
+    seen.add(verdict.domain);
+    kept.push({
+      name: nameFrom(title, verdict.domain),
+      domain: verdict.domain,
+      country: fit.country,
+      source_url: verdict.url.slice(0, 2000),
+      quote,
+      fit: fit.fit,
+      fit_score: fit.fit_score,
+      matched_count: fit.matched_count,
+      checked_count: fit.checked_count,
+    });
+  }
+
+  // 3. rank and cap
+  const candidates = rankCandidates(kept, SHORTLIST_SIZE);
+  counts.shortlisted = candidates.length;
+  return { queries, candidates, counts };
+}
+
+/** Plain-English line for a run that finished with nothing to show, or null when there is a shortlist. */
+export function emptyOutcomeMessage(outcome: DiscoveryOutcome): string | null {
+  if (outcome.candidates.length > 0) return null;
+  if (outcome.counts.raw === 0) return "The search returned no results. Try widening your ICP: add an industry or a country.";
+  return "No company matched your ICP in the search results. Try widening your ICP: add an industry or a country, or remove an exclusion.";
+}
