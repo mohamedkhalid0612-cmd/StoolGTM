@@ -36,7 +36,7 @@ import { IcpStepper } from "@/components/icp/IcpStepper";
 import { CandidateCard } from "./CandidateCard";
 import { SignalPicker } from "./SignalPicker";
 
-const LINK_BUTTON = "inline-flex min-h-11 items-center justify-center gap-2 rounded-control border px-4 no-underline text-sm font-medium transition-colors";
+const LINK_BUTTON = "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border px-5 no-underline text-sm font-semibold transition-colors";
 const LINK_PRIMARY = `${LINK_BUTTON} border-primary bg-primary text-white hover:border-secondary hover:bg-secondary`;
 const LINK_SECONDARY = `${LINK_BUTTON} border-line bg-card text-primary hover:border-primary`;
 
