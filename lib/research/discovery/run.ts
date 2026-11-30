@@ -120,7 +120,7 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
   const own = normalizeOwnDomains([...(opts.ownDomains ?? []), ...profileDomains(context)]);
   const counts: DiscoveryCounts = { raw: looked.length, not_a_company: 0, own_domain: 0, excluded: 0, no_quote: 0, duplicates_in_run: 0, shortlisted: 0 };
   const seen = new Map<string, number>(); // domain -> index in `kept`
-  const kept: Omit<DiscoveryCandidate, "rank">[] = [];
+  const kept: Array<Omit<DiscoveryCandidate, "rank"> & { niche_level: number }> = [];
   const fitCriteria = { ...criteria, countries: normalizeCountryCodes(criteria.countries) };
 
   for (const r of looked) {
@@ -154,6 +154,7 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       fit_score: fit.fit_score,
       matched_count: fit.matched_count,
       checked_count: fit.checked_count,
+      niche_level: fit.niche_level,
     };
     const at = seen.get(verdict.domain);
     if (at === undefined) {
@@ -164,11 +165,14 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
     counts.duplicates_in_run++;
     // The best-fitting page of a domain represents it; on a tie the first page seen stays. The company keeps its first-seen position.
     const old = kept[at];
-    if (entry.fit_score > old.fit_score || (entry.fit_score === old.fit_score && entry.matched_count > old.matched_count)) kept[at] = entry;
+    if (entry.niche_level > old.niche_level || (entry.niche_level === old.niche_level && entry.fit_score > old.fit_score) || (entry.niche_level === old.niche_level && entry.fit_score === old.fit_score && entry.matched_count > old.matched_count)) kept[at] = entry;
   }
 
   // 3. rank and cap
-  const candidates = rankCandidates(kept, SHORTLIST_SIZE);
+  const candidates: DiscoveryCandidate[] = rankCandidates(kept, SHORTLIST_SIZE).map(({ niche_level, ...c }) => {
+    void niche_level; // used for the order only: the contract has no niche level field
+    return c;
+  });
   counts.shortlisted = candidates.length;
   return { queries, candidates, counts };
 }

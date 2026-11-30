@@ -6,7 +6,7 @@
 import { MAX_QUERIES_PER_RUN, type DiscoveryQuery } from "../../contracts/discovery";
 import type { IcpInput } from "../../contracts/icp";
 import { countryName, normalizeCountryCodes } from "./countries";
-import { cleanText } from "./text";
+import { cleanText, industryWords, stemmedTokens } from "./text";
 
 /** Letters, digits, spaces and a few harmless marks survive; quotes, colons and other search operators become spaces. */
 const UNSAFE_QUERY_CHARS = /[^\p{L}\p{N} &'./,()-]+/gu;
@@ -24,7 +24,19 @@ export function sanitizeQueryPart(s: string): string {
 
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
-export function buildQueries(criteria: Pick<IcpInput, "industries" | "countries">): DiscoveryQuery[] {
+/**
+ * The words that start a query. Without a niche: the industry. With a niche (the owner's one chosen focus): the niche, plus the industry only
+ * when the niche does not already carry one of the industry's words ("cosmetic dentistry clinics" already says "dental", so no industry is added).
+ */
+function subjectOf(industry: string, niche: string): string {
+  if (!niche) return industry;
+  const nicheTokens = new Set(stemmedTokens(niche));
+  const industryHasWord = industryWords(industry).some((w) => nicheTokens.has(w));
+  return (industryHasWord ? niche : `${niche} ${industry}`).slice(0, 200);
+}
+
+export function buildQueries(criteria: Pick<IcpInput, "industries" | "countries"> & { niche?: string }): DiscoveryQuery[] {
+  const niche = sanitizeQueryPart(criteria.niche ?? "");
   const seenIndustry = new Set<string>();
   const industries: Array<{ clean: string }> = [];
   for (const i of criteria.industries) {
@@ -43,6 +55,7 @@ export function buildQueries(criteria: Pick<IcpInput, "industries" | "countries"
   const want = Math.min(MAX_QUERIES_PER_RUN, nI * nC);
   const block = (nI * nC) / gcd(nI, nC); // lcm: after one block the country shifts by one, so new pairs appear
   const seen = new Set<string>();
+  const seenText = new Set<string>(); // with a niche two industries can give the same search: it is asked once
   const out: DiscoveryQuery[] = [];
   for (let i = 0; out.length < want && i < nI * nC * 2; i++) {
     const ind = industries[i % nI];
@@ -50,7 +63,11 @@ export function buildQueries(criteria: Pick<IcpInput, "industries" | "countries"
     const key = `${i % nI}|${country}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ text: `${ind.clean} companies in ${countryName(country)}`.slice(0, 300), industry: ind.clean, country });
+    const text = `${subjectOf(ind.clean, niche)} companies in ${countryName(country)}`.slice(0, 300);
+    const textKey = `${text.toLowerCase()}|${country}`;
+    if (seenText.has(textKey)) continue;
+    seenText.add(textKey);
+    out.push({ text, industry: ind.clean, country });
   }
   return out;
 }

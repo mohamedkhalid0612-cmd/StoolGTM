@@ -556,6 +556,7 @@ export function icpCorpus(icp: OffersIcp): string {
     ...items.flatMap((i) => [i.text, i.snippet ?? ""]),
     p.customer_type ? `${p.customer_type.value} ${p.customer_type.snippet ?? ""}` : "",
     ...c.industries,
+    c.niche ?? "",
     ...c.countries,
     ...c.exclusions,
     c.employees_min !== undefined ? `${c.employees_min} ${c.employees_max ?? ""}` : "",
@@ -769,6 +770,8 @@ export function buildSafeTemplate(kind: OfferKind, icp: OffersIcp, opts: { avoid
   const type = nextSafeType(opts.avoidRiskType);
   const risk = SAFE_RISK[type] ?? SAFE_RISK.REVISIONS;
   const risk_reversal = { type, description: risk.description, conditions: risk.conditions, requires_approval: true as const, label: GUARANTEE_LABEL as typeof GUARANTEE_LABEL, is_template: true };
+  // The owner's chosen niche (From you, part of the number corpus) is named in the "who it is for" part of the description.
+  const forWho = icp.criteria.niche ? ` for ${icp.criteria.niche}` : "";
   const common = { icp_version: icp.version, to_confirm: ["Add what the project covers", "Add the delivery dates", "Add your price"] };
   if (kind === "NO_BRAINER_A") {
     return {
@@ -776,7 +779,7 @@ export function buildSafeTemplate(kind: OfferKind, icp: OffersIcp, opts: { avoid
       ...common,
       name: "Focused starter project",
       headline: "A clear, well-defined first project with a safety net",
-      description: `A scoped first project built around what your customers need, delivered against a written brief. ${edit}`,
+      description: `A scoped first project${forWho} built around what your customers need, delivered against a written brief. ${edit}`,
       promise: "A scoped project delivered against a written brief.",
       customer_benefits: ["Clear scope agreed before work starts", "Work checked against the agreed brief"],
       deliverables: ["The deliverables listed in the written brief"],
@@ -793,7 +796,7 @@ export function buildSafeTemplate(kind: OfferKind, icp: OffersIcp, opts: { avoid
       ...common,
       name: "Low-risk starter package",
       headline: "A low-risk way to get started, with everything included spelled out",
-      description: `A starter package where each included item is listed up front, so you see what you get before you commit. ${edit}`,
+      description: `A starter package${forWho} where each included item is listed up front, so you see what you get before you commit. ${edit}`,
       customer_benefits: ["Everything included is listed before you start", "You know the scope before you commit"],
       deliverables: ["The items listed in the written scope"],
       limitations,
@@ -809,7 +812,7 @@ export function buildSafeTemplate(kind: OfferKind, icp: OffersIcp, opts: { avoid
     ...common,
     name: "Standard service",
     headline: "A straightforward service with a clear scope",
-    description: `The core service the business offers, with a clear scope and a fixed set of deliverables. ${edit}`,
+    description: `The core service the business offers${forWho}, with a clear scope and a fixed set of deliverables. ${edit}`,
     customer_benefits: ["A clear scope", "Predictable deliverables"],
     deliverables: ["The deliverables listed in the agreement"],
     limitations,

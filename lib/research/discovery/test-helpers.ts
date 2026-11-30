@@ -7,6 +7,7 @@ export interface CriteriaInput {
   employees_min?: number;
   employees_max?: number;
   exclusions?: string[];
+  niche?: string;
 }
 
 export function ctx(c: CriteriaInput = {}, profile: Record<string, unknown> = {}): LeadGenContext {
