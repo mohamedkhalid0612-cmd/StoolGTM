@@ -89,6 +89,15 @@ export function IcpSectionCard({
             onSaved(v);
           }}
         />
+      ) : items.length === 0 && section === "employees" && canEdit ? (
+        // The website does not say how large the customers are: offer the input right here (owner request 2026-11-30).
+        <SectionEditor
+          version={version}
+          section={section}
+          label="Your website does not say how large your customer companies are. Enter a range if you know it. This is optional."
+          submitLabel="Save company size"
+          onSaved={onSaved}
+        />
       ) : items.length === 0 ? (
         <p className="text-sm text-ink">
           Not known.{" "}

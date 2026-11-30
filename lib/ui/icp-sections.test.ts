@@ -32,6 +32,17 @@ describe("sections and badges (verified-only)", () => {
     expect(icp.analysis?.confidence.level).not.toBe("LOW");
   });
 
+  it("hides what the website did not state: no exclusions, no roles, no empty optional sections; keeps the key sections and company size (owner request 2026-11-30)", async () => {
+    const { icp } = await generateIcpAndWait({ website_url: "brightpath.example" });
+    const shown = sectionsFor(icp);
+    expect(shown).not.toContain("exclusions");
+    expect(shown).not.toContain("decision_roles");
+    for (const key of ["offering", "industries", "countries", "employees"] as const) expect(shown).toContain(key);
+    // every other shown section has a value; an empty one is not shown
+    for (const s of shown) if (!["offering", "industries", "countries", "employees"].includes(s)) expect(sectionItems(icp, s).length, s).toBeGreaterThan(0);
+    expect(shown).not.toContain("objections"); // the rich fixture has no objections: not shown
+  });
+
   it("a thin site is an incomplete draft with questions, and research stays on the older complete version", async () => {
     const r = await generateIcpAndWait({ website_url: "thin.example" });
     expect(r.icp.complete).toBe(false);

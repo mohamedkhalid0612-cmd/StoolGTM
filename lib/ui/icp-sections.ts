@@ -50,14 +50,19 @@ export const SECTION_ORDER: IcpSection[] = [
   "countries",
   "employees",
   "signals",
-  "exclusions",
   "pain_points",
   "desired_outcomes",
   "buying_triggers",
-  "decision_roles",
   "objections",
   "purchasing",
 ];
+
+/**
+ * Owner request 2026-11-30: "Who you do not serve" (exclusions) and "Who decides (roles)" are no longer shown. Their values stay in the data (exclusions still
+ * narrow the company search); they just have no card. Every other section is shown only when the website (or the owner) gave a value, except these:
+ * the three key sections, which the ICP needs, and the company size, which always offers an input when nothing is known.
+ */
+export const ALWAYS_SHOWN: readonly IcpSection[] = ["offering", "industries", "countries", "employees"];
 
 export const SECTION_META: Record<IcpSection, SectionMeta> = {
   offering: { title: "What you sell", kind: "lines", help: "Your own products and services. This is kept apart from who you sell to.", fieldLabel: "What you sell, one per line", maxItems: 10, maxChars: 300 },
@@ -96,8 +101,11 @@ export function countryName(code: string): string {
 /** The sections that apply: a consumer business has no company size and no company roles (AC47). */
 export function sectionsFor(version: IcpVersion): IcpSection[] {
   const type = version.profile?.customer_type?.value;
-  return SECTION_ORDER.filter((s) => !(type === "B2C" && (s === "employees" || s === "decision_roles")));
+  return SECTION_ORDER.filter((s) => !(type === "B2C" && s === "employees")).filter((s) => ALWAYS_SHOWN.includes(s) || sectionItems(version, s).length > 0);
 }
+
+/** The "What we still need from you" list shows only the sections that are always shown, except company size (it has its own input on its card). */
+export const ASKED_WHEN_MISSING: readonly IcpSection[] = ["offering", "industries", "countries"];
 
 const earlierFor = (version: IcpVersion, field: "industries" | "countries" | "employees" | "signals" | "exclusions", value?: string): boolean =>
   version.evidence.some((e) => e.field === field && e.basis === "inferred" && (value === undefined || e.value === undefined || e.value.toLowerCase() === value.toLowerCase()));

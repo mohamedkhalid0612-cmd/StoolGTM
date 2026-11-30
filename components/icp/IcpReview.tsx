@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowRight, CircleCheck, ClipboardCheck, Gauge, ListChecks, MessageCircleQuestion, TriangleAlert } from "lucide-react";
 import { NICHE_FIRST, type IcpAnalysis, type IcpVersion } from "@/lib/contracts/icp";
-import { SECTION_META } from "@/lib/ui/icp-sections";
+import { ASKED_WHEN_MISSING, SECTION_META } from "@/lib/ui/icp-sections";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { Alert } from "@/components/ui/States";
@@ -74,7 +74,7 @@ export function ConfidenceCard({ analysis }: { analysis: IcpAnalysis }) {
 
 /** What the site did not state and the user has not supplied. Answering a question saves a From you value as a new version. */
 export function MissingCard({ version, analysis, canEdit, onSaved }: { version: IcpVersion; analysis: IcpAnalysis; canEdit: boolean; onSaved: (v: IcpVersion) => void }) {
-  const items = [...analysis.missing].sort((a, b) => Number(b.critical) - Number(a.critical));
+  const items = analysis.missing.filter((m) => ASKED_WHEN_MISSING.includes(m.section)).sort((a, b) => Number(b.critical) - Number(a.critical));
   if (items.length === 0) {
     return (
       <Alert tone="success" title="Nothing important is missing">
