@@ -22,6 +22,8 @@ describe("discovery contract (CR-006, D-16, D-17)", () => {
   });
   it("starting takes no body and confirming needs confirm: true", () => {
     expect(StartDiscoveryInput.safeParse({}).success).toBe(true);
+    expect(StartDiscoveryInput.safeParse({ signals: ["hiring", "expansion"] }).success).toBe(true);
+    expect(StartDiscoveryInput.safeParse({ signals: ["funding"] }).success).toBe(false);
     expect(StartDiscoveryInput.safeParse({ query: "x" }).success).toBe(false);
     expect(ConfirmShortlistInput.safeParse({ confirm: true }).success).toBe(true);
     expect(ConfirmShortlistInput.safeParse({}).success).toBe(false);

@@ -16,6 +16,7 @@
  *  - discovery and confirmation write audit events with counts only (no page text, no snippets).
  */
 import { z } from "zod";
+import { IcpSignal } from "./icp";
 import { ImportRowResult } from "./status";
 
 /** Shortlist size (D-17). A hard cap: the server never keeps more than this many candidates per run. */
@@ -49,7 +50,7 @@ export const RawSearchResult = z.object({
 });
 export type RawSearchResult = z.infer<typeof RawSearchResult>;
 
-export const FitCriterion = z.enum(["industry", "country", "size", "niche"]);
+export const FitCriterion = z.enum(["industry", "country", "size", "niche", "signal"]);
 export type FitCriterion = z.infer<typeof FitCriterion>;
 
 /** One criterion of the fit: checked against the quote and the domain. `size` appears only when the ICP states a size range. */
@@ -115,6 +116,8 @@ export const DiscoveryRun = z.object({
   offer_id: z.string(),
   status: DiscoveryRunStatus,
   queries: z.array(DiscoveryQuery).max(MAX_QUERIES_PER_RUN),
+  /** The buying signals the owner chose for THIS search (owner request 2026-11-30: chosen after the offers, on the Find companies step). */
+  signals: z.array(IcpSignal).max(2).optional(),
   counts: DiscoveryCounts,
   /** Plain-English line for the page when the run failed or found nothing. */
   message: z.string().max(300).nullable(),
@@ -123,8 +126,12 @@ export const DiscoveryRun = z.object({
 });
 export type DiscoveryRun = z.infer<typeof DiscoveryRun>;
 
-/** POST /api/discovery/runs (admin). Needs a complete ICP and a selected offer (409 "Choose an offer first" otherwise). No body fields: the query comes from the ICP. */
-export const StartDiscoveryInput = z.object({}).strict();
+/**
+ * POST /api/discovery/runs (admin). Needs a complete ICP with a niche and a selected offer (409 otherwise). The query comes from the ICP; the only
+ * thing the owner adds is which buying signals to look for in this search (expansion, hiring; none is allowed). Signals are chosen HERE, after the
+ * offers, and belong to the run, so choosing them does not change the ICP and does not make the offers out of date.
+ */
+export const StartDiscoveryInput = z.object({ signals: z.array(IcpSignal).max(2).default([]) }).strict();
 export type StartDiscoveryInput = z.infer<typeof StartDiscoveryInput>;
 
 /** GET /api/discovery: the latest run with its shortlist, and how much of today's allowance is used. */

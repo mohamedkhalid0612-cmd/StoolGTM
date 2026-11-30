@@ -72,7 +72,7 @@ export function sourceHost(raw: string): string | null {
 
 // ---- Fit chips ----
 
-const CRITERION_LABEL: Record<FitItem["criterion"], string> = { industry: "Industry", country: "Country", size: "Size", niche: "Niche" };
+const CRITERION_LABEL: Record<FitItem["criterion"], string> = { industry: "Industry", country: "Country", size: "Size", niche: "Niche", signal: "Buying signal" };
 
 export interface FitChip {
   key: string;
