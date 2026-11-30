@@ -117,9 +117,9 @@ export function countsLines(c: DiscoveryCounts): string[] {
 
 export const GATE_RESULT_LABEL: Record<string, string> = {
   ACCEPTED: "Added",
-  DUPLICATE: "Duplicate, skipped",
-  SUPPRESSED: "On your do-not-contact list, skipped",
-  BLOCKED_EXISTING_CLIENT: "Existing client, skipped",
+  DUPLICATE: "Already on your list, not added again",
+  SUPPRESSED: "On your do-not-contact list, added but not researched",
+  BLOCKED_EXISTING_CLIENT: "Existing client, added but not researched",
   REJECTED_INVALID: "Could not be added",
   ON_HOLD: "On hold",
 };

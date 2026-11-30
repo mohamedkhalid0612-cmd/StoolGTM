@@ -84,6 +84,10 @@ export async function startDiscovery(ctx: SessionContext): Promise<DiscoveryStat
     throw new ApiError("CONFLICT", "Finish your ICP before finding companies: it needs at least one customer industry and one country.");
   }
   const search = searchForRun(); // 503 before anything is counted
+  const latest = await store.getLatestDiscoveryRun(ctx.org.id);
+  if (latest && latest.status === "SEARCHING" && Date.now() - new Date(latest.created_at).getTime() < SEARCH_TIMEOUT_MS) {
+    throw new ApiError("CONFLICT", "A company search is already running. Please wait for it to finish."); // writes nothing, uses no allowance
+  }
 
   // Cost guard: reserved BEFORE the search is called. The event is written first and counted afterwards, so parallel requests all count and at most
   // the allowed number get through. A refused attempt writes nothing.
@@ -101,7 +105,7 @@ export async function startDiscovery(ctx: SessionContext): Promise<DiscoveryStat
     if (!accepted) throw new DiscoveryError("BAD_RESPONSE", "The search returned something we could not use. Please try again.");
     const empty = accepted.candidates.length === 0;
     const saved = await store.finishDiscoveryRun(ctx.org.id, run.id, {
-      status: empty ? "FAILED" : "SHORTLISTED",
+      status: "SHORTLISTED",
       queries: accepted.queries,
       counts: accepted.counts,
       message: empty ? "No companies matched your ICP. Try widening it: add an industry or a country." : null,
@@ -147,22 +151,26 @@ async function confirmResponse(store: Store, orgId: string, runId: string): Prom
 export async function confirmDiscovery(ctx: SessionContext, runId: string): Promise<ConfirmResponse> {
   const { store } = await getDeps();
   const run = await loadRun(ctx, store, runId);
-  if (run.status === "CONFIRMED") return confirmResponse(store, ctx.org.id, run.id); // second confirm: nothing starts twice
-  if (run.status !== "SHORTLISTED") throw new ApiError("CONFLICT", "There is no shortlist to confirm.");
-  if (isStale(run, await currentSelection(ctx))) throw new ApiError("CONFLICT", STALE_MESSAGE);
-
+  if (run.status !== "SHORTLISTED" && run.status !== "CONFIRMED") throw new ApiError("CONFLICT", "There is no shortlist to confirm.");
+  if (run.status === "SHORTLISTED") {
+    if (isStale(run, await currentSelection(ctx))) throw new ApiError("CONFLICT", STALE_MESSAGE);
+    if (toConfirm(await store.listCandidates(ctx.org.id, run.id)).length === 0) throw new ApiError("CONFLICT", "There are no companies to confirm: every company was removed or none was found.");
+    if (!(await store.claimDiscoveryConfirm(ctx.org.id, run.id))) return confirmResponse(store, ctx.org.id, run.id); // another confirmation won
+  }
+  // Read the candidates AFTER the claim, so a company removed a moment ago is seen as removed. A run that is already CONFIRMED but still has
+  // companies the gates have not decided (an earlier confirm failed half way) is finished here; a finished run starts nothing twice.
   const todo = toConfirm(await store.listCandidates(ctx.org.id, run.id));
-  if (todo.length === 0) throw new ApiError("CONFLICT", "Every company was removed, so there is nothing to confirm.");
-  if (!(await store.claimDiscoveryConfirm(ctx.org.id, run.id))) return confirmResponse(store, ctx.org.id, run.id); // another confirmation won
+  if (todo.length === 0) return confirmResponse(store, ctx.org.id, run.id);
 
   const today = new Date().toISOString().slice(0, 10);
   const rows = await decideAndStore(store, ctx, todo.map((c) => ({ raw: candidateToRawRow(c, today) })));
   let started = 0;
+  const stillKept = new Set((await store.listCandidates(ctx.org.id, run.id)).filter((x) => !x.removed).map((x) => x.id)); // a removal that landed during the claim is honoured
   for (const [i, c] of todo.entries()) {
     const row = rows[i];
     const created = createdCompany(row.result) && row.company_id ? row.company_id : null;
     let researchStarted = false;
-    if (row.result === "ACCEPTED" && created) {
+    if (row.result === "ACCEPTED" && created && stillKept.has(c.id)) {
       try {
         await startResearch(ctx, created); // the same rules and caps as a research started by hand
         researchStarted = true;

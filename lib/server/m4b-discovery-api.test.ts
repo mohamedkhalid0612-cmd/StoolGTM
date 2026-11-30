@@ -240,12 +240,20 @@ describe("AC38 and AC42: a run produces a shortlist and starts nothing", () => {
     expect(store.discoveryRuns).toHaveLength(1);
   });
 
-  it("an empty result is a FAILED run with advice to widen the ICP", async () => {
+  it("an empty result is a finished, empty shortlist with advice to widen the ICP (the page shows 'No companies found')", async () => {
     outcome = () => outcomeOf([]);
     const state = await startOk();
-    expect(state.run?.status).toBe("FAILED");
+    expect(state.run?.status).toBe("SHORTLISTED");
     expect(state.run?.message).toMatch(/widen/i);
     expect(state.candidates).toEqual([]);
+    expect((await confirm(state.run!.id)).status).toBe(409); // nothing to confirm, nothing created
+    expect(store.companies).toHaveLength(0);
+  });
+
+  it("a candidate whose source URL is not http(s), or carries credentials, is dropped", async () => {
+    outcome = () => outcomeOf([cand(1, "good-one.example"), cand(2, "bad-one.example", { source_url: "javascript:alert(1)" }), cand(3, "bad-two.example", { source_url: "https://user:pw@bad-two.example/about" })]);
+    const state = await startOk();
+    expect(state.candidates.map((c) => c.domain)).toEqual(["good-one.example"]);
   });
 });
 

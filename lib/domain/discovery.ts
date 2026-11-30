@@ -76,6 +76,7 @@ export function acceptOutcome(raw: { queries: unknown; candidates: unknown; coun
   for (const c of input) {
     const parsed = shape.safeParse({ ...pick(c), rank: 1 }); // the rank is renumbered below
     if (!parsed.success) continue;
+    if (!/^https?:\/\/\S+$/i.test(parsed.data.source_url) || /^https?:\/\/[^/]*@/i.test(parsed.data.source_url)) continue; // http(s) only, no credentials
     const domain = parsed.data.domain.toLowerCase();
     if (seen.has(domain)) continue;
     seen.add(domain);

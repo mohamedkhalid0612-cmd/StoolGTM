@@ -143,7 +143,7 @@ export const SetCandidateRemovedInput = z.object({ removed: z.boolean() }).stric
 export type SetCandidateRemovedInput = z.infer<typeof SetCandidateRemovedInput>;
 
 /** The confirmation text the page shows next to the button (research uses credits). */
-export const CONFIRM_RESEARCH_TEXT = "Research will start for the companies that are not removed. Each one uses research credits, and companies that are already your clients, suppressed or duplicates are skipped.";
+export const CONFIRM_RESEARCH_TEXT = "Research will start for the companies that are not removed. Each one uses research credits, companies already on your list are not added again, and clients and do-not-contact companies are added but not researched.";
 
 /** POST /api/discovery/runs/[id]/confirm (admin). `confirm` must be true. The server creates companies through the gates and starts research for those it created. */
 export const ConfirmShortlistInput = z.object({ confirm: z.literal(true) }).strict();
