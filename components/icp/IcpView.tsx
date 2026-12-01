@@ -196,7 +196,8 @@ export function IcpView() {
                         {regenError}
                       </Alert>
                     ) : null}
-                        <div className="grid items-start gap-4 lg:grid-cols-2">
+                        <NicheCard version={view} canEdit={canEdit} onSaved={(v) => void adopt(v, `Niche saved as version ${v.version}`, ["Offers have to be made again for this version."])} />
+                    <div className="grid items-start gap-4 lg:grid-cols-2">
                       {sectionsFor(view).map((s) => (
                         <IcpSectionCard
                           key={`${view.version}-${s}`}
@@ -226,7 +227,6 @@ export function IcpView() {
                   Review
                 </h2>
                 <RequiredChecklist criteria={view.criteria} />
-                <NicheCard version={view} canEdit={canEdit} onSaved={(v) => void adopt(v, `Niche saved as version ${v.version}`, ["Offers have to be made again for this version."])} />
                 {analysis ? (
                   <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
                     <ConfidenceCard analysis={analysis} />
