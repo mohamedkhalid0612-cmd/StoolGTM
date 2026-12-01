@@ -1275,6 +1275,18 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | Match on the path relative to the project root |
 | Prevention | Never filter files by a pattern on an absolute path in a test; always `relative(ROOT, file)` first |
 
+### ERR-SEC-011: Session started before the mentions contract was on origin/main; one sed edit silently changed nothing, CR-008
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-01 |
+| Milestone | CR-008 Phase 1 |
+| Reported by | WS-SEC |
+| Tags | #git #worktree #sed #windows |
+| Symptom | `lib/contracts/mentions.ts` and `project-docs/cr008-kickoff.md` did not exist in the new worktree (branch cut from the commit before the contract commit); a `sed -i` meant to shorten a regex printed nothing and changed nothing |
+| Root cause | The worktree was created one commit before the coordinator's contract commit landed on origin/main; the sed pattern contained `[(\.\]?` which the shell and sed escaping did not match |
+| Fix | `git fetch` and `git merge --ff-only origin/main`; the regex stayed as written (it was already correct) and was verified by the fixture tests |
+| Prevention | After `git fetch`, check that the contract file named in the brief exists before writing code; never rely on `sed` for regex edits (use the Edit tool, ERR-CO-035) and check the result with grep |
+
 
 ## QA & test infrastructure (ERR-QA-xxx)
 

@@ -111,6 +111,42 @@ for (const f of codeFiles) {
   }
 }
 
+// Rule S14 (CR-008 Phase 1): no page of a social platform is ever fetched, and social hosts are named only in the reviewed places.
+// Research may SEARCH for public mentions (the search provider returns the engine's own snippet) but never READ a social page.
+//   a) No `fetch(` anywhere (code or tests) whose arguments name a social host.
+//   b) Code that decides what to keep (lib/research/mentions/** and lib/contracts/mentions.ts) names social hosts as DATA (classifier and constants)
+//      and makes no network call at all: no fetch, XMLHttpRequest, axios, http(s).request, WebSocket, EventSource, sendBeacon.
+//   c) Non-test code outside the reviewed list below does not name a social host at all (a hard-coded fetch target is the thing to prevent).
+// Reviewed list (each entry is a place that holds hosts as data, never as a fetch target; add one only with a coordinator review):
+//   lib/research/discovery/**   the search provider module and the company-only filter lists (M4b, D-15)
+//   lib/research/mentions/**    the classifier and constants of the mentions step (CR-008)
+//   lib/contracts/mentions.ts   PLATFORM_HOSTS (CR-008)
+// Comments are ignored (a comment may say what is forbidden). Test files may name hosts as fixtures but still fail (a).
+const SOCIAL_HOST = /(?<![A-Za-z0-9-])(?:linkedin\.com|instagram\.com|twitter\.com|facebook\.com|youtube\.com|youtube-nocookie\.com|youtu\.be|lnkd\.in|fb\.com)(?![A-Za-z0-9-])|(?<=["'`/\s@(])(?:www\.)?x\.com(?![A-Za-z0-9-])/i;
+const SOCIAL_NAMING_ALLOWED = /^(lib\/research\/discovery\/|lib\/research\/mentions\/|lib\/contracts\/mentions\.ts$)/;
+const MENTIONS_CODE = /^(lib\/research\/mentions\/|lib\/contracts\/mentions\.ts$)/;
+const NETWORK_CALL = /\b(?:fetch|axios|XMLHttpRequest|WebSocket|EventSource)\b\s*[(.]?|\bnavigator\s*\.\s*sendBeacon\b|\bhttps?\s*\.\s*(?:request|get)\s*\(|from\s+["']node:https?["']|require\(\s*["']node:https?["']\s*\)/;
+const allCodeFiles = files.filter((f) => /\.(ts|tsx|js|mjs)$/.test(f) && !rel(f).startsWith("scripts/safety-scan/"));
+for (const f of allCodeFiles) {
+  const r = rel(f);
+  const text = stripCodeComments(readFileSync(f, "utf8"));
+  const isTest = /\.test\.tsx?$/.test(r) || r.startsWith("tests/");
+  if (/\bfetch\b/.test(text)) {
+    for (const m of text.matchAll(/\bfetch\s*\(/g)) {
+      if (SOCIAL_HOST.test(callArgs(text, m.index + m[0].length - 1))) {
+        add("S14 no fetch of a social host", f, "a fetch( call names a social platform host");
+        break;
+      }
+    }
+  }
+  if (MENTIONS_CODE.test(r) && !isTest && NETWORK_CALL.test(text)) {
+    add("S14 mentions code makes no network call", f, "the mentions step reads search results through the port only; it never calls fetch, axios, a socket or an http client");
+  }
+  if (!isTest && !SOCIAL_NAMING_ALLOWED.test(r) && SOCIAL_HOST.test(text)) {
+    add("S14 social hosts only in reviewed modules", f, "a social platform host is named outside lib/research/discovery, lib/research/mentions and lib/contracts/mentions.ts");
+  }
+}
+
 // Rule S12 (M3): run-log writers never put page text in a log entry (FR-LOG-5, hard rule "run logs never hold page text").
 // Honest scope: a heuristic. It reads every call of appendLog(...) and every insert/upsert into run_log_entries in
 // non-test code and fails when the argument names a page-content field (markdown, html, content, body, text,
@@ -253,4 +289,4 @@ if (violations.length) {
   for (const v of violations) console.error(`  [${v.rule}] ${v.file}: ${v.detail}`);
   process.exit(1);
 }
-console.log(`Safety scan passed: ${files.length} files checked against rules S1–S13.`);
+console.log(`Safety scan passed: ${files.length} files checked against rules S1–S14.`);
