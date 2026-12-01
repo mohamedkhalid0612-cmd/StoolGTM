@@ -13,7 +13,8 @@ import type { RowFlag } from "@/lib/contracts/company";
 import { nameTokens, namesAreSimilar } from "./normalize";
 
 /** Markets whose rules the product has researched (PRD §14.2: UK, US, Germany). Any other country is held. */
-export const KNOWN_REGIONS: ReadonlySet<string> = new Set(["GB", "US", "DE"]);
+// IN, AE and MY were added on 2026-11-30 at the owner's request (P-39): research reads company websites only, no personal data.
+export const KNOWN_REGIONS: ReadonlySet<string> = new Set(["GB", "US", "DE", "IN", "AE", "MY"]);
 
 /** `shop.marigold.example` -> [`shop.marigold.example`, `marigold.example`, `example`]. */
 export function domainSuffixes(domain: string): string[] {
