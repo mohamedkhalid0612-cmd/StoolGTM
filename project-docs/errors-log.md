@@ -821,6 +821,19 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | None yet: 375 and 768 screenshots still to take with the pane visible |
 | Prevention | Take all three widths while the pane is visible |
 
+### ERR-FE-017: CR-008 contract and kickoff not on origin/main when the FE branch was cut
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-01 |
+| Milestone | CR-008 |
+| Reported by | WS-FE |
+| Tags | #frontend #git #tooling |
+| Symptom | `lib/contracts/mentions.ts` and `project-docs/cr008-kickoff.md` were missing after branching from origin/main; a multi-file bash heredoc also failed (same as ERR-BE-001) |
+| Root cause | The contract commit d6fb83c exists only on `ws/fe/m1b-landing-and-restyle`, not on main |
+| Fix | Took the two files from d6fb83c unchanged (identical content merges cleanly); files written with the Write tool |
+| Prevention | Coordinator merges the contract commit to main before starting workstreams |
+| Related | ERR-BE-001 |
+
 ## Backend API + DB (ERR-BE-xxx)
 
 ### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote

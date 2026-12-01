@@ -24,6 +24,7 @@ import {
 } from "@/lib/contracts/company";
 import { LatestRun, RunDetail, RunSummary } from "@/lib/contracts/run";
 import { FindingList, ScoreResult, type ResolutionInput } from "@/lib/contracts/evidence";
+import { MentionList } from "@/lib/contracts/mentions";
 import type { CompanyStatus } from "@/lib/contracts/status";
 
 export type ClientErrorCode = ApiError["error"]["code"] | "NETWORK" | "INVALID_RESPONSE";
@@ -150,6 +151,8 @@ export const api = {
 
   // ---- Milestone 4: findings, score, conflict resolution (route table: lib/contracts/evidence.ts) ----
   /** Findings of the latest finished run. Another organization's company is a 404. */
+  /** CR-008: the social links and public mentions the latest finished run collected (company level; links and search snippets only). */
+  getMentions: (companyId: string) => request("GET", `/api/companies/${encodeURIComponent(companyId)}/mentions`, MentionList),
   getFindings: (companyId: string) => request("GET", `/api/companies/${encodeURIComponent(companyId)}/findings`, FindingList),
   getScore: (companyId: string) => request("GET", `/api/companies/${encodeURIComponent(companyId)}/score`, ScoreResult),
   /** Admin and reviewer only. 409 when nothing is left to resolve. Returns the new score. */
