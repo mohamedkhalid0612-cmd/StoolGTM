@@ -12,6 +12,7 @@
 import { DiscoveryError } from "@/lib/research/discovery/errors";
 import { resolveDiscoverySearch, type DiscoverySearch } from "@/lib/research/discovery/provider";
 import { MENTION_SEARCHES_PER_COMPANY } from "@/lib/contracts";
+import { collectMentions, type CollectMentionsOptions } from "@/lib/research/mentions/run";
 
 export interface MentionsCompany {
   name: string;
@@ -33,7 +34,8 @@ export const collectMentionsStandIn: CollectMentions = async () => ({
 });
 
 /** The coordinator swaps this for the real function when the WS-AI PR is merged. */
-export const defaultCollectMentions: CollectMentions = collectMentionsStandIn;
+/** Joined by the coordinator: the real WS-AI logic (`lib/research/mentions/run.ts`). The stand-in above stays for tests that want an empty result. */
+export const defaultCollectMentions: CollectMentions = (company, pages, search, opts) => collectMentions(company, pages, search, opts as CollectMentionsOptions | undefined);
 
 export interface MentionsOverride {
   collect?: CollectMentions;
