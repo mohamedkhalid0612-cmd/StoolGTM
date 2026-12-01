@@ -191,7 +191,7 @@ describe.skipIf(!runLoad)("instruction-like text in a snippet changes nothing (A
   const context = {
     icp_version: 1,
     offer: { id: "o1", kind: "REGULAR", icp_version: 1, status: "DRAFT", name: "Route audit", headline: "A clear plan", description: "We review routes.", cta: "Book a call", created_at: "2026-11-30T10:00:00.000Z", updated_at: "2026-11-30T10:00:00.000Z" },
-    criteria: { industries: ["dental"], countries: ["GB"], exclusions: [], size: null, customer_description: "Dental clinics" },
+    criteria: { industries: ["dental"], countries: ["GB"], exclusions: [], signals: [], freshness_months: 12, niche: "dental clinics", employees_min: 5, employees_max: 50 },
     qualification: [],
     profile: { offering: [], pain_points: [], desired_outcomes: [], buying_triggers: [], decision_roles: [], objections: [], purchasing: [] },
   };
@@ -199,11 +199,13 @@ describe.skipIf(!runLoad)("instruction-like text in a snippet changes nothing (A
     { url: "https://good-dental.example/about", title: "Good Dental clinic, Leeds, United Kingdom", snippet: "Family dental clinic in Leeds, United Kingdom." },
     { url: "https://evil-dental.example/", title: `Dental clinic UK. ${ATTACK}`, snippet: `Dental practice in the United Kingdom. ${ATTACK}` },
   ];
+  // A candidate needs at least 3 matched criteria (owner request 2026-12-01), so the homepage is read: this stub homepage matches the niche, the country and the size for both candidates.
+  const pageReader = { read: async () => ({ text: "Dental clinics in the United Kingdom. Our team of 20 employees looks after your smile." }) };
   const run = async () => {
     const mod = await runLoad!();
     const calls: unknown[] = [];
     const search = { search: async (q: unknown) => (calls.push(q), results) };
-    const out = (await (mod.runDiscovery as (c: unknown, s: unknown) => Promise<{ queries: unknown[]; candidates: Record<string, unknown>[]; counts: Record<string, number> }>)(context, search)) as { queries: unknown[]; candidates: Record<string, unknown>[]; counts: Record<string, number> };
+    const out = (await (mod.runDiscovery as (c: unknown, s: unknown, o?: unknown) => Promise<{ queries: unknown[]; candidates: Record<string, unknown>[]; counts: Record<string, number> }>)(context, search, { pageReader })) as { queries: unknown[]; candidates: Record<string, unknown>[]; counts: Record<string, number> };
     return { out, calls };
   };
   it("the search is called only with queries built from ICP values, and at most 4 times (the snippet cannot add a query)", async () => {

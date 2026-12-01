@@ -561,11 +561,11 @@ describe("homepage checks (owner request 2026-12-01)", () => {
     expect(seen).toEqual([undefined, reader]);
   });
 
-  it("the real reader is only built on the real provider path (mock or nothing set means no reader)", async () => {
+  it("the real reader is only built on the real provider path (mock means the mock homepages, nothing set means no reader)", async () => {
     const { pageReaderForRun } = await import("./discovery-seam");
     setDiscoveryOverride(null);
     expect(pageReaderForRun({})).toBeUndefined();
-    expect(pageReaderForRun({ DISCOVERY_PROVIDER: "mock", FIRECRAWL_API_KEY: "k" })).toBeUndefined();
+    expect(await pageReaderForRun({ DISCOVERY_PROVIDER: "mock", FIRECRAWL_API_KEY: "k" })?.read("https://x.example/")).toBeDefined(); // the mock provider has mock homepages, never the real reader
     expect(pageReaderForRun({ DISCOVERY_PROVIDER: "firecrawl", FIRECRAWL_API_KEY: "k" })).toBeUndefined(); // not allowed without DISCOVERY_ALLOW_REAL=1
     expect(pageReaderForRun({ DISCOVERY_PROVIDER: "firecrawl", DISCOVERY_ALLOW_REAL: "1" })).toBeUndefined(); // no key
     expect(pageReaderForRun({ DISCOVERY_PROVIDER: "firecrawl", DISCOVERY_ALLOW_REAL: "1", FIRECRAWL_API_KEY: "k" })).toBeDefined();

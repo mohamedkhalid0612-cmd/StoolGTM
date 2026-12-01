@@ -8,6 +8,7 @@ import { createDiscoveryPageReader, type PageReader } from "./discovery-page-rea
 import { DiscoveryError, type DiscoveryErrorCode } from "@/lib/research/discovery/errors";
 import { resolveDiscoverySearch, type DiscoverySearch } from "@/lib/research/discovery/provider";
 import { runDiscovery, type DiscoveryOutcome } from "@/lib/research/discovery/run";
+import { createMockPageReader } from "@/lib/research/discovery/mock";
 import { ApiError } from "./errors";
 
 export { DiscoveryError, type DiscoveryErrorCode, type DiscoverySearch, type DiscoveryOutcome };
@@ -51,6 +52,7 @@ export type RunOptions = { signals?: IcpSignal[]; pageReader?: PageReader };
  */
 export function pageReaderForRun(env: Record<string, string | undefined> = process.env): PageReader | undefined {
   if (override && "pageReader" in override) return override.pageReader ?? undefined;
+  if ((env.DISCOVERY_PROVIDER ?? "").trim().toLowerCase() === "mock") return createMockPageReader(); // the mock provider has mock homepages (the search provider guard already refused the mock in production)
   const key = (env.FIRECRAWL_API_KEY ?? "").trim();
   if ((env.DISCOVERY_PROVIDER ?? "").trim().toLowerCase() !== "firecrawl" || env.DISCOVERY_ALLOW_REAL !== "1" || !key) return undefined;
   return createDiscoveryPageReader({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit) });
