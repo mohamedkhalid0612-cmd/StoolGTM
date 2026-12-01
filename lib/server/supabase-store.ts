@@ -12,12 +12,13 @@ import { cookies } from "next/headers";
 import { IcpAnalysis, IcpDraftInput, IcpInput, IcpProfile, ImportCounts, type CompanyStatus, type HoldReason, type ImportRow, type ImportSummary, type ListEntry, type Role, type RowFlag } from "@/lib/contracts";
 import type { Candidate, DiscoveryCounts, DiscoveryRun, IcpSignal, OfferKind } from "@/lib/contracts";
 import type { IcpRow } from "@/lib/domain/icp";
+import type { MentionsSnapshot } from "@/lib/domain/mentions";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
 import { readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { Deps } from "./deps";
 import { ApiError } from "./errors";
-import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4bStore, M4dStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
+import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4bStore, M4dStore, MentionsStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
   const v = process.env[name];
@@ -729,6 +730,58 @@ const candidateOf = (r: Record<string, unknown>): Candidate => ({
  * Milestone 4b: discovery runs and candidates. Users only READ these tables; every write is made with the SERVICE role scoped by the
  * verified organization id (migration `20261201010000_be_m4b_discovery.sql`).
  */
+/**
+ * CR-008: public mentions and the company's own social links. Users only READ these tables; every write is made with the SERVICE role
+ * scoped by the verified organization id (ERR-CO-025). SQL in `20261202010000_be_cr008_mentions.sql`.
+ */
+function createMentionsMethods(): MentionsStore {
+  const db = serviceClient;
+  return {
+    async replaceMentions(orgId, companyId, runId, data) {
+      // The run must belong to this organization and company (rows carry all three ids; a forged run id is refused here).
+      const run = await db().from("research_runs").select("id").eq("org_id", orgId).eq("company_id", companyId).eq("id", runId).maybeSingle();
+      if (run.error) fail("replaceMentions.run", run.error);
+      if (!run.data) throw new Error("run does not belong to this organization and company");
+      const delM = await db().from("company_mentions").delete().eq("org_id", orgId).eq("run_id", runId);
+      if (delM.error) fail("replaceMentions.deleteMentions", delM.error);
+      const delL = await db().from("company_social_links").delete().eq("org_id", orgId).eq("run_id", runId);
+      if (delL.error) fail("replaceMentions.deleteLinks", delL.error);
+      if (data.mentions.length > 0) {
+        const rows = data.mentions.map((m, i) => ({ org_id: orgId, company_id: companyId, run_id: runId, platform: m.platform, source_url: m.source_url, title: m.title, snippet: m.snippet, retrieved_at: m.retrieved_at, rank: i }));
+        const ins = await db().from("company_mentions").insert(rows);
+        if (ins.error) fail("replaceMentions.insertMentions", ins.error);
+      }
+      if (data.social_links.length > 0) {
+        const rows = data.social_links.map((l) => ({ org_id: orgId, company_id: companyId, run_id: runId, platform: l.platform, url: l.url, found_on: l.found_on }));
+        const ins = await db().from("company_social_links").insert(rows);
+        if (ins.error) fail("replaceMentions.insertLinks", ins.error);
+      }
+    },
+
+    async loadMentions(orgId, companyId) {
+      const latest = await db().from("research_runs").select("id").eq("org_id", orgId).eq("company_id", companyId).not("status", "in", `(${ACTIVE.join(",")})`).order("created_at", { ascending: false }).limit(1);
+      if (latest.error) fail("loadMentions.run", latest.error);
+      const runId = (latest.data?.[0]?.id as string | undefined) ?? null;
+      if (!runId) return { runId: null, links: [], mentions: [], stepCode: null };
+      const [m, l, step] = await Promise.all([
+        db().from("company_mentions").select("id, company_id, run_id, platform, source_url, title, snippet, retrieved_at, rank").eq("org_id", orgId).eq("run_id", runId).order("rank", { ascending: true }).limit(50),
+        db().from("company_social_links").select("platform, url, found_on").eq("org_id", orgId).eq("run_id", runId).limit(50),
+        db().from("run_log_entries").select("details").eq("org_id", orgId).eq("run_id", runId).eq("event", "mentions").order("id", { ascending: false }).limit(1),
+      ]);
+      if (m.error) fail("loadMentions.mentions", m.error);
+      if (l.error) fail("loadMentions.links", l.error);
+      if (step.error) fail("loadMentions.step", step.error);
+      const details = step.data?.[0]?.details as Record<string, unknown> | undefined;
+      return {
+        runId,
+        links: (l.data ?? []) as MentionsSnapshot["links"],
+        mentions: (m.data ?? []) as MentionsSnapshot["mentions"],
+        stepCode: typeof details?.code === "string" ? details.code : null,
+      };
+    },
+  };
+}
+
 function createM4bMethods(): M4bStore {
   const db = serviceClient;
   return {
@@ -972,6 +1025,7 @@ export function createStore(): Store {
     ...createM4Methods(),
     ...createM4dMethods(),
     ...createM4bMethods(),
+    ...createMentionsMethods(),
 
     async audit(event: AuditEvent) {
       try {

@@ -924,6 +924,20 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Code goes in with Write or Edit only |
 | Related | ERR-BE-005, ERR-CO-018 |
 
+### ERR-BE-008: CR-008 contract and kickoff were not on main; shell edit scripts failed again (CR-008)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-01 |
+| Milestone | CR-008 Phase 1 |
+| Reported by | WS-BE |
+| Tags | #tooling #shell #git #handover |
+| Symptom | `lib/contracts/mentions.ts` and `project-docs/cr008-kickoff.md` did not exist in a branch cut from origin/main; then `python3` was not found and a `node -e` string with backticks failed (bash syntax error); `/tmp` paths differ between bash and node on Windows |
+| Where | Start of the WS-BE session, and the fake-store and domain edits |
+| Root cause | The coordinator's "CR-008 Phase 1: mentions contract and kickoff pack" commit (d6fb83c) sat on `ws/fe/m1b-landing-and-restyle`, not on main; shell edit scripts again (ERR-BE-001, 005, 007) |
+| Fix | Cherry-picked only d6fb83c onto the branch (its diff is the contract, the contract test and the kickoff, so the coordinator's later merge of that commit is a no-op); all code edits with Write and Edit |
+| Prevention | Coordinator: merge the contract commit to main before starting workstream sessions. Everyone: Write and Edit only, no inline scripts |
+| Related | ERR-BE-007, ERR-CO-018 |
+
 ## Research & AI pipeline (ERR-AI-xxx)
 
 ### ERR-AI-001: `npm ci` exceeds the 2-minute tool timeout in a fresh worktree

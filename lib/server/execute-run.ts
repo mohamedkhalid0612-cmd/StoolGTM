@@ -17,6 +17,7 @@ import { systemClock, type Clock } from "@/lib/research/rate-limit";
 import type { FetchLike } from "@/lib/research/robots";
 import { executeRun as realExecuteRun } from "@/lib/research/run-executor";
 import { ApiError } from "./errors";
+import { withMentions } from "./mentions-step";
 
 /** What the executor needs besides the store: the page reader, the robots reader and the clock (and, from M4, an extractor). */
 export interface ExecuteRunDeps {
@@ -75,7 +76,9 @@ export type ExecuteRun = (runId: string, store: RunStorePort, deps: ExecuteRunDe
 
 /** The real portable executor (lib/research/run-executor.ts, WS-AI), used in development by the in-process dispatcher (joined by the coordinator at the M3 merge). */
 export const defaultExecuteRun: ExecuteRun = async (runId, store, deps) => {
-  await realExecuteRun(runId, store, deps);
+  // CR-008: the public-mentions step runs just before the run is finished (see mentions-step.ts); the portable executor is unchanged.
+  const wired = withMentions(store, deps);
+  await realExecuteRun(runId, wired.store, wired.deps);
 };
 
 let executeOverride: ExecuteRun | null = null;

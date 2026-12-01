@@ -9,6 +9,7 @@ import type { Candidate, DiscoveryCounts, DiscoveryRun, IcpSignal, ImportRowResu
 import type { DiscoveredCandidate } from "@/lib/domain/discovery";
 import type { IcpRow } from "@/lib/domain/icp";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
+import type { MentionsSnapshot, MentionsToSave } from "@/lib/domain/mentions";
 import type { RunLogRow, RunRow } from "@/lib/domain/run";
 
 export interface AuthUser {
@@ -288,7 +289,20 @@ export interface M4bStore {
   recordCandidateOutcome(orgId: string, candidateId: string, outcome: CandidateOutcome): Promise<void>;
 }
 
-export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore {
+// ---------- CR-008 (public mentions) ----------
+
+/**
+ * Public mentions and the social links a company lists on its own site. Users only READ these tables; EVERY method uses the service role and
+ * filters by the verified organization id (ERR-CO-025). SQL in `20261202010000_be_cr008_mentions.sql`. Rows belong to a run.
+ */
+export interface MentionsStore {
+  /** Replaces what this run saved (idempotent per run); other runs' rows stay until their run goes. Throws when the run is not in this organization and company. */
+  replaceMentions(orgId: string, companyId: string, runId: string, data: MentionsToSave): Promise<void>;
+  /** Rows of the company's LATEST FINISHED run (not queued or researching), with the code of that run's `mentions` log line. */
+  loadMentions(orgId: string, companyId: string): Promise<MentionsSnapshot>;
+}
+
+export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore, MentionsStore {
   /** The user's OWN membership that is not removed, including `invited` (service role scoped to the verified user id: RLS hides invited rows). Null: no organization. */
   findOwnMembership(userId: string): Promise<MembershipInfo | null>;
   /** Invited -> active on first sign-in (service role: the user cannot yet pass RLS). */

@@ -8,6 +8,8 @@ import type { ClaimedRun, FinishRunInput, Finding, RunBlockedStatus, RunLogInput
 import { MAX_RUN_ATTEMPTS } from "@/lib/contracts";
 import { labelCounts } from "@/lib/domain/evidence";
 import { blockedStatusOf, boundedDetails, icpCriteriaStrings } from "@/lib/domain/run";
+import { countsOnly, type MentionsToSave } from "@/lib/domain/mentions";
+import type { MentionsSavePort } from "./mentions-step";
 import type { Store } from "./store";
 
 export interface RunStoreOptions {
@@ -22,7 +24,7 @@ export class RunNotFoundError extends Error {
   }
 }
 
-export function createRunStorePort(store: Store, orgId: string, options: RunStoreOptions = {}): RunStorePort {
+export function createRunStorePort(store: Store, orgId: string, options: RunStoreOptions = {}): RunStorePort & MentionsSavePort {
   async function load(runId: string) {
     const run = await store.getRun(orgId, runId); // scoped by the verified organization id
     if (!run) throw new RunNotFoundError();
@@ -109,6 +111,14 @@ export function createRunStorePort(store: Store, orgId: string, options: RunStor
       await store.replaceFindings(orgId, run.company_id, runId, findings, injectionFlagged);
       await store.audit({ orgId, actor: null, action: "FINDINGS_SAVED", targetType: "research_run", targetId: runId, details: { company_id: run.company_id, count: findings.length, labels: labelCounts(findings) } });
       if (injectionFlagged) await store.audit({ orgId, actor: null, action: "INJECTION_FLAGGED", targetType: "research_run", targetId: runId, details: { company_id: run.company_id } });
+    },
+
+    /** CR-008: saves the public mentions and the company's own social links with this run. Counts only in the audit (no title, snippet or URL). */
+    async saveMentions(runId, data: MentionsToSave): Promise<void> {
+      const run = await load(runId);
+      if (run.status !== "RESEARCHING") return;
+      await store.replaceMentions(orgId, run.company_id, runId, data);
+      await store.audit({ orgId, actor: null, action: "MENTIONS_SAVED", targetType: "research_run", targetId: runId, details: { company_id: run.company_id, ...countsOnly(data.counts) } });
     },
 
     /** M4: stores the score, or the reason there is none, for the company of this run (one current score per company). */
