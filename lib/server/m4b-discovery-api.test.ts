@@ -47,7 +47,7 @@ const startOk = async () => {
 const confirm = (runId: string, body: unknown = { confirm: true }) => postConfirm(post(body), { params: Promise.resolve({ id: runId }) });
 const remove = (runId: string, candidateId: string, removed = true) => putCandidate(put({ removed }), { params: Promise.resolve({ id: runId, candidateId }) });
 
-const criteria = { industries: ["Dental clinics"], countries: ["GB"], signals: [], exclusions: [], freshness_months: 12, niche: "Dental clinics" };
+const criteria = { industries: ["Dental clinics"], countries: ["GB"], signals: [], exclusions: [], freshness_months: 12, niche: "Dental clinics", employees_min: 10, employees_max: 200 };
 const profile = {
   offering: [{ text: "Bookkeeping for small clinics", label: "FROM_YOU" as const }],
   customer_type: { value: "B2B" as const, label: "FROM_YOU" as const },

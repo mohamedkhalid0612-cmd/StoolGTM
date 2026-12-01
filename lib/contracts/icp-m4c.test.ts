@@ -74,3 +74,13 @@ describe("analysis, business info and requests", () => {
     expect(SaveIcpInput.safeParse({ criteria: base, profile: { pain_points: [{ text: "x", label: "FROM_YOU" }] }, base_version: 1 }).success).toBe(true);
   });
 });
+
+import { missingBeforeProgress, NICHE_FIRST, SIZE_FIRST } from "./icp";
+describe("what must be filled in before offers and company search (owner requests 2026-11-30 and 2026-12-01)", () => {
+  it("niche first, then the company size (both ends); ready when both are set", () => {
+    expect(missingBeforeProgress({})).toBe(NICHE_FIRST);
+    expect(missingBeforeProgress({ niche: "B2B software companies" })).toBe(SIZE_FIRST);
+    expect(missingBeforeProgress({ niche: "B2B software companies", employees_min: 10 })).toBe(SIZE_FIRST);
+    expect(missingBeforeProgress({ niche: "B2B software companies", employees_min: 10, employees_max: 200 })).toBeNull();
+  });
+});

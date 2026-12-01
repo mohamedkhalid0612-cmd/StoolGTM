@@ -69,7 +69,7 @@ export async function fixtureHints(): Promise<{ found: boolean; ownDomain?: stri
 
 export const DENTAL_INDUSTRY = "Dental clinics";
 export const DENTAL_COUNTRY = "GB";
-const criteria = (industries: string[], countries: string[], extra: Record<string, unknown> = {}) => ({ industries, countries, signals: [], exclusions: [], freshness_months: 12, niche: industries[0], ...extra });
+const criteria = (industries: string[], countries: string[], extra: Record<string, unknown> = {}) => ({ industries, countries, signals: [], exclusions: [], freshness_months: 12, niche: industries[0], employees_min: 10, employees_max: 200, ...extra });
 
 export const dentalInput = (extra: Record<string, unknown> = {}) => ({ criteria: criteria([DENTAL_INDUSTRY], [DENTAL_COUNTRY], extra), profile: richProfile() });
 /** An ICP the mock answers with nothing. */

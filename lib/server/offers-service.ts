@@ -4,7 +4,7 @@
  * The model proposes, code decides: grounding, labels, pricing and the guarantee check run here on every answer, in every AI mode.
  */
 import { AiTaskPending } from "@/lib/ai/icp";
-import { EditOfferInput, MAX_SELECTED_OFFERS, NICHE_FIRST, Offer, OFFER_GENERATIONS_PER_DAY, OFFER_KINDS, type EditOfferInput as EditOfferInputT, type GenerateOffersInput, type GenerateOffersPending, type GenerateOffersResponse, type LeadGenContext, type OfferKind, type OffersState, type OffersTaskStatus, type SelectOfferInput } from "@/lib/contracts";
+import { EditOfferInput, MAX_SELECTED_OFFERS, missingBeforeProgress, Offer, OFFER_GENERATIONS_PER_DAY, OFFER_KINDS, type EditOfferInput as EditOfferInputT, type GenerateOffersInput, type GenerateOffersPending, type GenerateOffersResponse, type LeadGenContext, type OfferKind, type OffersState, type OffersTaskStatus, type SelectOfferInput } from "@/lib/contracts";
 import { toIcpState } from "@/lib/domain/icp";
 import {
   buildLeadGenContext,
@@ -151,7 +151,8 @@ export async function generateOffers(ctx: SessionContext, input: GenerateOffersI
   if (input.icp_version !== undefined && input.icp_version !== current.version) throw new ApiError("CONFLICT", "Offers can only be made for your current ICP version.");
   const icp = icpToOfferInput(current);
   if (!icp) throw new ApiError("CONFLICT", "Finish your ICP before making offers: it needs at least one customer industry and one country.");
-  if (!icp.criteria.niche) throw new ApiError("CONFLICT", NICHE_FIRST); // choose a niche on the ICP page first
+  const missing = missingBeforeProgress(icp.criteria);
+  if (missing) throw new ApiError("CONFLICT", missing); // choose a niche and a company size on the ICP page first
 
   const kinds = kindsToMake(input.kinds);
   if (!canRegenerate(kinds, await store.listOffers(ctx.org.id), icp.icp_version)) throw new ApiError("CONFLICT", "Make all three offers first, then regenerate single ones.");
@@ -363,7 +364,8 @@ export async function requireSelectedOffer(ctx: SessionContext): Promise<LeadGen
   found.sort((x, y) => OFFER_KINDS.indexOf(x.kind) - OFFER_KINDS.indexOf(y.kind));
   if (found.length === 0) throw choose(); // everything selected was replaced by a regenerate: choose again
   const context = buildLeadGenContext(current, found[0]!, found);
-  if (context && !context.criteria.niche) throw new ApiError("CONFLICT", NICHE_FIRST);
+  const missingNow = context ? missingBeforeProgress(context.criteria) : null;
+  if (missingNow) throw new ApiError("CONFLICT", missingNow);
   if (!context) throw choose();
   return context;
 }

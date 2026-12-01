@@ -7,6 +7,15 @@ import { z } from "zod";
 
 /** The message when offers or company search are asked for before a niche is chosen. */
 export const NICHE_FIRST = "Choose your niche first";
+/** Owner request 2026-12-01: the company size (minimum and maximum employees) must be filled in before offers and company search, so no search credits are spent without it. */
+export const SIZE_FIRST = "Choose your company size first";
+
+/** What must be filled in before the owner can go on to the offers and the company search: the niche and the company size (both minimum and maximum). Null = ready. */
+export function missingBeforeProgress(criteria: { niche?: string; employees_min?: number; employees_max?: number }): string | null {
+  if (!criteria.niche) return NICHE_FIRST;
+  if (criteria.employees_min === undefined || criteria.employees_max === undefined) return SIZE_FIRST;
+  return null;
+}
 
 export const IcpSignal = z.enum(["expansion", "hiring"]);
 export type IcpSignal = z.infer<typeof IcpSignal>;

@@ -39,6 +39,8 @@ describe.skipIf(!!skip)("AC59: the hand-off", () => {
     // the user adds problems (From you) next to the verified items; the edit starts from the newest version
     icp = await saveIcpVersion(ws.admin, editOf(site, (d) => {
       d.criteria.niche = d.criteria.industries[0]; // offers need a niche (owner request 2026-11-30)
+      d.criteria.employees_min = 10; // and a company size (owner request 2026-12-01)
+      d.criteria.employees_max = 200;
       d.profile.pain_points = [{ text: "Slow follow-up on website enquiries", label: "FROM_YOU" }];
       d.profile.desired_outcomes = [{ text: "A steady flow of qualified enquiries", label: "FROM_YOU" }];
     }));
