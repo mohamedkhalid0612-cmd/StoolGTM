@@ -393,3 +393,50 @@ Every organization is created with the `test_` prefix through the guarded harnes
 7. **Queries**: at most four, each containing one ICP industry and a name or code of one ICP country (table in the oracle: GB means United Kingdom, UK, Great Britain, Britain, England or GB), no digits, no address, no repeated pair; with two industries and one country both are searched.
 8. **Candidates**: `source_url` is on the company's own registrable domain (a deep page is allowed); the quote is plain text without markup, at most 500 characters and carries an industry word or country name of the ICP; the fit has an industry or country item that matched (a size-only match is refused), no size item when the ICP states no range, `fit_score = matched / checked` rounded to 2 decimals; ranks 1..n without gaps, never above 25, ordered by score then matched count. "Ties keep provider order" is checked as "a second run gives the same order" because the provider order is only known to the mock.
 9. **Not covered here**: the 25 cap with more than 25 good results and every filter entry (WS-AI unit tests), the real Firecrawl provider and its request builder (WS-AI and WS-SEC), the production refusal of the mock provider, snippets rendered as text and the guard trigger (WS-SEC), the Discover page (WS-FE), the daily cap across a rolling window boundary, and that no search call is made on a refused 4th run (shown only by the absence of a run row and of a start event).
+
+## Commands (CR-008 Phase 1: public mentions, PowerShell, repo root; Node 22; one file at a time, `--no-file-parallelism`, ERR-CO-027)
+
+Start the production build with the mock providers (the mock search fixtures for mentions come from WS-AI, `lib/research/mentions/mock.ts`). No test, and not `npm run check`, ever calls a real search provider.
+
+```powershell
+$env:STOOL_ALLOW_DEV_PROVIDERS = "1"; $env:AI_PROVIDER = "mock"; $env:DISCOVERY_PROVIDER = "mock"; $env:RUN_DISPATCHER = "inprocess"
+node node_modules/next/dist/bin/next start -p 3055
+```
+
+The CR-008 suites are SKIPPED ("PENDING") until `CR008_READY=1`, because the route and executor step (WS-BE) and the mock fixtures (WS-AI) arrive on separate branches. The coordinator sets it after joining them:
+
+```powershell
+$env:APP_BASE_URL = "http://localhost:3055"; $env:CR008_READY = "1"
+$env:NODE_OPTIONS = "--experimental-websocket"
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC61.test.ts tests/acceptance/AC62.test.ts tests/acceptance/AC63.test.ts --no-file-parallelism
+node --env-file=.env node_modules/vitest/vitest.mjs run tests/acceptance/AC64.test.ts tests/acceptance/AC65.test.ts tests/acceptance/AC66.test.ts --no-file-parallelism
+```
+
+Optional switches (names only): `CR008_DOMAIN`, `CR008_NAME` (the fixture company, default `northwind.example` / `Northwind Logistics`), `CR008_FAIL_NAME` (a name the mock search turns into a failure), `CR008_EMPTY_NAME` (a name the mock answers with nothing), `CR008_PLAIN_DOMAIN` (a fixture site with no social link; its case is skipped when unset), `CR008_NOPROVIDER_BASE` (URL of a SECOND app instance started WITHOUT `DISCOVERY_PROVIDER`, for the "not set up yet" case in AC64; skipped when unset, port 3056 suggested).
+
+Offline part (always runs, part of `npm run check`): `npm run test -- tests/support/cr008-selftest.test.ts` (QA-SELF-30 to 33, 14 tests).
+
+| Suite | Requirement / test IDs | Live tests |
+|-------|------------------------|-----------|
+| `AC61.test.ts` | AC61, T-CR8-A61: social links from the own site with `found_on`, social hosts only, links only | 3 (+1 optional) |
+| `AC62.test.ts` | AC62, T-CR8-A62: mentions via the search port, source URL, title, snippet up to 300, log step and audit counts | 5 |
+| `AC63.test.ts` | AC63, T-CR8-A63: personal profiles, directories, own domain, duplicates, not-about-the-company dropped and counted | 4 |
+| `AC64.test.ts` | AC64, T-CR8-A64: search failure and no provider do not fail the run; nothing sensitive in log or audit | 3 (+1 optional) |
+| `AC65.test.ts` | AC65, T-CR8-A65: score and labels the same with and without mentions; notice text | 5 |
+| `AC66.test.ts` | AC66, T-CR8-A66: cross-org 404, 401, roles read, no writes, at most 3 searches, re-run costs again | 5 |
+| `tests/support/cr008-selftest.test.ts` | QA-SELF-30 to 33 | 14 offline |
+
+Every organization is created with the `test_` prefix through the guarded harness and deleted in `afterAll`; `h.cleanup()` throws a list when anything is left over. The same domain cannot be added twice in one organization, so suites that research the fixture twice use two organizations.
+
+## CR-008 assumptions (written against `lib/contracts/mentions.ts` and `project-docs/cr008-kickoff.md` only; a failure may be a wrong assumption, not a bug)
+
+1. **Fixtures (WS-AI)**: the fixture company is `Northwind Logistics` on `northwind.example` (the existing readable fixture site). Its own site must list at least two social platforms (company pages) and a non-social link (`partner.example` is already there). The mock search must return for it: company pages on LinkedIn and one more platform, news that names it, personal profiles/posts, a directory, its own domain, a duplicate URL, and news about another company with a similar name. If the mock keys results by domain instead of name, the failing and empty variants need a different switch (`CR008_FAIL_NAME`, `CR008_EMPTY_NAME` take a company NAME; tell QA if WS-AI keys by domain).
+2. **Failure and empty**: a company named like `CR008_FAIL_NAME` makes the mock search fail like a provider (`Northwind Logistics [[MENTIONS-FAIL]]`); `CR008_EMPTY_NAME` gets empty results for all three searches. These marker names are **my guess**, not in the kickoff.
+3. **Run status**: a run with a failed search still ends `RESEARCHED` (website findings kept). The warning text `Public search did not finish` appears in the run message or a log line; the step is a log entry whose `event` contains `mention`, with counts (the `MentionCounts` keys) in `details`, flat or under `counts`.
+4. **Audit**: `MENTIONS_SAVED`, one per finished run that ran the step, details are the `MentionCounts` (flat or under `counts`), written also when nothing was found. On a failed search or no provider the test does not require an event.
+5. **Counts**: `personal_removed`, `not_about_company` and `duplicates` are each at least 1 for the fixture; there is no counter for the own domain or for directories in `MentionCounts`, so those are proved by absence from the stored list. `raw >= kept + the three drop counts`. A nothing-found run makes all 3 searches (decision 3c).
+6. **Mentions answer**: `GET /api/companies/[id]/mentions` returns `MentionList`; with the step skipped or failed it returns 200 with `searched: false`, empty `mentions`, and a plain `message` without words like error, timeout or an HTTP code; with no provider the message contains `Public search is not set up yet`. Social links from the site may still be present then. A company never researched gets 200 with `run_id: null` (not tested).
+7. **Order**: social pages first, then news and web results (kickoff decision 4).
+8. **Tables (secret key)**: `company_mentions` (`org_id`, `company_id`, `run_id`, `platform`, `source_url`, `title`, `snippet`) and `company_social_links` (`org_id`, `company_id`, `run_id`, `platform`, `url`, `found_on`). Users cannot insert, update or delete: an insert answers 4xx and the secret-key counts stay the same (an update or delete may answer 2xx with no effect under RLS, so only the row counts are checked). The route has no write method (any of POST, PUT, PATCH, DELETE answers 4xx).
+9. **Errors**: another organization and a made-up id get the same 404 (`NOT_FOUND`); no session is 401; all roles read.
+10. **Not covered here**: the page itself (WS-FE: panel, `rel`, scheme check, text-only rendering; no browser test here), the real Firecrawl request body and `includeDomains` (WS-AI, WS-SEC), the guard trigger on personal-profile URLs inside the database (WS-SEC), the safety scan, a run cancelled before the step, a real provider (never called), and the score invariance is shown by comparing two runs of the same site, not by a unit test of `computeScore`.
