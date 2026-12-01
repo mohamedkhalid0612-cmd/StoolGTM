@@ -16,6 +16,9 @@ export const JOB_BOARD_DOMAINS = [
 
 /** Startup databases, directories, ecosystem platforms, accelerators, funds, associations (registrable domain). */
 export const ECOSYSTEM_DOMAINS = [
+  // company lists, "top companies" databases, agency rankings and contact databases
+  "growthlist.co", "goodfirms.co", "designrush.com", "sortlist.com", "themanifest.com", "topdevelopers.co", "upcity.com", "expertise.com", "trustradius.com", "softwaresuggest.com", "softwareworld.co", "sourceforge.net", "alternativeto.net", "getlatka.com", "leadiq.com", "signalhire.com", "contactout.com", "clearbit.com", "thomasnet.com", "globalspec.com", "companiesmarketcap.com", "ensun.io", "craft.co", "comparably.com", "topyaps.com", "techbehemoths.com", "itfirms.co", "appfutura.com", "bestcompanies.com", "clutch.co",
+
   "topstartups.io", "ycombinator.com", "tracxn.com", "dealroom.co", "f6s.com", "startupblink.com", "startupstash.com", "angellistindia.com",
   "foundersbase.com", "ventureintelligence.com", "500.co", "1337.ventures", "hub71.com", "t-hub.co", "mymagic.my", "nasscom.in", "abudhabistartup.com",
   "startupfox.in", "producthunt.com", "betalist.com", "yourstory.com", "inc42.com", "entrepreneur.com", "vccircle.com", "sifted.eu", "eu-startups.com",
@@ -44,6 +47,8 @@ export const BLOCKED_HOSTS = ["podcasts.apple.com", "music.apple.com", "itunes.a
 
 /** Brand labels (before the public suffix, any country) added for the sites above. Distinctive names only. */
 export const SITE_BRAND_LABELS = [
+  "growthlist", "goodfirms", "designrush", "sortlist", "themanifest", "topdevelopers", "upcity", "trustradius", "softwaresuggest", "softwareworld", "sourceforge", "getlatka", "leadiq", "signalhire", "contactout", "thomasnet", "globalspec", "companiesmarketcap", "ensun", "comparably", "topyaps", "techbehemoths", "itfirms", "appfutura",
+
   "naukrigulf", "naukri", "bayt", "jobstreet", "hiredly", "internshala", "ambitionbox", "wellfound", "michaelpage", "randstad", "adecco",
   "robertwalters", "pagepersonnel", "foundit", "timesjobs", "ycombinator", "techstars", "seedcamp", "tracxn", "dealroom", "hub71", "nasscom",
   "ventureintelligence", "angellist", "angellistindia", "startupblink", "topstartups", "producthunt", "betalist", "yourstory", "inc42", "vccircle", "sifted",
@@ -85,12 +90,12 @@ export function labelLooksLikeNonCompany(label: string): boolean {
   const l = label.toLowerCase();
   if (!l) return false;
   const parts = l.split(PARTS_SPLIT).filter(Boolean);
-  if (parts.some((p) => JOB_PARTS.has(p) || p === "news" || p === "startups" || p === "accelerator" || p === "incubator")) return true;
+  if (parts.some((p) => JOB_PARTS.has(p) || p === "directory" || p === "directories" || p === "listings" || p === "rankings" || p === "news" || p === "startups" || p === "accelerator" || p === "incubator")) return true;
   if (JOB_SUBSTRINGS.some((s) => l.includes(s))) return true;
   if (JOB_SUFFIXES.some((s) => l.endsWith(s) && !(s === "hire" && l.endsWith("shire")))) return true;
   if (JOB_PREFIXES.some((p) => l.startsWith(p))) return true;
   // directories and ecosystem pages: "...news", "...startups", "...startup" at the end, "accelerator" or "incubator" anywhere
-  if (l.endsWith("news") || l.includes("startups") || l.endsWith("startup") || l.includes("accelerator") || l.includes("incubator")) return true;
+  if (l.endsWith("directory") || l.endsWith("news") || l.includes("startups") || l.endsWith("startup") || l.includes("accelerator") || l.includes("incubator")) return true;
   return false;
 }
 

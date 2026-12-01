@@ -7,7 +7,9 @@
  * Any failure of the search throws a DiscoveryError with a plain message; nothing partial is returned.
  */
 import {
+  HOMEPAGE_CHECKS_PER_RUN,
   MAX_RAW_RESULTS,
+  MIN_MATCHED_CRITERIA,
   SEARCH_RESULTS_PER_QUERY,
   SHORTLIST_SIZE,
   RawSearchResult,
@@ -21,7 +23,8 @@ import { DiscoveryError } from "./errors";
 import { articleOrListCue } from "./sites";
 import { companyNameFor } from "./brand";
 import { classifyUrl, companyDomainOf, matchesExclusion, normalizeOwnDomains } from "./filter";
-import { compareRank, evaluateFit, rankCandidates } from "./fit";
+import { compareRank, evaluateFit, rankCandidates, sortCandidates } from "./fit";
+import { PAGE_TEXT_MAX, evaluateHomepage, mergeFit, type PageReader } from "./homepage";
 import type { DiscoverySearch } from "./provider";
 import { buildQueries } from "./query";
 import { normalizeSignals } from "./signals";
@@ -43,6 +46,28 @@ export interface RunDiscoveryOptions {
   signals?: IcpSignal[];
   /** Registrable domains (or URLs) of the client's own sites. The domains of the ICP's own verified profile pages are added automatically. */
   ownDomains?: string[];
+  /**
+   * Reads a company's own homepage (the best HOMEPAGE_CHECKS_PER_RUN candidates, one after the other). Without one, no homepage is read and a company
+   * must reach the minimum from the search snippet alone (so the list is short or empty).
+   */
+  pageReader?: PageReader;
+  /** Checked before every homepage read: true stops reading (the run goes on with what it has). */
+  isCancelled?: () => boolean | Promise<boolean>;
+  /** The fewest matched criteria a company needs to be shortlisted. Default MIN_MATCHED_CRITERIA (3); lower only in tests. */
+  minMatchedCriteria?: number;
+}
+
+/** Homepage reads stop after this many failures in a row (a site that blocks us, a network that is down). */
+export const MAX_CONSECUTIVE_PAGE_FAILURES = 3;
+
+/** The homepage of a result: its origin and "/". Null for anything that is not an http(s) URL. */
+export function homepageUrlOf(sourceUrl: string): string | null {
+  try {
+    const u = new URL(sourceUrl);
+    return u.protocol === "http:" || u.protocol === "https:" ? `${u.origin}/` : null;
+  } catch {
+    return null;
+  }
 }
 
 const RAW_SNIPPET_MAX = 1000;
@@ -128,7 +153,7 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
   const own = normalizeOwnDomains([...(opts.ownDomains ?? []), ...profileDomains(context)]);
   const counts: DiscoveryCounts = { raw: looked.length, not_a_company: 0, own_domain: 0, excluded: 0, no_quote: 0, duplicates_in_run: 0, shortlisted: 0 };
   const seen = new Map<string, number>(); // domain -> index in `kept`
-  const kept: Array<Omit<DiscoveryCandidate, "rank"> & { niche_level: number; signal_matches: number }> = [];
+  const kept: Array<Omit<DiscoveryCandidate, "rank"> & { niche_level: number; signal_matches: number; host: string }> = [];
   const fitCriteria = { ...criteria, countries: normalizeCountryCodes(criteria.countries) };
 
   for (const r of looked) {
@@ -168,6 +193,7 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       checked_count: fit.checked_count,
       niche_level: fit.niche_level,
       signal_matches: fit.signal_matches,
+      host: verdict.host,
     };
     const at = seen.get(verdict.domain);
     if (at === undefined) {
@@ -181,10 +207,52 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
     if (compareRank(entry, old) < 0) kept[at] = entry;
   }
 
-  // 3. rank and cap
-  const candidates: DiscoveryCandidate[] = rankCandidates(kept, SHORTLIST_SIZE).map(({ niche_level, signal_matches, ...c }) => {
+  // 3. homepage checks: the best HOMEPAGE_CHECKS_PER_RUN by the snippet fit, one read after the other. The text is turned into matches at once and dropped.
+  counts.pages_read = 0;
+  counts.pages_failed = 0;
+  counts.weak_match = 0;
+  const minMatched = opts.minMatchedCriteria ?? MIN_MATCHED_CRITERIA;
+  const evidenceBy = new Map<(typeof kept)[number], ReturnType<typeof evaluateHomepage>>();
+  if (opts.pageReader) {
+    let failuresInARow = 0;
+    for (const entry of sortCandidates(kept).slice(0, HOMEPAGE_CHECKS_PER_RUN)) {
+      if (opts.isCancelled && (await opts.isCancelled())) break;
+      const url = homepageUrlOf(entry.source_url);
+      let text: string | null = null;
+      if (url) {
+        try {
+          const res = await opts.pageReader.read(url);
+          if ("text" in res && typeof res.text === "string") text = res.text.slice(0, PAGE_TEXT_MAX);
+        } catch {
+          text = null; // a reader that throws is a failed read
+        }
+      }
+      if (text === null) {
+        counts.pages_failed++;
+        if (++failuresInARow >= MAX_CONSECUTIVE_PAGE_FAILURES) break;
+        continue;
+      }
+      failuresInARow = 0;
+      counts.pages_read++;
+      evidenceBy.set(entry, evaluateHomepage(text, entry.host, fitCriteria, signals));
+    }
+  }
+
+  // 4. merge the snippet and homepage matches per criterion, drop companies below the minimum, re-rank, cap
+  const survivors: typeof kept = [];
+  for (const entry of kept) {
+    const merged = mergeFit(entry.fit, entry.niche_level, evidenceBy.get(entry) ?? null, fitCriteria);
+    const next = { ...entry, fit: merged.fit, fit_score: merged.fit_score, matched_count: merged.matched_count, checked_count: merged.checked_count, niche_level: merged.niche_level, signal_matches: merged.signal_matches, country: entry.country ?? merged.country };
+    if (next.matched_count < minMatched) {
+      counts.weak_match++;
+      continue;
+    }
+    survivors.push(next);
+  }
+  const candidates: DiscoveryCandidate[] = rankCandidates(survivors, SHORTLIST_SIZE).map(({ niche_level, signal_matches, host, ...c }) => {
     void niche_level; // used for the order only: the contract has no niche level or signal count field
     void signal_matches;
+    void host;
     return c;
   });
   counts.shortlisted = candidates.length;
@@ -194,6 +262,11 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
 /** Plain-English line for a run that finished with nothing to show, or null when there is a shortlist. */
 export function emptyOutcomeMessage(outcome: DiscoveryOutcome): string | null {
   if (outcome.candidates.length > 0) return null;
+  const weak = outcome.counts.weak_match ?? 0;
+  if (weak > 0) {
+    const unread = (outcome.counts.pages_read ?? 0) === 0 ? " Their homepages could not be checked." : "";
+    return `${weak} companies were found, but none matched at least ${MIN_MATCHED_CRITERIA} of your criteria.${unread} Try widening your ICP: add an industry or a country, or remove a criterion.`;
+  }
   if (outcome.counts.raw === 0) return "The search returned no results. Try widening your ICP: add an industry or a country.";
   return "No company matched your ICP in the search results. Try widening your ICP: add an industry or a country, or remove an exclusion.";
 }
