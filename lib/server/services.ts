@@ -113,7 +113,10 @@ export async function removeMember(ctx: SessionContext, userId: string): Promise
 
 export async function getIcp(ctx: SessionContext) {
   const { store } = await getDeps();
-  return toIcpState(await store.listIcpVersions(ctx.org.id));
+  const versions = await store.listIcpVersions(ctx.org.id);
+  // The analysis (qualification, confidence, what is missing) is computed by code, so it is recomputed when read: a version saved under an earlier rule
+  // shows today's exact confidence (owner request 2026-12-01). Nothing is written.
+  return toIcpState(versions.map((v) => ({ ...v, analysis: v.analysis ? analyze(bodyOf({ criteria: v.criteria, profile: v.profile ?? undefined, evidence: v.evidence })) : v.analysis })));
 }
 
 const MAX_VERSION_RETRIES = 3;

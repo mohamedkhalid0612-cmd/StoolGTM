@@ -44,9 +44,8 @@ describe.skipIf(!!skip)("AC51: confidence, missing information and validation", 
       const got = v.analysis!.confidence;
       expect(got.score, `${name}: score (expected ${want.score} from critical ${want.filledCritical}/3, other ${want.filledOther}/10, verified share ${want.verifiedShare.toFixed(2)})`).toBeGreaterThanOrEqual(want.score - 1);
       expect(got.score).toBeLessThanOrEqual(want.score + 1);
-      // M4c-I7: HIGH needs a score of 75 AND enough detail sections filled; a high score with too few is MEDIUM and the explanation says so
-      expect(got.level, `${name}: level follows the score and the detail rule`).toBe(want.level);
-      if (got.score >= 75 && want.level !== "HIGH") expect(got.explanation, `${name}: says why it is not HIGH`).toMatch(/Shown as MEDIUM, not HIGH/);
+      // HIGH needs 80 or more, every required field and at least 3 detail sections (owner request 2026-12-01); the explanation names what is still to fill in
+      expect(got.level, `${name}: level follows the score and the required and detail rules`).toBe(want.level);
       expect(got.explanation.length).toBeGreaterThan(0);
     }
   });

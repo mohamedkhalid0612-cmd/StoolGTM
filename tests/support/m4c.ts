@@ -116,20 +116,23 @@ export function filledSections(v: IcpVersion): IcpSection[] {
   return filled;
 }
 
-/** Kickoff decision 7, recomputed from the version: 100 * (0.5 * filledCritical/3 + 0.3 * filledOther/10 + 0.2 * verifiedShare). */
+/**
+ * Owner request 2026-12-01, recomputed from the version: score = round(60 x required filled / 5 + 20 x detail sections found / 6 + 20 x verified share).
+ * Required: what you sell, customer industries, customer countries, the niche, the company size. Detail: customer type, problems, results wanted, triggers, objections, how they buy.
+ * HIGH needs a score of 80 or more, every required field and at least 3 detail sections; MEDIUM from 50. `filledCritical` is the required count, `filledOther` the detail count.
+ */
 export function expectedConfidence(v: IcpVersion): { score: number; level: "HIGH" | "MEDIUM" | "LOW"; filledCritical: number; filledOther: number; verifiedShare: number } {
   const a = v.analysis;
   if (!a) throw new Error("the version has no analysis");
   const filled = filledSections(v);
-  const filledCritical = filled.filter((s) => (CRITICAL_SECTIONS as readonly string[]).includes(s)).length;
-  const filledOther = filled.length - filledCritical;
+  const requiredFilled = ["offering", "industries", "countries"].filter((s) => filled.includes(s as IcpSection)).length + (v.criteria.niche ? 1 : 0) + (v.criteria.employees_min !== undefined && v.criteria.employees_max !== undefined ? 1 : 0);
+  const detail = ["customer_type", "pain_points", "desired_outcomes", "buying_triggers", "objections", "purchasing"] as const;
+  const detailFilled = detail.filter((s) => filled.includes(s)).length;
   const total = a.confidence.inputs.items_verified + a.confidence.inputs.items_from_you;
   const verifiedShare = total === 0 ? 0 : a.confidence.inputs.items_verified / total;
-  const score = Math.round(100 * (0.5 * (filledCritical / 3) + 0.3 * (filledOther / 10) + 0.2 * verifiedShare));
-  // M4c-I7: HIGH also needs enough detail sections filled (6 of 10, or 5 for a consumer business)
-  const needOther = v.profile?.customer_type?.value === "B2C" ? 5 : 6;
-  const level = score >= 75 && filledOther >= needOther ? "HIGH" : score >= 45 ? "MEDIUM" : "LOW";
-  return { score, level, filledCritical, filledOther, verifiedShare };
+  const score = Math.round((60 * requiredFilled) / 5 + (20 * detailFilled) / 6 + 20 * verifiedShare);
+  const level = score >= 80 && requiredFilled === 5 && detailFilled >= 3 ? "HIGH" : score >= 50 ? "MEDIUM" : "LOW";
+  return { score, level, filledCritical: requiredFilled, filledOther: detailFilled, verifiedShare };
 }
 
 export const levelRank = (level: "HIGH" | "MEDIUM" | "LOW"): number => (level === "HIGH" ? 3 : level === "MEDIUM" ? 2 : 1);

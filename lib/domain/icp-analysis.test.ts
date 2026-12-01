@@ -25,7 +25,7 @@ const vItem = (text: string) => ({ text, label: "VERIFIED_ON_SITE" as const, sni
 const you = (text: string) => ({ text, label: "FROM_YOU" as const });
 
 const rich = (): IcpBody => ({
-  criteria: { industries: ["Logistics", "Retail"], countries: ["GB", "IE"], employees_min: 20, employees_max: 250, signals: ["expansion"], exclusions: ["Gambling"], freshness_months: 12 },
+  criteria: { industries: ["Logistics", "Retail"], countries: ["GB", "IE"], employees_min: 20, employees_max: 250, signals: ["expansion"], exclusions: ["Gambling"], freshness_months: 12, niche: "Logistics firms" },
   profile: {
     offering: [vItem("Digital marketing")],
     customer_type: { value: "B2B", label: "VERIFIED_ON_SITE", snippet: "We sell to businesses", source_url: "https://x.example/" },
@@ -62,25 +62,31 @@ describe("computeConfidence (decision 7, exact formula)", () => {
     expect(c.level).toBe("LOW");
     expect(c.inputs).toEqual({ sections_total: 13, sections_verified: 0, sections_from_you: 0, sections_missing: 13, items_verified: 0, items_from_you: 0 });
   });
-  it("matches the formula for a rich ICP, with its inputs", () => {
+  it("matches the formula for a rich ICP, with its inputs and its breakdown (owner request 2026-12-01)", () => {
     const c = computeConfidence(rich());
-    // critical: industries, countries, offering = 3; other filled: customer_type, employees, signals, exclusions, pain_points, desired_outcomes, decision_roles = 7
-    // items: industries 2, countries 2, employees 1, signals 1, exclusions 1, offering 1, customer_type 1, pain 2 (1 from you), outcomes 1, roles 1 = 13 items, 12 verified
+    // required 5 of 5 (offering, industries, countries, niche, size); detail 3 of 6 (customer type, problems, results wanted)
+    // items: 12 verified, 2 from you (one problem, the niche) = 14
     expect(c.inputs.items_verified).toBe(12);
-    expect(c.inputs.items_from_you).toBe(1);
-    expect(c.score).toBe(Math.round(100 * (0.5 * (3 / 3) + 0.3 * (7 / 10) + 0.2 * (12 / 13))));
+    expect(c.inputs.items_from_you).toBe(2);
+    expect(c.score).toBe(Math.round(60 + 20 * (3 / 6) + 20 * (12 / 14)));
     expect(c.level).toBe("HIGH");
+    expect(c.breakdown?.missing_required).toEqual([]);
+    expect(c.breakdown?.parts.map((p) => [p.key, p.filled, p.of, p.max])).toEqual([["required", 5, 5, 60], ["details", 3, 6, 20], ["backing", 12, 14, 20]]);
+    expect(c.breakdown?.parts.reduce((n, p) => n + p.points, 0)).toBeCloseTo(c.score, 0);
     expect(c.inputs.sections_verified + c.inputs.sections_from_you + c.inputs.sections_missing).toBe(13);
     expect(c.explanation).toContain(String(c.score));
   });
-  it("levels: HIGH from 75, MEDIUM from 45, otherwise LOW", () => {
+  it("levels: HIGH needs 80 with everything required filled, MEDIUM from 50, otherwise LOW", () => {
     const only = (criteria: Partial<IcpBody["criteria"]>, evidence: IcpEvidence[] = []): IcpBody => ({ criteria: { ...emptyCriteria(), ...criteria }, profile: emptyProfile(), evidence });
-    // two critical sections filled, all From you: 100 * (0.5 * 2/3 + 0 + 0) = 33 -> LOW
+    // two required fields filled, all From you: 60 x 2/5 = 24 -> LOW; verified, 24 + 20 = 44 -> still LOW
     expect(computeConfidence(only({ industries: ["A"], countries: ["GB"] })).level).toBe("LOW");
-    // same, verified: 33 + 20 = 53 -> MEDIUM
-    const med = computeConfidence(only({ industries: ["A"], countries: ["GB"] }, [ev("industries", "A"), ev("countries", "GB")]));
-    expect(med.score).toBe(53);
+    expect(computeConfidence(only({ industries: ["A"], countries: ["GB"] }, [ev("industries", "A"), ev("countries", "GB")])).score).toBe(44);
+    // industries, countries, niche, size = 4 of 5 required (48), items 2 verified of 4 (10) -> 58 -> MEDIUM
+    const med = computeConfidence(only({ industries: ["A"], countries: ["GB"], niche: "Niche A", employees_min: 10, employees_max: 100 }, [ev("industries", "A"), ev("countries", "GB")]));
+    expect(med.score).toBe(58);
     expect(med.level).toBe("MEDIUM");
+    expect(med.breakdown?.missing_required).toEqual(["What you sell"]);
+    expect(med.explanation).toContain("Still to fill in: What you sell");
   });
   it("a thin site is LOW and a rich one is higher (AC51)", () => {
     expect(computeConfidence({ criteria: emptyCriteria(), profile: emptyProfile(), evidence: [] }).level).toBe("LOW");
@@ -309,43 +315,38 @@ describe("regenerate keeps the user's own items even when the site fills the cap
   });
 });
 
-describe("confidence level needs detail, not only well-backed basics (M4c-I7)", () => {
-  // The owner's real ICP: offering, industries and countries filled and verified, four more sections filled, six Not known.
-  const thin = (): IcpBody => ({
-    criteria: { ...emptyCriteria(), industries: ["Startups"], countries: ["IN", "AE", "MY"] },
+describe("the level needs detail and every required field, not only well-backed basics (M4c-I7, owner request 2026-12-01)", () => {
+  // All five required fields filled and verified, two detail sections found.
+  const base = (): IcpBody => ({
+    criteria: { ...emptyCriteria(), industries: ["Startups"], countries: ["IN", "AE", "MY"], niche: "B2B software companies", employees_min: 10, employees_max: 200 },
     profile: {
       ...emptyProfile(),
       offering: [vItem("Branding"), vItem("Digital marketing")],
-      customer_type: { value: "B2B", label: "VERIFIED_ON_SITE", snippet: "help businesses", source_url: "https://x.example/" },
       pain_points: [vItem("Competitors hold the market")],
       desired_outcomes: [vItem("Impossible to ignore online")],
-      purchasing: [vItem("Milestone-based delivery")],
     },
-    evidence: [ev("industries", "Startups"), ev("countries", "IN"), ev("countries", "AE"), ev("countries", "MY")],
+    evidence: [ev("industries", "Startups"), ev("countries", "IN"), ev("countries", "AE"), ev("countries", "MY"), ev("employees", "10 to 200")],
   });
-  it("a high score with only four detail sections filled is MEDIUM, and says why", () => {
-    const c = computeConfidence(thin());
-    expect(c.score).toBeGreaterThanOrEqual(75); // well backed
+  it("a high score with only two detail sections found is MEDIUM", () => {
+    const c = computeConfidence(base());
+    expect(c.score).toBeGreaterThanOrEqual(80);
     expect(c.level).toBe("MEDIUM");
-    expect(c.explanation).toMatch(/Shown as MEDIUM, not HIGH/);
-    expect(c.explanation).toMatch(/only 4 of 10 detail sections are filled \(HIGH needs at least 6\)/);
   });
-  it("the same ICP with six detail sections filled is HIGH", () => {
-    const b = thin();
-    b.profile.buying_triggers = [vItem("A new hire")];
-    b.profile.objections = [vItem("Retainers lock us in")];
+  it("the same ICP with three detail sections found is HIGH", () => {
+    const b = base();
+    b.profile.purchasing = [vItem("Milestone-based delivery")];
+    expect(computeConfidence(b).level).toBe("HIGH");
+  });
+  it("a missing required field (the company size) keeps it out of HIGH and is named", () => {
+    const b = base();
+    b.profile.purchasing = [vItem("Milestone-based delivery")];
+    delete b.criteria.employees_min;
+    delete b.criteria.employees_max;
     const c = computeConfidence(b);
-    expect(c.level).toBe("HIGH");
-    expect(c.explanation).not.toMatch(/Shown as MEDIUM/);
+    expect(c.level).toBe("MEDIUM");
+    expect(c.breakdown?.missing_required).toEqual(["Company size"]);
   });
-  it("a consumer business needs five (two sections do not apply to it)", () => {
-    const b = thin();
-    b.profile.customer_type = { value: "B2C", label: "VERIFIED_ON_SITE", snippet: "for pet owners", source_url: "https://x.example/" };
-    expect(computeConfidence(b).level).toBe("MEDIUM"); // four filled
-    b.profile.buying_triggers = [vItem("A new puppy")];
-    expect(computeConfidence(b).level).toBe("HIGH"); // five filled
-  });
-  it("the cap never raises a level: a low score stays low", () => {
+  it("the cap never raises a level: an empty ICP stays low", () => {
     expect(computeConfidence({ criteria: emptyCriteria(), profile: emptyProfile(), evidence: [] }).level).toBe("LOW");
   });
 });

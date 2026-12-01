@@ -45,27 +45,54 @@ export function ConfidenceCard({ analysis }: { analysis: IcpAnalysis }) {
         <div className="h-full rounded-full bg-primary" style={{ width: `${c.score}%` }} />
       </div>
       <p className="text-sm text-ink">{c.explanation}</p>
-      <div>
-        <h4 className="mb-2 text-sm font-medium text-ink">What this is based on</h4>
-        <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
-          {rows.map(([k, n]) => (
-            <div key={k} className="contents">
-              <dt className="text-muted-aa">{k}</dt>
-              <dd className="text-right font-medium text-ink">{n}</dd>
+      {c.breakdown ? (
+        <div>
+          <h4 className="mb-2 text-sm font-medium text-ink">Where the points come from</h4>
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+            {c.breakdown.parts.map((p) => (
+              <div key={p.key} className="contents">
+                <dt className="text-muted-aa">
+                  {p.label}: {p.filled} of {p.of}
+                </dt>
+                <dd className="text-right font-medium text-ink">
+                  {p.points} of {p.max} points
+                </dd>
+              </div>
+            ))}
+            <div className="contents">
+              <dt className="border-t border-line pt-1 font-medium text-ink">Total</dt>
+              <dd className="border-t border-line pt-1 text-right font-semibold text-ink">{c.score} of 100</dd>
             </div>
-          ))}
-        </dl>
-      </div>
+          </dl>
+          {c.breakdown.missing_required.length > 0 ? (
+            <p className="mt-3 rounded-control border border-line bg-background p-3 text-sm text-ink">
+              Still to fill in to raise the score and to continue: <span className="font-medium">{c.breakdown.missing_required.join(", ")}</span>.
+            </p>
+          ) : null}
+        </div>
+      ) : (
+        <div>
+          <h4 className="mb-2 text-sm font-medium text-ink">What this is based on</h4>
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+            {rows.map(([k, n]) => (
+              <div key={k} className="contents">
+                <dt className="text-muted-aa">{k}</dt>
+                <dd className="text-right font-medium text-ink">{n}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
       <details className="rounded-control border border-line bg-background p-3">
         <summary className="min-h-6 cursor-pointer text-sm font-medium text-ink">How this is calculated</summary>
         <div className="mt-2 space-y-2 text-sm text-muted-aa">
-          <p>The number is worked out by code from the counts above. No AI decides it.</p>
-          <p className="text-ink">Score = 100 × (0.5 × key sections filled ÷ 3 + 0.3 × other sections filled ÷ 10 + 0.2 × share of items verified on your website)</p>
+          <p>The number is worked out by code from the points above. No AI decides it.</p>
+          <p className="text-ink">Score = 60 × required fields filled ÷ 5 + 20 × detail sections found ÷ 6 + 20 × share of items verified on your website</p>
           <ul className="list-disc space-y-1 pl-5">
-            <li>The three key sections are customer industries, customer countries and what you sell.</li>
-            <li>The other ten sections count when they have at least one value.</li>
+            <li>The five required fields are what you sell, customer industries, customer countries, your niche and the company size.</li>
+            <li>The six detail sections are customer type, customer problems, results wanted, buying triggers, objections and how they buy. They count only when found.</li>
             <li>The verified share is verified items divided by verified items plus items from you.</li>
-            <li>High is 75 or more, medium is 45 or more, and low is anything below.</li>
+            <li>High is 80 or more with every required field filled and at least three detail sections, medium is 50 or more, and low is anything below.</li>
           </ul>
         </div>
       </details>

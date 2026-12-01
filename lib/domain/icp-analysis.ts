@@ -129,19 +129,34 @@ export function buildQualification(c: IcpDraftInput): QualificationItem[] {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Confidence (decision 7): score = round(100 * (0.5 * filledCritical/3 + 0.3 * filledOther/10 + 0.2 * verifiedShare))
+// Confidence (owner request 2026-12-01): exact points from what the owner must fill in, the detail the website or the owner gave, and how well it is backed.
+//   score = round(60 x required filled / 5 + 20 x detail sections filled / 6 + 20 x verified share)
+//   required (5): what you sell, customer industries, customer countries, the niche, the company size (both ends)
+//   detail (6):   customer type, customer problems, results wanted, buying triggers, objections, how they buy (only counted when found)
+// Sections that are no longer asked for (exclusions, decision roles, buying signals) do not count for or against the score.
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** HIGH needs enough detail, not only well-backed basics: at least this many of the other sections filled (a consumer business has two fewer that apply). */
-export const HIGH_MIN_OTHER_SECTIONS = 6;
-export const HIGH_MIN_OTHER_SECTIONS_B2C = 5;
+export const REQUIRED_LABELS = ["What you sell", "Customer industries", "Customer countries", "Niche", "Company size"] as const;
+export const DETAIL_SECTIONS: readonly IcpSection[] = ["customer_type", "pain_points", "desired_outcomes", "buying_triggers", "objections", "purchasing"];
+const REQUIRED_POINTS = 60;
+const DETAIL_POINTS = 20;
+const BACKING_POINTS = 20;
+const round1 = (n: number): number => Math.round(n * 10) / 10;
 
 export const CONFIDENCE_FORMULA =
-  "score = round(100 x (0.5 x filled critical sections / 3 + 0.3 x filled other sections / 10 + 0.2 x verified share)). HIGH from 75 only when at least 6 of the 10 other sections are filled (5 for a consumer business); a higher score with fewer filled sections is shown as MEDIUM. MEDIUM from 45, otherwise LOW.";
+  "score = round(60 x required fields filled / 5 + 20 x detail sections filled / 6 + 20 x share of items verified on your website). Required: what you sell, customer industries, customer countries, your niche and the company size. HIGH needs 80 or more with every required field filled and at least 3 detail sections; MEDIUM is 50 or more; LOW is below.";
 
 export function computeConfidence(body: IcpBody): IcpConfidence {
-  let filledCritical = 0;
-  let filledOther = 0;
+  const { criteria: c } = body;
+  const requiredState: [string, boolean][] = [
+    [REQUIRED_LABELS[0], filled(sectionCount("offering", body))],
+    [REQUIRED_LABELS[1], filled(sectionCount("industries", body))],
+    [REQUIRED_LABELS[2], filled(sectionCount("countries", body))],
+    [REQUIRED_LABELS[3], !!c.niche],
+    [REQUIRED_LABELS[4], c.employees_min !== undefined && c.employees_max !== undefined],
+  ];
+  const requiredFilled = requiredState.filter(([, ok]) => ok).length;
+  const detailFilled = DETAIL_SECTIONS.filter((s) => filled(sectionCount(s, body))).length;
   let sectionsVerified = 0;
   let sectionsFromYou = 0;
   let itemsVerified = 0;
@@ -151,25 +166,32 @@ export function computeConfidence(body: IcpBody): IcpConfidence {
     itemsVerified += n.verified;
     itemsFromYou += n.fromYou;
     if (!filled(n)) continue;
-    if (CRITICAL_SECTIONS.includes(s)) filledCritical += 1;
-    else filledOther += 1;
     if (n.verified > 0) sectionsVerified += 1;
     else sectionsFromYou += 1;
   }
+  if (c.niche) itemsFromYou += 1; // the niche is always the owner's own choice
   const verifiedShare = itemsVerified + itemsFromYou === 0 ? 0 : itemsVerified / (itemsVerified + itemsFromYou);
-  const score = Math.round(100 * (0.5 * (filledCritical / 3) + 0.3 * (filledOther / 10) + 0.2 * verifiedShare));
-  // M4c-I7: being well backed is not being complete. A high score with too few detail sections is MEDIUM, and the explanation says why.
-  const needOther = body.profile.customer_type?.value === "B2C" ? HIGH_MIN_OTHER_SECTIONS_B2C : HIGH_MIN_OTHER_SECTIONS;
-  const capped = score >= 75 && filledOther < needOther;
-  const level = score >= 75 && !capped ? "HIGH" : score >= 45 ? "MEDIUM" : "LOW";
+  const requiredPts = (REQUIRED_POINTS * requiredFilled) / requiredState.length;
+  const detailPts = (DETAIL_POINTS * detailFilled) / DETAIL_SECTIONS.length;
+  const backingPts = BACKING_POINTS * verifiedShare;
+  const score = Math.round(requiredPts + detailPts + backingPts);
+  const level = score >= 80 && requiredFilled === requiredState.length && detailFilled >= 3 ? "HIGH" : score >= 50 ? "MEDIUM" : "LOW";
   const total = ICP_SECTIONS.length;
-  const missing = total - sectionsVerified - sectionsFromYou;
-  const explanation = `${level} confidence (${score} out of 100): ${filledCritical} of 3 key sections filled, ${filledOther} of 10 other sections filled, ${itemsVerified} of ${itemsVerified + itemsFromYou} items verified on your website.${capped ? ` Shown as MEDIUM, not HIGH: what is there is well backed, but only ${filledOther} of 10 detail sections are filled (HIGH needs at least ${needOther}).` : ""}`;
+  const missingRequired = requiredState.filter(([, ok]) => !ok).map(([label]) => label);
+  const explanation = `${level} confidence (${score} out of 100): ${requiredFilled} of ${requiredState.length} required fields filled, ${detailFilled} of ${DETAIL_SECTIONS.length} detail sections found, ${itemsVerified} of ${itemsVerified + itemsFromYou} items verified on your website.${missingRequired.length ? ` Still to fill in: ${missingRequired.join(", ")}.` : ""}`;
   return {
     level,
     score,
-    explanation,
-    inputs: { sections_total: total, sections_verified: sectionsVerified, sections_from_you: sectionsFromYou, sections_missing: missing, items_verified: itemsVerified, items_from_you: itemsFromYou },
+    explanation: explanation.slice(0, 600),
+    inputs: { sections_total: total, sections_verified: sectionsVerified, sections_from_you: sectionsFromYou, sections_missing: total - sectionsVerified - sectionsFromYou, items_verified: itemsVerified, items_from_you: itemsFromYou },
+    breakdown: {
+      parts: [
+        { key: "required", label: "Required fields", filled: requiredFilled, of: requiredState.length, points: round1(requiredPts), max: REQUIRED_POINTS },
+        { key: "details", label: "Detail found", filled: detailFilled, of: DETAIL_SECTIONS.length, points: round1(detailPts), max: DETAIL_POINTS },
+        { key: "backing", label: "Verified on your website", filled: itemsVerified, of: itemsVerified + itemsFromYou, points: round1(backingPts), max: BACKING_POINTS },
+      ],
+      missing_required: missingRequired,
+    },
   };
 }
 

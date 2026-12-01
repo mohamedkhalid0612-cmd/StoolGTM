@@ -154,21 +154,22 @@ describe("QA-SELF-15 qualification, confidence and section shapes", () => {
     const v = richVersion();
     expect(filledSections(v).sort()).toEqual(["countries", "customer_type", "employees", "exclusions", "industries", "objections", "offering", "signals"]);
     const c = expectedConfidence(v);
-    // critical 3 of 3, other 5 of 10, share 3/4: 100 * (0.5 + 0.15 + 0.15) = 80. Only 5 of 10 detail sections are filled, so the level is capped at MEDIUM (M4c-I7: HIGH needs 6).
-    expect(c).toMatchObject({ filledCritical: 3, filledOther: 5, score: 80, level: "MEDIUM" });
+    // required 4 of 5 (no niche), detail 2 of 6 (customer type, objections), share 3/4: 48 + 6.7 + 15 = 70 -> MEDIUM
+    expect(c).toMatchObject({ filledCritical: 4, filledOther: 2, score: 70, level: "MEDIUM" });
     const thin = richVersion({ criteria: { industries: [], countries: [], signals: [], exclusions: [], freshness_months: 12 }, profile: {}, analysis: { ...v.analysis!, confidence: { ...v.analysis!.confidence, inputs: { sections_total: 13, sections_verified: 0, sections_from_you: 0, sections_missing: 13, items_verified: 0, items_from_you: 0 } } } });
     expect(expectedConfidence(thin)).toMatchObject({ score: 0, level: "LOW", verifiedShare: 0 });
     expect(levelRank("HIGH")).toBeGreaterThan(levelRank("MEDIUM"));
     expect(levelRank("MEDIUM")).toBeGreaterThan(levelRank("LOW"));
   });
 
-  it("level thresholds: 45 is MEDIUM, 44 is LOW, 75 is HIGH", () => {
+  it("level thresholds: 50 is MEDIUM, below is LOW (owner request 2026-12-01)", () => {
     // critical 3/3 gives 50 alone: MEDIUM; one critical gives 17 (LOW); critical 3/3 + 10 other + share 1 = 100
     const v = richVersion();
     const only = (criteria: object, profile: object, inputs: object) => richVersion({ criteria, profile, analysis: { ...v.analysis!, confidence: { ...v.analysis!.confidence, inputs: { ...v.analysis!.confidence.inputs, ...inputs } } } });
     const crit = { industries: ["A"], countries: ["GB"], signals: [], exclusions: [], freshness_months: 12 };
-    expect(expectedConfidence(only(crit, { offering: [{ text: "o", label: "FROM_YOU" }] }, { items_verified: 0, items_from_you: 1 }))).toMatchObject({ score: 50, level: "MEDIUM" });
-    expect(expectedConfidence(only({ ...crit, countries: [] }, { offering: [{ text: "o", label: "FROM_YOU" }] }, { items_verified: 0, items_from_you: 1 }))).toMatchObject({ score: 33, level: "LOW" });
+    const full = { ...crit, niche: "N niche", employees_min: 1, employees_max: 5 };
+    expect(expectedConfidence(only(full, { offering: [{ text: "o", label: "FROM_YOU" }] }, { items_verified: 0, items_from_you: 1 }))).toMatchObject({ score: 60, level: "MEDIUM" });
+    expect(expectedConfidence(only({ ...full, countries: [] }, { offering: [{ text: "o", label: "FROM_YOU" }] }, { items_verified: 0, items_from_you: 1 }))).toMatchObject({ score: 48, level: "LOW" });
   });
 
   it("industriesTakenFromOffering flags a customer industry that equals an offering item", () => {

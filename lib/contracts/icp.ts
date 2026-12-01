@@ -144,6 +144,19 @@ export const IcpConfidence = z.object({
     items_verified: z.number().int().min(0),
     items_from_you: z.number().int().min(0),
   }),
+  /**
+   * Owner request 2026-12-01: where the points come from, so the score is exact and explained. Computed by code. Absent on versions saved before this existed
+   * (the page then shows the older counts); the server recomputes it when an ICP is read.
+   */
+  breakdown: z
+    .object({
+      parts: z
+        .array(z.object({ key: z.enum(["required", "details", "backing"]), label: z.string().max(80), filled: z.number().int().min(0), of: z.number().int().min(0), points: z.number().min(0).max(100), max: z.number().min(0).max(100) }))
+        .max(6),
+      /** The required fields still to fill in, in plain words (what you sell, customer industries, countries, niche, company size). */
+      missing_required: z.array(z.string().max(60)).max(5),
+    })
+    .optional(),
 });
 export type IcpConfidence = z.infer<typeof IcpConfidence>;
 
