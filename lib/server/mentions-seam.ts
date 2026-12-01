@@ -12,6 +12,7 @@
 import { DiscoveryError } from "@/lib/research/discovery/errors";
 import { resolveDiscoverySearch, type DiscoverySearch } from "@/lib/research/discovery/provider";
 import { MENTION_SEARCHES_PER_COMPANY } from "@/lib/contracts";
+import { createMockMentionSearch } from "@/lib/research/mentions/mock";
 import { collectMentions, type CollectMentionsOptions } from "@/lib/research/mentions/run";
 
 export interface MentionsCompany {
@@ -58,7 +59,9 @@ export const getCollectMentions = (): CollectMentions => override?.collect ?? de
 export function resolveMentionsSearch(env: Record<string, string | undefined> = process.env): DiscoverySearch | null {
   if (override && "search" in override) return override.search ?? null;
   try {
-    return resolveDiscoverySearch(env);
+    const base = resolveDiscoverySearch(env); // applies every switch and guard (provider set, DISCOVERY_ALLOW_REAL, production refuses the mock)
+    // With the MOCK provider the mentions step uses its own fixtures (companies, platforms, personal profiles to drop, failures), not the company-search fixtures.
+    return (env.DISCOVERY_PROVIDER ?? "").trim().toLowerCase() === "mock" ? createMockMentionSearch() : base;
   } catch (e) {
     if (e instanceof DiscoveryError && e.code === "NOT_CONFIGURED") return null;
     throw e;

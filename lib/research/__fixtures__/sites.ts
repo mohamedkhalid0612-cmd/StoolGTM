@@ -27,7 +27,7 @@ export const NORTHWIND: FixtureSite = {
   pages: {
     "/": {
       markdown:
-        "# Northwind Logistics\nRegional freight and warehousing.\n\n[Latest news](/news)\n[Careers](/careers)\n[Our services](/services)\n[Annual report](/files/report.pdf)\n[Partner site](https://partner.example/news)\n",
+        "# Northwind Logistics\nRegional freight and warehousing.\n\n[Latest news](/news)\n[Careers](/careers)\n[Our services](/services)\n[Annual report](/files/report.pdf)\n[Partner site](https://partner.example/news)\n\nFollow us: [LinkedIn](https://www.linkedin.com/company/northwind-logistics) [Instagram](https://www.instagram.com/northwindlogistics/) [X](https://x.com/northwindlogistics) [Our founder](https://www.linkedin.com/in/jane-northwind) [Share](https://www.facebook.com/sharer/sharer.php?u=northwind.example)\n",
     },
     "/about": { markdown: "# About\nNorthwind Logistics was founded in 2009. We employ 120 people across three depots." },
     "/news": { markdown: "# News\n- 20 October 2026: [Leeds warehouse opens](/news/leeds)\n" },

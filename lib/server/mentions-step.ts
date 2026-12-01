@@ -77,6 +77,7 @@ export function withMentions(inner: MentionsRunStore, deps: ExecuteRunDeps, opti
           outcome: "ok",
           code: "SEARCHED",
           count: c.kept,
+          kept: c.kept,
           searches: c.searches,
           raw: c.raw,
           personal_removed: c.personal_removed,

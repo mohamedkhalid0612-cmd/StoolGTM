@@ -123,8 +123,8 @@ for (const f of codeFiles) {
 //   lib/contracts/mentions.ts   PLATFORM_HOSTS (CR-008)
 // Comments are ignored (a comment may say what is forbidden). Test files may name hosts as fixtures but still fail (a).
 const SOCIAL_HOST = /(?<![A-Za-z0-9-])(?:linkedin\.com|instagram\.com|twitter\.com|facebook\.com|youtube\.com|youtube-nocookie\.com|youtu\.be|lnkd\.in|fb\.com)(?![A-Za-z0-9-])|(?<=["'`/\s@(])(?:www\.)?x\.com(?![A-Za-z0-9-])/i;
-// Reviewed 2026-12-01 (coordinator): lib/domain/mentions.ts holds the defence-in-depth personal-profile path patterns, lib/ui/mocks/mentions.ts is sample data for the mock backend. Neither fetches anything.
-const SOCIAL_NAMING_ALLOWED = /^(lib\/research\/discovery\/|lib\/research\/mentions\/|lib\/contracts\/mentions\.ts$|lib\/domain\/mentions\.ts$|lib\/ui\/mocks\/mentions\.ts$)/;
+// Reviewed 2026-12-01 (coordinator): lib/domain/mentions.ts holds the defence-in-depth personal-profile path patterns, lib/ui/mocks/mentions.ts and lib/research/__fixtures__/sites.ts are sample data for the mock backend and the fake sites (the fixture site lists social links on purpose). Neither fetches anything.
+const SOCIAL_NAMING_ALLOWED = /^(lib\/research\/discovery\/|lib\/research\/mentions\/|lib\/contracts\/mentions\.ts$|lib\/domain\/mentions\.ts$|lib\/ui\/mocks\/mentions\.ts$|lib\/research\/__fixtures__\/sites\.ts$)/;
 const MENTIONS_CODE = /^(lib\/research\/mentions\/|lib\/contracts\/mentions\.ts$)/;
 const NETWORK_CALL = /\b(?:fetch|axios|XMLHttpRequest|WebSocket|EventSource)\b\s*[(.]?|\bnavigator\s*\.\s*sendBeacon\b|\bhttps?\s*\.\s*(?:request|get)\s*\(|from\s+["']node:https?["']|require\(\s*["']node:https?["']\s*\)/;
 const allCodeFiles = files.filter((f) => /\.(ts|tsx|js|mjs)$/.test(f) && !rel(f).startsWith("scripts/safety-scan/"));

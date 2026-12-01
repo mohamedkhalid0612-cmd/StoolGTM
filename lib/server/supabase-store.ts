@@ -742,10 +742,12 @@ function createMentionsMethods(): MentionsStore {
       const run = await db().from("research_runs").select("id").eq("org_id", orgId).eq("company_id", companyId).eq("id", runId).maybeSingle();
       if (run.error) fail("replaceMentions.run", run.error);
       if (!run.data) throw new Error("run does not belong to this organization and company");
-      const delM = await db().from("company_mentions").delete().eq("org_id", orgId).eq("run_id", runId);
-      if (delM.error) fail("replaceMentions.deleteMentions", delM.error);
-      const delL = await db().from("company_social_links").delete().eq("org_id", orgId).eq("run_id", runId);
-      if (delL.error) fail("replaceMentions.deleteLinks", delL.error);
+      // Rows are insert-only (the SEC grants give the server role no DELETE): a run's mentions are saved ONCE. A second save for the same run keeps the first one.
+      const have = await db().from("company_mentions").select("id", { count: "exact", head: true }).eq("org_id", orgId).eq("run_id", runId);
+      if (have.error) fail("replaceMentions.existing", have.error);
+      const haveLinks = await db().from("company_social_links").select("id", { count: "exact", head: true }).eq("org_id", orgId).eq("run_id", runId);
+      if (haveLinks.error) fail("replaceMentions.existingLinks", haveLinks.error);
+      if ((have.count ?? 0) > 0 || (haveLinks.count ?? 0) > 0) return;
       if (data.mentions.length > 0) {
         const rows = data.mentions.map((m, i) => ({ org_id: orgId, company_id: companyId, run_id: runId, platform: m.platform, source_url: m.source_url, title: m.title, snippet: m.snippet, retrieved_at: m.retrieved_at, rank: i }));
         const ins = await db().from("company_mentions").insert(rows);

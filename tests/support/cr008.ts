@@ -49,8 +49,8 @@ const env = (name: string, fallback: string) => process.env[name]?.trim() || fal
 export const FIXTURE = {
   domain: env("CR008_DOMAIN", "northwind.example"),
   name: env("CR008_NAME", "Northwind Logistics"),
-  failName: env("CR008_FAIL_NAME", "Northwind Logistics [[MENTIONS-FAIL]]"),
-  emptyName: env("CR008_EMPTY_NAME", "Northwind Logistics [[MENTIONS-EMPTY]]"),
+  failName: env("CR008_FAIL_NAME", "Public Failure Fixture"),
+  emptyName: env("CR008_EMPTY_NAME", "Nothing Public Fixture"),
   plainDomain: process.env.CR008_PLAIN_DOMAIN?.trim() || null,
   /** Base URL of a SECOND app instance started WITHOUT a discovery provider (DISCOVERY_PROVIDER unset). The no-provider case is skipped without it. */
   noProviderBase: process.env.CR008_NOPROVIDER_BASE?.trim().replace(/\/$/, "") || null,
