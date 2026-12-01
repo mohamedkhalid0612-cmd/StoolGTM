@@ -66,12 +66,13 @@ export function CandidateCard({
                   key={chip.key}
                   title={`Looked for: ${chip.value}`}
                   className={cx(
-                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium",
-                    chip.matched ? "border-primary/20 bg-lime-soft text-primary" : "border-muted/50 bg-line text-ink",
+                    "inline-flex flex-wrap items-center gap-x-1 rounded-2xl border px-2.5 py-1 text-xs font-medium",
+                    chip.matched ? "border-primary/20 bg-lime-soft text-primary" : "border-line bg-transparent text-muted-aa",
                   )}
                 >
                   {chip.matched ? <Check aria-hidden className="size-3.5" /> : <Minus aria-hidden className="size-3.5" />}
                   {chip.label}
+                  {chip.seen ? <span className="font-normal text-muted-aa">({chip.seen})</span> : null}
                 </li>
               ))}
             </ul>

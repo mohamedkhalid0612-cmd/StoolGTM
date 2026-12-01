@@ -11,6 +11,9 @@ import {
   SEARCH_TAKES_LONG_MS,
   confirmOutcome,
   countsLines,
+  emptyAdvice,
+  homepageLine,
+  STRONG_MATCH_LINE,
   discoverView,
   keptCount,
   loadSignals,
@@ -345,7 +348,9 @@ export function DiscoverView() {
                   </Alert>
                 ) : (
                   <Alert tone="info" title="Check these companies">
-                    {SHORTLIST_NOTICE}
+                    <span className="block font-medium text-ink">{STRONG_MATCH_LINE}</span>
+                    {homepageLine(state.run.counts) ? <span className="block">{homepageLine(state.run.counts)}</span> : null}
+                    <span className="block">{SHORTLIST_NOTICE}</span>
                   </Alert>
                 )}
                 <Card aria-labelledby="queries-h" className="space-y-2">
@@ -445,7 +450,7 @@ export function DiscoverView() {
                   </div>
                 }
               >
-                {state.run.message ?? "Nothing in the search results matched your ICP."} Try adding more industries or countries to your ICP, or use broader industry names.
+                {state.run.message ?? "Nothing in the search results matched your ICP."} {homepageLine(state.run.counts)} {emptyAdvice(state.run.counts)}
               </EmptyState>
             ) : null}
             {view === "empty" && state?.run ? (
