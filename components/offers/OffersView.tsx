@@ -217,7 +217,7 @@ export function OffersView() {
                   </Link>
                 }
               >
-                Offers need a niche and a company size. Fill in what is missing on the Review step of your ICP, then come back here.
+                Offers need a niche and a company size. Fill in what is missing on your ICP page, then come back here.
               </EmptyState>
             ) : !hasIcp ? (
               <EmptyState

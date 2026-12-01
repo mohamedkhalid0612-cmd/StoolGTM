@@ -252,7 +252,7 @@ export function DiscoverView() {
                     </Link>
                   }
                 >
-                  Finding companies needs a niche and a company size. Fill in what is missing on the Review step of your ICP, then come back here.
+                  Finding companies needs a niche and a company size. Fill in what is missing on your ICP page, then come back here.
                 </EmptyState>
               ) : (
                 <EmptyState
@@ -282,7 +282,7 @@ export function DiscoverView() {
                 {isBroadNiche(context?.criteria.niche) ? (
                   <p className="flex items-start gap-2 text-sm text-warning">
                     <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                    <span>This niche is a single broad word. {NICHE_SPECIFIC_HINT} You can change it on the Review step of your ICP.</span>
+                    <span>This niche is a single broad word. {NICHE_SPECIFIC_HINT} You can change it on your ICP.</span>
                   </p>
                 ) : null}
                 <p className="text-sm text-muted-aa">These searches will run. They are built from your niche (or your ICP&apos;s industries) and countries only.</p>
