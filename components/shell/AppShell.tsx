@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Building2, FileUp, House, ListChecks, LogOut, Menu, Pause, Target, Users, X, type LucideIcon } from "lucide-react";
+import { Building2, FileUp, House, ListChecks, LogOut, Menu, Pause, Plus, Search, Tag, Target, Users, X, type LucideIcon } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
 import { signOut } from "@/lib/ui/auth";
 import { Button } from "@/components/ui/Button";
@@ -18,10 +18,12 @@ interface NavItem {
   adminOnly?: boolean;
 }
 
-// M1 and M2 screens. Later milestones add Approvals, Audit log and Usage.
+// Screens through M4d, in workflow order (ICP → Offers → Discover, as the ICP stepper). Later milestones add Approvals, Audit log and Usage.
 const NAV: NavItem[] = [
   { href: "/dashboard", label: "Home", icon: House },
   { href: "/icp", label: "ICP", icon: Target },
+  { href: "/offers", label: "Offers", icon: Tag },
+  { href: "/discover", label: "Discover", icon: Search },
   { href: "/import", label: "Import", icon: FileUp },
   { href: "/companies", label: "Companies", icon: Building2 },
   { href: "/holds", label: "Holds", icon: Pause },
@@ -82,10 +84,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={() => setOpen(false)}
             className={cx(
               "flex min-h-11 items-center gap-3 rounded-control px-3 text-sm font-medium no-underline transition-colors",
-              active ? "bg-primary text-white" : "text-ink hover:bg-primary/5",
+              active ? "bg-primary text-white hover:text-white" : "text-ink hover:bg-primary/5 hover:text-primary",
             )}
           >
-            <item.icon aria-hidden className="size-5 shrink-0" />
+            <item.icon aria-hidden className="size-[1.125rem] shrink-0" />
             {item.label}
             {active ? <span aria-hidden className="ml-auto size-1.5 rounded-full bg-accent" /> : null}
           </Link>
@@ -106,12 +108,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       {/* Desktop and tablet sidebar */}
-      <aside className="hidden border-r border-line bg-card md:sticky md:top-0 md:flex md:h-screen md:flex-col md:gap-6 md:p-4">
-        <div className="px-3 pt-2">
+      <aside className="hidden border-r border-line bg-card md:sticky md:top-0 md:flex md:h-screen md:flex-col md:gap-6 md:overflow-y-auto md:p-4">
+        <div className="flex h-11 items-center px-3">
           <Wordmark />
         </div>
         {nav}
-        <div className="mt-auto space-y-3 border-t border-line pt-4">
+        <div className="mt-auto space-y-3 rounded-panel bg-tint p-3">
           <AccountBlock orgName={me.org.name} email={me.user.email} roles={me.roles} />
           <Button variant="secondary" className="w-full" onClick={handleSignOut} loading={signingOut}>
             <LogOut aria-hidden className="size-4" />
@@ -151,7 +153,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ) : null}
         </header>
 
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
+        {/* Desktop and tablet top bar */}
+        <header className="sticky top-0 z-20 hidden min-h-17 items-center justify-end gap-3 border-b border-line bg-card/95 px-6 backdrop-blur md:flex lg:px-8">
+          <Link
+            href="/import"
+            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-accent bg-accent px-4 text-sm font-semibold text-primary no-underline transition-colors hover:border-accent-hover hover:bg-accent-hover hover:text-primary"
+          >
+            <Plus aria-hidden className="size-4" />
+            Add companies
+          </Link>
+          <span
+            aria-hidden
+            title={me.user.email}
+            className="flex size-10 items-center justify-center rounded-full bg-lime-soft text-sm font-bold text-primary uppercase"
+          >
+            {me.user.email.slice(0, 2)}
+          </span>
+        </header>
+
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
           {children}
         </main>
       </div>

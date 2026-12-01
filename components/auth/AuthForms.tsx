@@ -87,7 +87,7 @@ export function SignInForm() {
         Sign in
       </Button>
       <p className="text-center text-sm text-muted-aa">
-        New to StoolGTM? <Link href="/sign-up">Create an account</Link>
+        New to StoolGTM? <Link href="/sign-up" className="font-semibold">Create an account</Link>
       </p>
     </form>
   );
@@ -111,7 +111,7 @@ export function SignUpForm() {
         Create account
       </Button>
       <p className="text-center text-sm text-muted-aa">
-        Already have an account? <Link href="/sign-in">Sign in</Link>
+        Already have an account? <Link href="/sign-in" className="font-semibold">Sign in</Link>
       </p>
     </form>
   );

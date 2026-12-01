@@ -212,7 +212,7 @@ export function OffersView() {
                 icon={FileQuestion}
                 title={NICHE_FIRST}
                 action={
-                  <Link href="/icp" className="inline-flex min-h-11 items-center rounded-control border border-primary bg-primary px-4 no-underline text-sm font-medium text-white hover:bg-secondary">
+                  <Link href="/icp" className="inline-flex min-h-11 items-center rounded-full border border-primary bg-primary px-5 no-underline text-sm font-medium text-white hover:bg-secondary">
                     Go to your ICP to choose it
                   </Link>
                 }
@@ -224,7 +224,7 @@ export function OffersView() {
                 icon={FileQuestion}
                 title="Finish your ICP first"
                 action={
-                  <Link href="/icp" className="inline-flex min-h-11 items-center rounded-control border border-primary bg-primary px-4 no-underline text-sm font-medium text-white hover:bg-secondary">
+                  <Link href="/icp" className="inline-flex min-h-11 items-center rounded-full border border-primary bg-primary px-5 no-underline text-sm font-medium text-white hover:bg-secondary">
                     Go to your ICP
                   </Link>
                 }
@@ -275,7 +275,7 @@ export function OffersView() {
                         ? "It guides your lead generation and outreach messaging. You can select one more offer, or change your choice at any time."
                         : "They guide your lead generation and outreach messaging. You can change your choice at any time."}
                     </span>
-                    <Link href="/discover" className="mt-3 inline-flex min-h-11 items-center rounded-control border border-primary bg-primary px-4 no-underline text-sm font-medium text-white hover:bg-secondary">
+                    <Link href="/discover" className="mt-3 inline-flex min-h-11 items-center rounded-full border border-primary bg-primary px-5 no-underline text-sm font-medium text-white hover:bg-secondary">
                       Continue to find companies
                     </Link>
                   </Alert>

@@ -21,6 +21,12 @@
   --color-muted: #718078;
   --color-line: #e4ece6;
 
+  /* Supporting surfaces from the approved UI preview (2026-11-30): soft green panels behind product visuals,
+   * pale lime chips and the lime button's hover. Text on these surfaces stays ink or primary (AA). */
+  --color-tint: #e3eedc;
+  --color-lime-soft: #e6f4d7;
+  --color-accent-hover: #a6d43a;
+
   /* PROPOSED (not yet approved): AA-safe supporting text. */
   --color-muted-aa: #5b6b63;
 

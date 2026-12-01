@@ -1,10 +1,11 @@
 import { LoaderCircle } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger";
+type Variant = "primary" | "accent" | "secondary" | "ghost" | "danger";
 
 const VARIANTS: Record<Variant, string> = {
   primary: "bg-primary text-white border-primary hover:bg-secondary hover:border-secondary",
+  accent: "bg-accent text-primary border-accent hover:bg-accent-hover hover:border-accent-hover",
   secondary: "bg-card text-primary border-line hover:border-primary",
   ghost: "bg-transparent text-primary border-transparent hover:bg-primary/5",
   danger: "bg-danger text-white border-danger hover:opacity-90",
@@ -23,7 +24,7 @@ export function Button({ variant = "primary", loading = false, className, childr
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cx(
-        "inline-flex min-h-11 items-center justify-center gap-2 rounded-control border px-4 text-sm font-medium transition-colors",
+        "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border px-5 text-sm font-semibold transition-colors",
         "disabled:cursor-not-allowed disabled:opacity-60",
         VARIANTS[variant],
         className,

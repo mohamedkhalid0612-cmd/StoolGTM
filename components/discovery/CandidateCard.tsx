@@ -27,11 +27,11 @@ export function CandidateCard({
   const href = safeHttpUrl(c.source_url);
   const host = sourceHost(c.source_url);
   return (
-    <li className={cx("rounded-card border border-line bg-card p-4 sm:p-5", c.removed && "bg-line/30")}>
+    <li className={cx("rounded-card border border-line bg-card p-4 transition-shadow hover:shadow-lift sm:p-5", c.removed && "bg-line/30")}>
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
         <span
           aria-label={`Rank ${c.rank}`}
-          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary"
+          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-lime-soft text-sm font-semibold text-primary"
         >
           {c.rank}
         </span>
@@ -45,8 +45,8 @@ export function CandidateCard({
               {c.country ?? "Country not shown"}
             </p>
           </div>
-          <figure className="space-y-1">
-            <blockquote className="border-l-2 border-secondary/40 pl-3 text-sm break-words text-ink">&ldquo;{c.quote}&rdquo;</blockquote>
+          <figure className="space-y-1.5 rounded-xl bg-background p-3">
+            <blockquote className="text-sm break-words text-ink">&ldquo;{c.quote}&rdquo;</blockquote>
             <figcaption className="text-xs text-muted-aa">
               {href && host ? (
                 <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center gap-1 break-all">
@@ -67,7 +67,7 @@ export function CandidateCard({
                   title={`Looked for: ${chip.value}`}
                   className={cx(
                     "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium",
-                    chip.matched ? "border-primary/30 bg-primary/10 text-primary" : "border-muted/50 bg-line text-ink",
+                    chip.matched ? "border-primary/20 bg-lime-soft text-primary" : "border-muted/50 bg-line text-ink",
                   )}
                 >
                   {chip.matched ? <Check aria-hidden className="size-3.5" /> : <Minus aria-hidden className="size-3.5" />}

@@ -7,6 +7,7 @@ import { badgeFor, hasEarlier, SECTION_META, sectionItems, type DisplayItem } fr
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { cx } from "@/lib/ui/cx";
 import { SectionEditor } from "./SectionEditor";
 
 export function VerifiedBadge() {
@@ -61,10 +62,10 @@ export function IcpSectionCard({
   }
 
   return (
-    <Card aria-labelledby={headingId} className="space-y-3">
+    <Card aria-labelledby={headingId} className={cx("space-y-4 shadow-none!", badge === "NOT_KNOWN" && "border-dashed border-muted!")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h3 id={headingId} className="text-base font-semibold">
+          <h3 id={headingId} className="text-[17px] font-semibold">
             {meta.title}
           </h3>
           <p className="text-sm text-muted-aa">{meta.help}</p>
@@ -99,25 +100,25 @@ export function IcpSectionCard({
           onSaved={onSaved}
         />
       ) : items.length === 0 ? (
-        <p className="text-sm text-ink">
+        <p className="rounded-xl bg-warning-soft p-3.5 text-sm leading-relaxed text-warning">
           Not known.{" "}
           <span className="text-muted-aa">{question ?? "Your website does not say this, so it is not used until you add it."}</span>
         </p>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-2.5">
           {items.map((i) => (
-            <li key={`${i.text}-${i.label}`} className="rounded-control border border-line bg-background p-3">
-              <p className="flex flex-wrap items-center gap-2 text-base text-ink">
+            <li key={`${i.text}-${i.label}`} className="space-y-2 rounded-xl bg-background p-3.5">
+              <p className="flex flex-wrap items-center gap-2 text-[15px] font-medium text-ink">
                 <span>{i.text}</span>
                 {badge === "MIXED" || i.label === "EARLIER_VERSION" ? <ItemBadge item={i} /> : null}
               </p>
               {i.snippet ? (
-                <blockquote className="mt-2 border-l-4 border-line pl-3 text-sm text-muted-aa">
+                <blockquote className="text-sm leading-relaxed text-muted-aa">
                   &ldquo;{i.snippet}&rdquo;
                   {i.source_url && /^https?:\/\//i.test(i.source_url) ? ( // a quote from the user's own text (source "user:...") has no page to open
                     <>
                       {" "}
-                      <a href={i.source_url} target="_blank" rel="noopener noreferrer">
+                      <a href={i.source_url} target="_blank" rel="noopener noreferrer" className="font-semibold">
                         View source<span className="sr-only"> (opens in a new tab)</span>
                       </a>
                     </>
