@@ -28,9 +28,16 @@ export const SEARCH_RESULTS_PER_QUERY = 20;
 export const MAX_RAW_RESULTS = 60;
 /** The most search queries one run may send (cost control). */
 export const MAX_QUERIES_PER_RUN = 4;
+/**
+ * Owner request 2026-12-01: a company is shortlisted only when at least this many of the checked criteria (industry, niche, country, size, signals) are matched.
+ * A search snippet is thin, so the best HOMEPAGE_CHECKS_PER_RUN candidates (by the snippet fit) get their own homepage read (robots.txt first, basic proxy, one page each,
+ * the page text is never stored) and the criteria are checked on it too. Only the checked candidates can be shortlisted, so a shortlist has at most this many companies.
+ */
+export const MIN_MATCHED_CRITERIA = 3;
+export const HOMEPAGE_CHECKS_PER_RUN = 15;
 
 /** Shown above every shortlist: what it is and what happens next. */
-export const SHORTLIST_NOTICE = "These companies were found on public websites and matched to your ICP by simple rules. Check them before research starts. Nothing is researched until you confirm.";
+export const SHORTLIST_NOTICE = "These companies were found on public websites and each matches at least 3 of your criteria, checked on their own homepage. Check them before research starts. Nothing is researched until you confirm.";
 
 /** One search the run sent. Recorded on the run so the owner can see exactly what was asked. */
 export const DiscoveryQuery = z.object({
@@ -59,6 +66,8 @@ export const FitItem = z.object({
   /** The ICP value that was looked for (an industry word, a country code, a size range as text). */
   value: z.string().max(100),
   matched: z.boolean(),
+  /** Where the match was seen: the search snippet or the company's own homepage (read once, never stored). Absent on older shortlists. */
+  via: z.enum(["snippet", "homepage"]).optional(),
 });
 export type FitItem = z.infer<typeof FitItem>;
 
@@ -107,6 +116,10 @@ export const DiscoveryCounts = z.object({
   no_quote: z.number().int().min(0), // no snippet, or the snippet shows no matched criterion
   duplicates_in_run: z.number().int().min(0),
   shortlisted: z.number().int().min(0).max(SHORTLIST_SIZE),
+  /** Homepage checks (owner request 2026-12-01): pages read, pages that could not be read (robots, blocked, error), and candidates dropped for matching fewer than MIN_MATCHED_CRITERIA. */
+  pages_read: z.number().int().min(0).optional(),
+  pages_failed: z.number().int().min(0).optional(),
+  weak_match: z.number().int().min(0).optional(),
 });
 export type DiscoveryCounts = z.infer<typeof DiscoveryCounts>;
 
