@@ -4,7 +4,10 @@
  * API facts, from the official docs read on 2026-11-30:
  *  - POST https://api.firecrawl.dev/v2/search, header `Authorization: Bearer <key>`   (docs.firecrawl.dev/api-reference/endpoint/search)
  *  - body: `query` (required, max 500 chars), `limit` (1 to 100, default 10), `country` (ISO code, default US), `sources` ([{type:"web"}]),
- *    `timeout` (ms, default 60000), `ignoreInvalidURLs`, `highlights`, `scrapeOptions` (NOT used here)
+ *    `timeout` (ms, default 60000), `ignoreInvalidURLs`, `highlights`, `includeDomains`, `scrapeOptions` (NOT used here)
+ *  - `includeDomains` (CR-008, read 2026-12-01 on docs.firecrawl.dev/api-reference/endpoint/search and docs.firecrawl.dev/features/search): array of
+ *    strings, each a hostname ("Domains should be hostnames only, without protocol or path"); cannot be combined with `excludeDomains` (which we never
+ *    send); no count limit is documented, we send at most MAX_INCLUDE_DOMAINS; the engine applies it as `site:` operators internally. Sent only when asked.
  *  - `highlights` IS documented for v2 search (re-checked 2026-11-30 against the API reference and the search feature page): boolean, default true;
  *    false returns the provider's plain description or snippet instead of query-relevant highlights. Plain snippets are what discovery wants.
  *  - response: `{ success, data: { web: [{ title, description, url, markdown? }] }, warning, id, creditsUsed }`; `markdown` exists only when
@@ -21,13 +24,15 @@
  */
 import { SEARCH_RESULTS_PER_QUERY, type DiscoveryQuery, type RawSearchResult } from "../../contracts/discovery";
 import type { FetchLike } from "../robots";
-import type { DiscoverySearch } from "./provider";
+import type { DiscoverySearch, SearchOptions } from "./provider";
 import { DiscoveryError } from "./errors";
 import { cleanText } from "./text";
 
 export const FIRECRAWL_SEARCH_URL = "https://api.firecrawl.dev/v2/search";
 export const DEFAULT_SEARCH_TIMEOUT_MS = 20000;
-export const ALLOWED_BODY_KEYS = ["query", "limit", "country", "sources", "timeout", "ignoreInvalidURLs", "highlights"] as const;
+export const ALLOWED_BODY_KEYS = ["query", "limit", "country", "sources", "timeout", "ignoreInvalidURLs", "highlights", "includeDomains"] as const;
+/** Most hostnames one search may restrict to (our own bound; the docs name none). */
+export const MAX_INCLUDE_DOMAINS = 10;
 
 export interface SearchRequestBody {
   query: string;
@@ -37,11 +42,33 @@ export interface SearchRequestBody {
   timeout: number;
   ignoreInvalidURLs: true;
   highlights: false;
+  /** Present only when the caller asked for it (mentions); discovery's body never has it. */
+  includeDomains?: string[];
+}
+
+const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/** Keep only plain lower-case hostnames (no scheme, path, port, wildcard or space), without duplicates, at most MAX_INCLUDE_DOMAINS. */
+export function cleanIncludeDomains(list: readonly string[] | undefined): string[] {
+  const out: string[] = [];
+  for (const raw of list ?? []) {
+    const h = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    if (HOSTNAME.test(h) && !out.includes(h)) out.push(h);
+    if (out.length >= MAX_INCLUDE_DOMAINS) break;
+  }
+  return out;
 }
 
 /** Pure request builder. Search only: no scrape options, no page content requested. */
-export function buildSearchRequest(q: DiscoveryQuery, timeoutMs: number = DEFAULT_SEARCH_TIMEOUT_MS, limit: number = SEARCH_RESULTS_PER_QUERY): SearchRequestBody {
+export function buildSearchRequest(
+  q: DiscoveryQuery,
+  timeoutMs: number = DEFAULT_SEARCH_TIMEOUT_MS,
+  limit: number = SEARCH_RESULTS_PER_QUERY,
+  includeDomains?: readonly string[],
+): SearchRequestBody {
+  const domains = cleanIncludeDomains(includeDomains);
   return {
+    ...(domains.length > 0 ? { includeDomains: domains } : {}),
     query: q.text.slice(0, 500),
     limit: Math.max(1, Math.min(limit, SEARCH_RESULTS_PER_QUERY)),
     country: q.country.toUpperCase(),
@@ -102,8 +129,8 @@ export interface FirecrawlSearchOptions {
 export function createFirecrawlSearch(opts: FirecrawlSearchOptions): DiscoverySearch {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_SEARCH_TIMEOUT_MS;
   return {
-    async search(q: DiscoveryQuery): Promise<RawSearchResult[]> {
-      const body = buildSearchRequest(q, timeoutMs);
+    async search(q: DiscoveryQuery, searchOpts?: SearchOptions): Promise<RawSearchResult[]> {
+      const body = buildSearchRequest(q, timeoutMs, searchOpts?.limit ?? SEARCH_RESULTS_PER_QUERY, searchOpts?.includeDomains);
       assertSnippetOnly(FIRECRAWL_SEARCH_URL, body as unknown as Record<string, unknown>);
       const controller = new AbortController();
       // The timer covers the whole exchange, the body included: a stalled body must not hang the run. The race also covers a fetch that ignores the signal.
