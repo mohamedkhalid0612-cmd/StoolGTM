@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { FileQuestion, RefreshCw, Sparkles } from "lucide-react";
-import { NICHE_FIRST } from "@/lib/contracts/icp";
+import { isProgressGateMessage, offersBlockedReason } from "@/lib/ui/niche";
 import { OFFER_KINDS, SELECT_CONFIRMATION, type Offer, type OfferKind, type OffersState } from "@/lib/contracts/offers";
 import { api } from "@/lib/ui/api";
 import type { WaitingInfo } from "@/lib/ui/icp-generate";
@@ -39,7 +39,7 @@ export function OffersView() {
   const [selectBusy, setSelectBusy] = useState(false);
   const noticeRef = useRef<HTMLDivElement>(null);
   // The ICP has no niche yet (offers need one). Known from the ICP itself, or from the server answering 409 "Choose your niche first".
-  const [nicheMissing, setNicheMissing] = useState(false);
+  const [missing, setMissing] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const s = await api.getOffers();
@@ -51,7 +51,7 @@ export function OffersView() {
     setError(null);
     try {
       const [, icp] = await Promise.all([refresh(), api.getIcp().catch(() => null)]);
-      if (icp?.current) setNicheMissing(!icp.current.criteria.niche);
+      if (icp?.current) setMissing(offersBlockedReason(icp.current.criteria));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     }
@@ -59,8 +59,8 @@ export function OffersView() {
 
   /** A 409 "Choose your niche first" is shown as the empty state with a link to the ICP, not as a generic error. */
   const fail = useCallback((e: unknown, fallback: string) => {
-    if (e instanceof Error && e.message === NICHE_FIRST) {
-      setNicheMissing(true);
+    if (e instanceof Error && isProgressGateMessage(e.message)) {
+      setMissing(e.message);
       return;
     }
     setActionError(e instanceof Error ? e.message : fallback);
@@ -180,7 +180,7 @@ export function OffersView() {
         </div>
       ) : (
         <>
-          <IcpStepper step="offers" reviewEnabled={hasIcp} nicheChosen={!nicheMissing} offersDone={selectedIds.length > 0 && !state.stale} />
+          <IcpStepper step="offers" reviewEnabled={hasIcp} missing={missing} offersDone={selectedIds.length > 0 && !state.stale} />
           <div className="space-y-6">
             {!isAdmin ? (
               <Alert tone="info" title="View only">
@@ -207,17 +207,17 @@ export function OffersView() {
 
             {busy ? <OffersWorking what={busy.what} waiting={busy.waiting} /> : null}
 
-            {hasIcp && nicheMissing ? (
+            {hasIcp && missing ? (
               <EmptyState
                 icon={FileQuestion}
-                title={NICHE_FIRST}
+                title={missing}
                 action={
                   <Link href="/icp" className="inline-flex min-h-11 items-center rounded-full border border-primary bg-primary px-5 no-underline text-sm font-medium text-white hover:bg-secondary">
-                    Go to your ICP to choose it
+                    Go to your ICP
                   </Link>
                 }
               >
-                Offers are made for one niche. Choose it on the Review step of your ICP, then come back here.
+                Offers need a niche and a company size. Fill in what is missing on the Review step of your ICP, then come back here.
               </EmptyState>
             ) : !hasIcp ? (
               <EmptyState

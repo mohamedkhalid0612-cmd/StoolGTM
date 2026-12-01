@@ -95,7 +95,7 @@ export function IcpSectionCard({
         <SectionEditor
           version={version}
           section={section}
-          label="Your website does not say how large your customer companies are. Enter a range if you know it. This is optional."
+          label="Your website does not say how large your customer companies are. Choose the minimum and the maximum. It is required before you can go on to offers."
           submitLabel="Save company size"
           onSaved={onSaved}
         />

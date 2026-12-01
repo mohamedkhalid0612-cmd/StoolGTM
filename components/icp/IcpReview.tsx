@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, CircleCheck, ClipboardCheck, Gauge, ListChecks, MessageCircleQuestion, TriangleAlert } from "lucide-react";
-import { NICHE_FIRST, type IcpAnalysis, type IcpVersion } from "@/lib/contracts/icp";
+import { ArrowRight, Circle, CircleCheck, ClipboardCheck, Gauge, ListChecks, MessageCircleQuestion, TriangleAlert } from "lucide-react";
+import { type IcpAnalysis, type IcpVersion } from "@/lib/contracts/icp";
+import { missingItems } from "@/lib/ui/niche";
 import { ASKED_WHEN_MISSING, SECTION_META } from "@/lib/ui/icp-sections";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
@@ -113,7 +114,7 @@ export function MissingCard({ version, analysis, canEdit, onSaved }: { version: 
 const KIND_TITLE = { must_have: "Must have", good_to_have: "Good to have", disqualifying: "Rules a company out" } as const;
 
 /** Qualification criteria built by code from the fields above. */
-export function QualificationCard({ analysis, nicheChosen = true }: { analysis: IcpAnalysis; nicheChosen?: boolean }) {
+export function QualificationCard({ analysis, missing = null }: { analysis: IcpAnalysis; missing?: string | null }) {
   const kinds = ["must_have", "good_to_have", "disqualifying"] as const;
   return (
     <Card aria-labelledby="qual-heading" className="space-y-4">
@@ -141,14 +142,14 @@ export function QualificationCard({ analysis, nicheChosen = true }: { analysis: 
           </div>
         );
       })}
-      {analysis.missing.some((m) => m.critical) ? null : !nicheChosen ? (
+      {analysis.missing.some((m) => m.critical) ? null : missing ? (
         <div className="space-y-2 border-t border-line pt-4">
           <button type="button" disabled aria-describedby="offers-blocked" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-primary bg-primary px-5 text-sm font-medium text-white opacity-60 disabled:cursor-not-allowed">
             Continue to offers
             <ArrowRight aria-hidden className="size-4" />
           </button>
           <p id="offers-blocked" className="text-sm text-muted-aa">
-            {NICHE_FIRST}. Pick or type your niche in the step above.
+            {missing}. See Required before you continue above.
           </p>
         </div>
       ) : (
@@ -179,6 +180,33 @@ export function ValidationCard({ analysis }: { analysis: IcpAnalysis }) {
           <li key={v.id} className="flex gap-2 text-sm text-ink">
             <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
             <span>{v.text}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+/** What must be filled in before offers and company search. Ticked when done; the same rule the server applies. */
+export function RequiredChecklist({ criteria }: { criteria: IcpVersion["criteria"] }) {
+  const m = missingItems(criteria);
+  const rows: { label: string; done: boolean; text: string }[] = [
+    { label: "Niche", done: !m.niche, text: criteria.niche ?? "Not chosen yet" },
+    { label: "Company size", done: !m.size, text: !m.size ? `${criteria.employees_min?.toLocaleString("en-GB")} to ${criteria.employees_max?.toLocaleString("en-GB")} employees` : "Not chosen yet" },
+  ];
+  return (
+    <Card aria-labelledby="required-heading" className="space-y-3">
+      <h3 id="required-heading" className="text-lg">
+        Required before you continue
+      </h3>
+      <ul className="space-y-2">
+        {rows.map((r) => (
+          <li key={r.label} className="flex items-start gap-2 text-sm text-ink">
+            {r.done ? <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" /> : <Circle aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-aa" />}
+            <span className="break-words">
+              <span className="font-medium">{r.label}</span>: {r.text}
+              <span className="sr-only">{r.done ? " (done)" : " (still needed)"}</span>
+            </span>
           </li>
         ))}
       </ul>

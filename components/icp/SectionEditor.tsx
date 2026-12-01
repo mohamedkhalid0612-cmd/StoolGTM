@@ -4,13 +4,32 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { CustomerType, IcpSection, IcpSignal, IcpVersion } from "@/lib/contracts/icp";
 import { api, ApiClientError } from "@/lib/ui/api";
 import { buildSectionSave, CUSTOMER_TYPE_LABEL, initialEditor, SECTION_META, SIGNAL_LABEL, type EditorState } from "@/lib/ui/icp-sections";
+import { maxAfterMinChange, maxOptions, minOptions } from "@/lib/ui/size";
 import { Button } from "@/components/ui/Button";
-import { CheckboxGroup, FieldError, TextAreaField, TextField } from "@/components/ui/Field";
+import { CheckboxGroup, FieldError, INPUT_CLASS, TextAreaField, TextField } from "@/components/ui/Field";
 
 const SIGNAL_OPTIONS: { value: IcpSignal; label: string; description: string }[] = [
   { value: "expansion", label: SIGNAL_LABEL.expansion, description: "New sites, new markets or growth announced on the company's own website." },
   { value: "hiring", label: SIGNAL_LABEL.hiring, description: "Open roles listed on the company's own website." },
 ];
+
+function SizeSelect({ id, label, value, options, onChange, invalid }: { id: string; label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; invalid: boolean }) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-sm font-medium text-ink">
+        {label}
+      </label>
+      <select id={id} value={value} aria-invalid={invalid || undefined} onChange={(e) => onChange(e.target.value)} className={INPUT_CLASS}>
+        <option value="">Choose…</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
 
 /**
  * The fields for ONE section, shared by "Edit" on a section card and by the answer fields of the missing-information card.
@@ -80,10 +99,10 @@ export function SectionEditor({
         <TextField id={`${id}-f`} label={fieldLabel} placeholder={meta.placeholder} autoComplete="off" value={state.text} onChange={(e) => setState({ ...state, text: e.target.value })} error={error} />
       ) : meta.kind === "employees" ? (
         <fieldset className="space-y-1.5" aria-describedby={error ? errId : undefined}>
-          <legend className="text-sm font-medium text-ink">{fieldLabel}: minimum and maximum, or leave both empty</legend>
+          <legend className="text-sm font-medium text-ink">{fieldLabel}: choose the minimum and the maximum</legend>
           <div className="grid gap-3 sm:grid-cols-2">
-            <TextField id={`${id}-min`} label="Minimum" inputMode="numeric" autoComplete="off" value={state.min} onChange={(e) => setState({ ...state, min: e.target.value })} />
-            <TextField id={`${id}-max`} label="Maximum" inputMode="numeric" autoComplete="off" value={state.max} onChange={(e) => setState({ ...state, max: e.target.value })} />
+            <SizeSelect id={`${id}-min`} label="Minimum employees" value={state.min} options={minOptions(initialEditor(version, section).min)} onChange={(min) => setState({ ...state, min, max: maxAfterMinChange(min, state.max) })} invalid={!!error} />
+            <SizeSelect id={`${id}-max`} label="Maximum employees" value={state.max} options={maxOptions(state.min, initialEditor(version, section).max)} onChange={(max) => setState({ ...state, max })} invalid={!!error} />
           </div>
           <FieldError id={errId} message={error} />
         </fieldset>

@@ -1,13 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { setupServer } from "msw/node";
-import { NICHE_FIRST } from "@/lib/contracts/icp";
+import { NICHE_FIRST, SIZE_FIRST } from "@/lib/contracts/icp";
 import { api, setApiBaseUrl } from "./api";
 import { createHandlers } from "./mocks/handlers";
 import { createMockDb } from "./mocks/state";
 import { seedM4d } from "./mocks/offers";
 import { seedM4b } from "./mocks/discovery";
 import { previewQueries } from "./discovery";
-import { buildNicheSave, hasNiche, isBroadNiche, initialNicheChoice, nicheOptions, offersBlockedReason, validateNiche } from "./niche";
+import { isProgressGateMessage, missingItems, buildNicheSave, hasNiche, isBroadNiche, initialNicheChoice, nicheOptions, offersBlockedReason, validateNiche } from "./niche";
 
 const db = createMockDb({ signedIn: true });
 const server = setupServer(...createHandlers(db));
@@ -68,8 +68,13 @@ describe("initialNicheChoice and gating text", () => {
     expect(hasNiche(db.icpVersions[0])).toBe(false);
   });
   it("Offers are blocked with the contract message until a niche exists", () => {
-    expect(offersBlockedReason(false)).toBe(NICHE_FIRST);
-    expect(offersBlockedReason(true)).toBeNull();
+    expect(offersBlockedReason({ employees_min: 1, employees_max: 5 })).toBe(NICHE_FIRST);
+    expect(offersBlockedReason({ niche: "x1", employees_min: 1, employees_max: 5 })).toBeNull();
+    expect(offersBlockedReason({ niche: "x1", employees_min: 1 })).toBe(SIZE_FIRST);
+    expect(offersBlockedReason({})).toBe("Choose your niche and your company size first");
+    expect(missingItems({ niche: "x1" })).toEqual({ niche: false, size: true });
+    expect(isProgressGateMessage(SIZE_FIRST)).toBe(true);
+    expect(isProgressGateMessage("Choose an offer first")).toBe(false);
   });
 });
 
@@ -122,5 +127,16 @@ describe("isBroadNiche", () => {
     for (const n of ["dental clinics", "D2C beauty brands", "B2B software companies", "cosmetic dentistry clinics", "manufacturing"]) expect(isBroadNiche(n), n).toBe(false);
     expect(isBroadNiche(undefined)).toBe(false);
     expect(isBroadNiche("")).toBe(false);
+  });
+});
+
+describe("mock gates answer SIZE_FIRST", () => {
+  it("offers, the hand-off and company search say the size is missing", async () => {
+    seedM4d(db, "m4d-nosize");
+    await expect(api.generateOffers({})).rejects.toMatchObject({ status: 409, message: SIZE_FIRST });
+    await expect(api.getSelectedOffer()).rejects.toMatchObject({ status: 409, message: SIZE_FIRST });
+    seedM4b(db, "m4b");
+    db.icpVersions = db.icpVersions.map((v) => ({ ...v, criteria: { ...v.criteria, employees_min: undefined, employees_max: undefined } }));
+    await expect(api.startDiscovery()).rejects.toMatchObject({ status: 409, message: SIZE_FIRST });
   });
 });
