@@ -12,6 +12,7 @@
  */
 import type { RunLogInput, RunStatus, RunStorePort } from "@/lib/contracts";
 import { MENTION_SEARCHES_PER_COMPANY } from "@/lib/contracts";
+import { companyNameFor } from "@/lib/research/discovery/brand";
 import { CollectedMentions, NOT_SET_UP_MESSAGE, SEARCH_CANCELLED_MESSAGE, SEARCH_FAILED_MESSAGE, prepareMentions, type MentionsToSave } from "@/lib/domain/mentions";
 import type { ExecuteRunDeps } from "./execute-run";
 import { budgetedSearch, getCollectMentions, resolveMentionsSearch, type MentionsPage } from "./mentions-seam";
@@ -101,7 +102,7 @@ export function withMentions(inner: MentionsRunStore, deps: ExecuteRunDeps, opti
     ...inner,
     async claimRun(runId) {
       const claimed = await inner.claimRun(runId);
-      company = claimed ? { name: claimed.company.name, domain: claimed.company.domain, country: claimed.company.country } : null;
+      company = claimed ? { name: companyNameFor(claimed.company.name, claimed.company.domain), domain: claimed.company.domain, country: claimed.company.country } : null;
       pages.length = 0;
       return claimed;
     },

@@ -19,6 +19,7 @@ import type { LeadGenContext } from "../../contracts/offers";
 import { normalizeCountryCodes } from "./countries";
 import { DiscoveryError } from "./errors";
 import { articleOrListCue } from "./sites";
+import { companyNameFor } from "./brand";
 import { classifyUrl, companyDomainOf, matchesExclusion, normalizeOwnDomains } from "./filter";
 import { compareRank, evaluateFit, rankCandidates } from "./fit";
 import type { DiscoverySearch } from "./provider";
@@ -55,10 +56,11 @@ const NAME_SPLIT =/\s+[|\-–—·»:]\s+/;
 /** The company name: the part of the title before the first separator, else the domain's first label. */
 export function nameFrom(title: string, domain: string): string {
   const first = cleanText(title).replace(LEADING_SEPARATORS, "").split(NAME_SPLIT)[0]?.trim() ?? "";
-  if (first.length >= 2 && first.length <= 120 && !GENERIC_TITLES.has(normalizeText(first))) return first;
-  const label = domain.split(".")[0] ?? domain;
-  const words = label.replace(/[-_]+/g, " ").trim();
-  return (words ? words.charAt(0).toUpperCase() + words.slice(1) : domain).slice(0, 200);
+  // "BThrust: Best Digital Marketing Agency in Malaysia" -> "BThrust": a colon part that carries the brand is the name; a title or sentence that does not is replaced by the domain's brand
+  const beforeColon = first.split(/:\s/)[0]?.trim() ?? first;
+  const candidate = beforeColon.length >= 2 && beforeColon.length < first.length && companyNameFor(beforeColon, domain) === beforeColon ? beforeColon : first;
+  if (candidate.length >= 2 && candidate.length <= 120 && !GENERIC_TITLES.has(normalizeText(candidate))) return companyNameFor(candidate, domain).slice(0, 200);
+  return companyNameFor("", domain).slice(0, 200);
 }
 
 /** Domains of the client's own site, taken from the verified profile items (they carry the page they were read from). */
