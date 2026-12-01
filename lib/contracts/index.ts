@@ -11,6 +11,7 @@ export * from "./import";
 export * from "./icp";
 export * from "./offers";
 export * from "./discovery";
+export * from "./mentions";
 export * from "./org";
 export * from "./company";
 export * from "./run";
