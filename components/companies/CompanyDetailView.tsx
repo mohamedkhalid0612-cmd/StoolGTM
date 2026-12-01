@@ -16,6 +16,7 @@ import { Alert, ErrorState, Skeleton } from "@/components/ui/States";
 import { STATUS_INFO, StatusBadge } from "@/components/ui/StatusBadge";
 import { useSession } from "@/components/shell/SessionProvider";
 import { ResearchPanel } from "@/components/research/ResearchPanel";
+import { PublicSourcesPanel } from "@/components/research/PublicSourcesPanel";
 import { EvidencePanel } from "@/components/evidence/EvidencePanel";
 import { PlainNotes } from "./PlainNotes";
 
@@ -162,6 +163,8 @@ export function CompanyDetailView({ id }: { id: string }) {
           <ResearchPanel company={company} onCompanyChanged={() => void refreshCompany()} />
 
           <EvidencePanel company={company} onCompanyChanged={() => void refreshCompany()} />
+
+          <PublicSourcesPanel company={company} />
 
           <Card aria-labelledby="facts-heading" className="space-y-4">
             <h2 id="facts-heading" className="text-lg">
