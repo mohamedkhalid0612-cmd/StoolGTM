@@ -6,6 +6,7 @@
  */
 import {
   DISCOVERY_RUNS_PER_DAY,
+  MIN_MATCHED_CRITERIA,
   MAX_QUERIES_PER_RUN,
   type Candidate,
   type DiscoveryCounts,
@@ -79,17 +80,45 @@ export interface FitChip {
   key: string;
   label: string;
   matched: boolean;
+  /** Where a match was seen, for matched criteria only ("seen on their homepage", otherwise "seen in the search result"). Null for a criterion that did not match. */
+  seen: string | null;
   /** What the ICP asked for, as plain text (for the tooltip and screen readers). */
   value: string;
 }
 
 export function fitChips(c: Pick<Candidate, "fit">): FitChip[] {
-  return c.fit.map((f) => ({ key: f.criterion, label: `${CRITERION_LABEL[f.criterion]} ${f.matched ? "matched" : "not matched"}`, matched: f.matched, value: f.value }));
+  return c.fit.map((f) => ({
+    key: `${f.criterion}-${f.value}`,
+    label: `${CRITERION_LABEL[f.criterion]} ${f.matched ? "matched" : "not matched"}`,
+    matched: f.matched,
+    seen: f.matched ? (f.via === "homepage" ? "seen on their homepage" : "seen in the search result") : null,
+    value: f.value,
+  }));
 }
 
 /** "2 of 3 criteria matched": the counts the server computed, never a free-form score. */
 export function fitCountText(c: Pick<Candidate, "matched_count" | "checked_count">): string {
   return `${c.matched_count} of ${c.checked_count} ${c.checked_count === 1 ? "criterion" : "criteria"} matched`;
+}
+
+// ---- Strong match (every shortlisted company matches at least MIN_MATCHED_CRITERIA criteria, checked on its own homepage) ----
+
+export const STRONG_MATCH_LINE = `Every company below matches at least ${MIN_MATCHED_CRITERIA} of your criteria.`;
+
+/** What the homepage check did, from the numbers the server returned only. Empty when it returned none. */
+export function homepageLine(c: Pick<DiscoveryCounts, "pages_read" | "pages_failed" | "weak_match">): string {
+  const parts: string[] = [];
+  if (c.pages_read) parts.push(`We read ${plural(c.pages_read, "homepage", "homepages")}.`);
+  if (c.weak_match) parts.push(`${plural(c.weak_match, "company was", "companies were")} left out because ${c.weak_match === 1 ? "it" : "they"} matched fewer than ${MIN_MATCHED_CRITERIA} criteria.`);
+  if (c.pages_failed) parts.push(`${plural(c.pages_failed, "homepage", "homepages")} could not be read.`);
+  return parts.join(" ");
+}
+
+/** The advice under an empty result. When weak matches caused it, it says so and asks for a more specific niche or size range. */
+export function emptyAdvice(c: Pick<DiscoveryCounts, "weak_match">): string {
+  return c.weak_match
+    ? `${plural(c.weak_match, "company was", "companies were")} found but left out because ${c.weak_match === 1 ? "it" : "they"} matched fewer than ${MIN_MATCHED_CRITERIA} of your criteria. Try a more specific niche or a different company size range.`
+    : "Try adding more industries or countries to your ICP, or use broader industry names.";
 }
 
 // ---- Counts and the shortlist ----
