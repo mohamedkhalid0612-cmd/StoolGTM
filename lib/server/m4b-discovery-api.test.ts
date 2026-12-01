@@ -59,7 +59,7 @@ const profile = {
   purchasing: [{ text: "From 300 per month", label: "FROM_YOU" as const }],
 };
 
-const fit: FitItem[] = [{ criterion: "industry", value: "dental", matched: true }, { criterion: "country", value: "GB", matched: true }];
+const fit: FitItem[] = [{ criterion: "industry", value: "dental", matched: true, via: "snippet" }, { criterion: "country", value: "GB", matched: true, via: "snippet" }, { criterion: "niche", value: "dental clinics", matched: true, via: "homepage" }];
 const cand = (rank: number, domain: string, over: Partial<DiscoveredCandidate> = {}): DiscoveredCandidate => ({
   rank,
   name: `Company ${rank}`,
@@ -69,8 +69,8 @@ const cand = (rank: number, domain: string, over: Partial<DiscoveredCandidate> =
   quote: `${domain} is a dental clinic in London`,
   fit,
   fit_score: 1,
-  matched_count: 2,
-  checked_count: 2,
+  matched_count: 3,
+  checked_count: 3,
   ...over,
 });
 const standard = (): DiscoveredCandidate[] => [cand(1, "bright-smile.example"), cand(2, "northern-dental.example"), cand(3, "west-clinic.example"), cand(4, "south-teeth.example"), cand(5, "french-dental.example", { country: "FR" })];
@@ -530,5 +530,59 @@ describe("buying signals belong to the run (owner request)", () => {
     expect((await getState()).stale).toBe(false);
     expect(JSON.stringify(store.icps)).toBe(icpBefore);
     expect((await confirm(state.run!.id)).status).toBe(200);
+  });
+});
+
+describe("homepage checks (owner request 2026-12-01)", () => {
+  it("saves and returns the new counts, keeps via on the fit items, and audits the counts only", async () => {
+    outcome = () => ({ ...outcomeOf(standard()), counts: { ...counts(5), pages_read: 12, pages_failed: 3, weak_match: 4 } });
+    const state = await startOk();
+    expect(state.run?.counts).toMatchObject({ pages_read: 12, pages_failed: 3, weak_match: 4, shortlisted: 5 });
+    expect(state.candidates[0]!.fit.map((f) => f.via)).toEqual(["snippet", "snippet", "homepage"]);
+    expect(audits("DISCOVERY_RUN_COMPLETED")[0]!.details).toMatchObject({ pages_read: 12, pages_failed: 3, weak_match: 4 });
+    expect(JSON.stringify(store.audits)).not.toMatch(/bright-smile|dental clinic in London/);
+  });
+
+  it("drops candidates with fewer than 3 matched criteria and counts them as weak", async () => {
+    const weak = cand(2, "weak.example", { matched_count: 2, fit: fit.slice(0, 2).map((f) => ({ ...f })) });
+    outcome = () => outcomeOf([cand(1, "strong.example"), weak]);
+    const state = await startOk();
+    expect(state.candidates.map((c) => c.domain)).toEqual(["strong.example"]);
+    expect(state.run?.counts.weak_match).toBe(1);
+  });
+
+  it("without a reader the logic gets none (snippet fallback); with one it is passed through", async () => {
+    const seen: unknown[] = [];
+    const reader = { read: async () => ({ skipped: "FAILED" as const }) };
+    setDiscoveryOverride({ search: { search: async () => [] }, run: async (_c, _s, _o, opts) => (seen.push(opts?.pageReader), outcomeOf(standard())) });
+    await startOk();
+    setDiscoveryOverride({ search: { search: async () => [] }, pageReader: reader, run: async (_c, _s, _o, opts) => (seen.push(opts?.pageReader), outcomeOf(standard())) });
+    await startOk();
+    expect(seen).toEqual([undefined, reader]);
+  });
+
+  it("the real reader is only built on the real provider path (mock or nothing set means no reader)", async () => {
+    const { pageReaderForRun } = await import("./discovery-seam");
+    setDiscoveryOverride(null);
+    expect(pageReaderForRun({})).toBeUndefined();
+    expect(pageReaderForRun({ DISCOVERY_PROVIDER: "mock", FIRECRAWL_API_KEY: "k" })).toBeUndefined();
+    expect(pageReaderForRun({ DISCOVERY_PROVIDER: "firecrawl", FIRECRAWL_API_KEY: "k" })).toBeUndefined(); // not allowed without DISCOVERY_ALLOW_REAL=1
+    expect(pageReaderForRun({ DISCOVERY_PROVIDER: "firecrawl", DISCOVERY_ALLOW_REAL: "1" })).toBeUndefined(); // no key
+    expect(pageReaderForRun({ DISCOVERY_PROVIDER: "firecrawl", DISCOVERY_ALLOW_REAL: "1", FIRECRAWL_API_KEY: "k" })).toBeDefined();
+  });
+
+  it("reader failures never fail the run: the logic reports them as counts", async () => {
+    const reader = { read: async () => ({ skipped: "ROBOTS" as const }) };
+    setDiscoveryOverride({
+      search: { search: async () => [] },
+      pageReader: reader,
+      run: async (_c, _s, _o, opts) => {
+        const r = await opts!.pageReader!.read("https://bright-smile.example");
+        return { ...outcomeOf(standard()), counts: { ...counts(5), pages_read: 0, pages_failed: "skipped" in r ? 1 : 0 } };
+      },
+    });
+    const state = await startOk();
+    expect(state.run?.status).toBe("SHORTLISTED");
+    expect(state.run?.counts.pages_failed).toBe(1);
   });
 });

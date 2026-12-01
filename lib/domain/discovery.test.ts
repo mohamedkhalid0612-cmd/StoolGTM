@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Candidate, DiscoveryRun } from "@/lib/contracts";
 import { acceptOutcome, buildDiscoveryState, candidateToRawRow, createdCompany, dedupeSignals, emptyDiscoveryCounts, isStale, tallyResults, toConfirm } from "./discovery";
 
-const fit = [{ criterion: "industry", value: "dental", matched: true }];
-const base = { name: "Acme Dental", domain: "acme-dental.example", country: "GB", source_url: "https://acme-dental.example/about", quote: "Acme is a dental clinic in Leeds", fit, fit_score: 1, matched_count: 1, checked_count: 1 };
+const fit = [{ criterion: "industry", value: "dental", matched: true, via: "snippet" }, { criterion: "country", value: "GB", matched: true }, { criterion: "niche", value: "dental clinics", matched: true, via: "homepage" }];
+const base = { name: "Acme Dental", domain: "acme-dental.example", country: "GB", source_url: "https://acme-dental.example/about", quote: "Acme is a dental clinic in Leeds", fit, fit_score: 1, matched_count: 3, checked_count: 3 };
 const run = (over: Partial<DiscoveryRun> = {}): DiscoveryRun => ({ id: "r1", icp_version: 2, offer_id: "o1", status: "SHORTLISTED", queries: [], counts: emptyDiscoveryCounts(), message: null, created_at: "2026-12-01T00:00:00Z", confirmed_at: null, ...over });
 const cand = (rank: number, over: Partial<Candidate> = {}): Candidate => ({ ...base, id: `c${rank}`, run_id: "r1", rank, domain: `firm${rank}.example`, removed: false, gate_result: null, company_id: null, research_started: false, ...over }) as Candidate;
 

@@ -4,6 +4,7 @@
  * Tests replace both with `setDiscoveryOverride` (no provider, no network).
  */
 import type { IcpSignal, LeadGenContext } from "@/lib/contracts";
+import { createDiscoveryPageReader, type PageReader } from "./discovery-page-reader";
 import { DiscoveryError, type DiscoveryErrorCode } from "@/lib/research/discovery/errors";
 import { resolveDiscoverySearch, type DiscoverySearch } from "@/lib/research/discovery/provider";
 import { runDiscovery, type DiscoveryOutcome } from "@/lib/research/discovery/run";
@@ -11,10 +12,14 @@ import { ApiError } from "./errors";
 
 export { DiscoveryError, type DiscoveryErrorCode, type DiscoverySearch, type DiscoveryOutcome };
 
+export type { PageReader };
+
 export const NOT_SET_UP = "Company search is not set up yet";
 
 export interface DiscoveryOverride {
   search?: DiscoverySearch;
+  /** Tests: the homepage reader the run gets (null or absent: none). */
+  pageReader?: PageReader | null;
   run?: (context: LeadGenContext, search: DiscoverySearch, ownDomains?: string[], opts?: RunOptions) => Promise<DiscoveryOutcome>;
 }
 
@@ -36,10 +41,22 @@ export function searchForRun(): DiscoverySearch {
   }
 }
 
-/** `ownDomains`: the client's own website (the organization's saved address): its domain never reaches the shortlist. */
 /** What the backend passes beyond the context: `signals` are the buying signals chosen for this run (WS-AI adds `signals?` to RunDiscoveryOptions). */
-export type RunOptions = { signals?: IcpSignal[] };
+export type RunOptions = { signals?: IcpSignal[]; pageReader?: PageReader };
 
+/**
+ * The homepage reader for ONE run, or undefined (the logic then falls back to snippets). Only on the real provider path: DISCOVERY_PROVIDER=firecrawl
+ * with DISCOVERY_ALLOW_REAL=1 and FIRECRAWL_API_KEY. STAND-IN: with DISCOVERY_PROVIDER=mock the coordinator returns WS-AI's mock reader here; until then
+ * the mock path has no reader. A fresh reader per run keeps its page cap per run.
+ */
+export function pageReaderForRun(env: Record<string, string | undefined> = process.env): PageReader | undefined {
+  if (override && "pageReader" in override) return override.pageReader ?? undefined;
+  const key = (env.FIRECRAWL_API_KEY ?? "").trim();
+  if ((env.DISCOVERY_PROVIDER ?? "").trim().toLowerCase() !== "firecrawl" || env.DISCOVERY_ALLOW_REAL !== "1" || !key) return undefined;
+  return createDiscoveryPageReader({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit) });
+}
+
+/** `ownDomains`: the client's own website (the organization's saved address): its domain never reaches the shortlist. */
 export function runDiscoveryLogic(context: LeadGenContext, search: DiscoverySearch, ownDomains: string[] = [], opts: RunOptions = {}): Promise<DiscoveryOutcome> {
   if (override?.run) return override.run(context, search, ownDomains, opts);
   return runDiscovery(context, search, { ownDomains, ...opts } as Parameters<typeof runDiscovery>[2]);

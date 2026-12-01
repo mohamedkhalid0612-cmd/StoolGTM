@@ -18,7 +18,7 @@ import {
 import { acceptOutcome, buildDiscoveryState, candidateToRawRow, createdCompany, dedupeSignals, emptyDiscoveryCounts, isStale, SEARCH_LOST_MESSAGE, SEARCH_TIMEOUT_MS, STALE_MESSAGE, tallyResults, toConfirm } from "@/lib/domain/discovery";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
-import { DiscoveryError, runDiscoveryLogic, searchForRun } from "./discovery-seam";
+import { DiscoveryError, pageReaderForRun, runDiscoveryLogic, searchForRun } from "./discovery-seam";
 import { ApiError, notFound } from "./errors";
 import { decideAndStore } from "./import-service";
 import { requireSelectedOffer } from "./offers-service";
@@ -102,7 +102,8 @@ export async function startDiscovery(ctx: SessionContext, input: StartDiscoveryI
   const run = await store.insertDiscoveryRun(ctx.org.id, { icpVersion: context.icp_version, offerId: context.offer.id, createdBy: ctx.user.id, signals });
   try {
     const site = await store.getOrgWebsite(ctx.org.id);
-    const outcome = await runDiscoveryLogic(context, search, site ? [site] : [], { signals });
+    const reader = pageReaderForRun(); // real provider only; at most HOMEPAGE_CHECKS_PER_RUN pages, text never kept
+    const outcome = await runDiscoveryLogic(context, search, site ? [site] : [], { signals, ...(reader ? { pageReader: reader } : {}) });
     const accepted = acceptOutcome(outcome);
     if (!accepted) throw new DiscoveryError("BAD_RESPONSE", "The search returned something we could not use. Please try again.");
     const empty = accepted.candidates.length === 0;
