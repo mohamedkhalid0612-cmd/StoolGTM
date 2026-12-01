@@ -3,9 +3,9 @@
  * Exactly one niche per ICP version. It is either one of the customer industries the ICP already verified or text the owner typed, so it is
  * always From you. Saving it makes a new ICP version (every other criteria value and the profile stay as they are), so offers must be made again.
  */
-import { NICHE_FIRST, SaveIcpInput, type IcpVersion } from "@/lib/contracts/icp";
+import { NICHE_FIRST, SIZE_FIRST, SaveIcpInput, missingBeforeProgress, type IcpVersion } from "@/lib/contracts/icp";
 
-export { NICHE_FIRST };
+export { NICHE_FIRST, SIZE_FIRST };
 
 export const NICHE_HELP =
   "Your niche narrows the company search and the offers to one focus. Saving it makes a new ICP version, so offers have to be made again.";
@@ -61,10 +61,25 @@ export function initialNicheChoice(version: Pick<IcpVersion, "criteria">): Niche
 
 export const hasNiche = (v: Pick<IcpVersion, "criteria"> | null | undefined): boolean => !!v?.criteria.niche;
 
-/** Why the Offers step is not reachable yet, or null. */
-export function offersBlockedReason(nicheChosen: boolean): string | null {
-  return nicheChosen ? null : NICHE_FIRST;
+type Gate = { niche?: string; employees_min?: number; employees_max?: number };
+
+/** What the ICP still lacks before offers and company search: each item is true when it is missing. */
+export function missingItems(c: Gate): { niche: boolean; size: boolean } {
+  return { niche: !c.niche, size: c.employees_min === undefined || c.employees_max === undefined };
 }
+
+/**
+ * Why the Offers and Find companies steps are not reachable yet, or null when ready. One missing item uses the server's own message
+ * (NICHE_FIRST, SIZE_FIRST); both missing are listed together.
+ */
+export function offersBlockedReason(c: Gate): string | null {
+  const m = missingItems(c);
+  if (m.niche && m.size) return "Choose your niche and your company size first";
+  return missingBeforeProgress(c);
+}
+
+/** Is this one of the server's "fill this in first" messages? Then the page shows it as that message, not as a generic error. */
+export const isProgressGateMessage = (message: string): boolean => message === NICHE_FIRST || message === SIZE_FIRST;
 
 export const NICHE_SPECIFIC_HINT =
   "Be specific. A broad word like “startups” mostly finds lists and articles about startups. Names like “D2C beauty brands”, “B2B software companies” or “dental clinics” find real company websites.";

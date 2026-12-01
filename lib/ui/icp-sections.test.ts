@@ -101,11 +101,10 @@ describe("sections and badges (verified-only)", () => {
     expect(toBusinessInfo(EMPTY_BUSINESS_INFO)).toBeUndefined();
   });
 
-  it("a consumer business has no size or company roles section", async () => {
+  it("a consumer business has no company roles section, but still has the size (it is required before offers)", async () => {
     const { icp } = await generateIcpAndWait({ website_url: "b2c.example" });
-    expect(sectionsFor(icp)).not.toContain("employees");
+    expect(sectionsFor(icp)).toContain("employees");
     expect(sectionsFor(icp)).not.toContain("decision_roles");
-    expect(icp.analysis?.missing.some((m) => m.section === "employees")).toBe(false);
   });
 
   it("the old POST body still works", async () => {
@@ -120,6 +119,7 @@ describe("editing rules and files", () => {
     expect(buildSectionSave(icp, "countries", { ...initialEditor(icp, "countries"), text: "GB, United Kingdom" }).ok).toBe(false);
     expect(buildSectionSave(icp, "employees", { ...initialEditor(icp, "employees"), min: "10", max: "" }).ok).toBe(false);
     expect(buildSectionSave(icp, "employees", { ...initialEditor(icp, "employees"), min: "10", max: "5" }).ok).toBe(false);
+    expect(buildSectionSave(icp, "employees", { ...initialEditor(icp, "employees"), min: "", max: "" })).toEqual({ ok: false, error: "Choose both the minimum and the maximum." });
   });
 
   it("splits lines, drops bullets and duplicates", () => {

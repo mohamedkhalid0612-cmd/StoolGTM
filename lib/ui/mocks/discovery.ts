@@ -20,7 +20,7 @@ import {
 } from "@/lib/contracts/discovery";
 import type { ImportRowResult } from "@/lib/contracts/status";
 import type { IcpSignal } from "@/lib/contracts/icp";
-import { NICHE_FIRST, isIcpComplete, type IcpVersion } from "@/lib/contracts/icp";
+import { isIcpComplete, missingBeforeProgress, type IcpVersion } from "@/lib/contracts/icp";
 import { buildOffers, seedM4d } from "./offers";
 import { normalizeDomain, processRow } from "./intake";
 import { emptyDiscovery, saveMockDb, type MockDb } from "./state";
@@ -175,7 +175,7 @@ export function discoveryHandlers(db: MockDb, guard: (adminOnly: boolean) => Res
       const offerId = selectedOfferId(db);
       const input = StartDiscoveryInput.safeParse(await request.json().catch(() => ({})));
       if (!input.success) return fail(400, "VALIDATION_FAILED" as never, "Check the buying signals you chose.");
-      if (cur && !cur.criteria.niche) return fail(409, "CONFLICT" as never, NICHE_FIRST);
+      if (cur && missingBeforeProgress(cur.criteria)) return fail(409, "CONFLICT" as never, missingBeforeProgress(cur.criteria)!);
       if (!cur || !offerId) return fail(409, "CONFLICT" as never, "Choose an offer first");
       if (d().run?.status === "SEARCHING") return fail(409, "CONFLICT" as never, "A search is already running.");
       if (runsToday() >= DISCOVERY_RUNS_PER_DAY) return fail(429, "RATE_LIMITED" as never, `You have used all ${DISCOVERY_RUNS_PER_DAY} searches for the last 24 hours. Try again later.`);

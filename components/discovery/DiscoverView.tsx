@@ -6,7 +6,6 @@ import { Building2, LoaderCircle, TriangleAlert, RefreshCw, Search, SearchX } fr
 import type { IcpSignal } from "@/lib/contracts/icp";
 import { CONFIRM_RESEARCH_TEXT, SHORTLIST_NOTICE, type Candidate, type DiscoveryState } from "@/lib/contracts/discovery";
 import type { LeadGenContext } from "@/lib/contracts/offers";
-import { NICHE_FIRST } from "@/lib/contracts/icp";
 import { api, ApiClientError } from "@/lib/ui/api";
 import {
   SEARCH_TAKES_LONG_MS,
@@ -26,7 +25,7 @@ import {
   runsTodayText,
   startBlockReason,
 } from "@/lib/ui/discovery";
-import { NICHE_SPECIFIC_HINT, isBroadNiche } from "@/lib/ui/niche";
+import { NICHE_SPECIFIC_HINT, isBroadNiche, isProgressGateMessage } from "@/lib/ui/niche";
 import { Button } from "@/components/ui/Button";
 import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -51,7 +50,7 @@ export function DiscoverView() {
   const { isAdmin } = useSession();
   const [state, setState] = useState<DiscoveryState | null>(null);
   const [context, setContext] = useState<LeadGenContext | null>(null);
-  const [nicheMissing, setNicheMissing] = useState(false);
+  const [gateMissing, setGateMissing] = useState<string | null>(null);
   const [signals, setSignals] = useState<IcpSignal[]>(() => loadSignals());
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -81,7 +80,7 @@ export function DiscoverView() {
         // 409 "Choose an offer first" is the normal "not ready" answer, not an error.
         api.getSelectedOffer().catch((e: unknown) => {
           if (e instanceof ApiClientError && e.status === 409) {
-            setNicheMissing(e.message === NICHE_FIRST);
+            setGateMissing(isProgressGateMessage(e.message) ? e.message : null);
             return null;
           }
           throw e;
@@ -243,17 +242,17 @@ export function DiscoverView() {
             ) : null}
 
             {view === "not_ready" ? (
-              nicheMissing ? (
+              gateMissing ? (
                 <EmptyState
                   icon={Building2}
-                  title={NICHE_FIRST}
+                  title={gateMissing}
                   action={
                     <Link href="/icp" className={LINK_PRIMARY}>
-                      Go to your ICP to choose it
+                      Go to your ICP
                     </Link>
                   }
                 >
-                  Finding companies needs one niche. Choose it on the Review step of your ICP, make your offers, then come back here.
+                  Finding companies needs a niche and a company size. Fill in what is missing on the Review step of your ICP, then come back here.
                 </EmptyState>
               ) : (
                 <EmptyState

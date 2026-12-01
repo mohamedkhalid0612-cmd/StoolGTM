@@ -4,6 +4,7 @@
  * a section with no value is "Not known". There is no other label. The SERVER sets labels on save; this file never decides them,
  * it only shows what the server saved and builds the request body (a client label is ignored by the server).
  */
+import { SIZE_BOTH_REQUIRED } from "./size";
 import {
   SaveIcpInput,
   type BusinessInfo,
@@ -68,7 +69,7 @@ export const SECTION_META: Record<IcpSection, SectionMeta> = {
   customer_type: { title: "Who you sell to: customer type", kind: "customer_type", help: "Businesses, consumers, or both. The sections below adapt to it.", fieldLabel: "Customer type", maxItems: 1, maxChars: 0 },
   industries: { title: "Customer industries", kind: "lines", help: "The industries and segments your customers are in. Scoring and discovery match these only.", fieldLabel: "Customer industries, one per line", maxItems: 20, maxChars: 100 },
   countries: { title: "Customer countries", kind: "countries", help: "Where your customers are.", fieldLabel: "Countries (two-letter codes, separated by commas)", placeholder: "GB, IE", maxItems: 30, maxChars: 2 },
-  employees: { title: "Customer company size", kind: "employees", help: "How many employees your customer companies have. Optional.", fieldLabel: "Employees", maxItems: 1, maxChars: 0 },
+  employees: { title: "Customer company size", kind: "employees", help: "How many employees your customer companies have. Required before you can go on to offers.", fieldLabel: "Employees", maxItems: 1, maxChars: 0 },
   signals: { title: "Buying signals", kind: "signals", help: "Public signs that a company may be ready to buy.", fieldLabel: "Signals", maxItems: 2, maxChars: 0 },
   exclusions: { title: "Who you do not serve", kind: "lines", help: "Kinds of company to skip.", fieldLabel: "Exclusions, one per line", maxItems: 50, maxChars: 200 },
   pain_points: { title: "Customer problems", kind: "lines", help: "The problems your customers have before they buy.", fieldLabel: "Customer problems, one per line", maxItems: 6, maxChars: 300 },
@@ -97,10 +98,9 @@ export function countryName(code: string): string {
   }
 }
 
-/** The sections that apply: a consumer business has no company size and no company roles (AC47). */
+/** The sections that apply: empty optional sections are hidden; the company size always shows because it is required before offers. */
 export function sectionsFor(version: IcpVersion): IcpSection[] {
-  const type = version.profile?.customer_type?.value;
-  return SECTION_ORDER.filter((s) => !(type === "B2C" && s === "employees")).filter((s) => ALWAYS_SHOWN.includes(s) || sectionItems(version, s).length > 0);
+  return SECTION_ORDER.filter((s) => ALWAYS_SHOWN.includes(s) || sectionItems(version, s).length > 0);
 }
 
 /** The "What we still need from you" list shows only the sections that are always shown, except company size (it has its own input on its card). */
@@ -249,10 +249,7 @@ export function buildSectionSave(version: IcpVersion, section: IcpSection, state
     case "employees": {
       const min = state.min.trim();
       const max = state.max.trim();
-      if (!min && !max) {
-        delete criteria.employees_min;
-        delete criteria.employees_max;
-      } else if (!min || !max) return { ok: false, error: "Enter both the minimum and the maximum number of employees, or neither." };
+      if (!min || !max) return { ok: false, error: SIZE_BOTH_REQUIRED };
       else if (!WHOLE.test(min) || !WHOLE.test(max) || Number(min) < 1 || Number(max) < 1) return { ok: false, error: "Use whole numbers of 1 or more." };
       else if (Number(min) > Number(max)) return { ok: false, error: "The minimum must not be more than the maximum." };
       else {
