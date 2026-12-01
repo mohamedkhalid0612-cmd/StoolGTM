@@ -14,8 +14,8 @@ const AT = "2026-11-30T10:00:00.000Z";
 const cand = (rank: number, over: Record<string, unknown> = {}): Candidate =>
   Candidate.parse({
     id: `c${rank}`, run_id: "r1", rank, name: `Clinic ${rank}`, domain: `clinic${rank}.example`, country: "GB", source_url: `https://clinic${rank}.example/about`,
-    quote: "A family dental clinic in Leeds, United Kingdom.", fit: [{ criterion: "industry", value: "Dental clinics", matched: true }, { criterion: "country", value: "GB", matched: true }],
-    fit_score: 1, matched_count: 2, checked_count: 2, removed: false, gate_result: null, company_id: null, research_started: false, ...over,
+    quote: "A family dental clinic in Leeds, United Kingdom.", fit: [{ criterion: "industry", value: "Dental clinics", matched: true }, { criterion: "niche", value: "Dental clinics", matched: true }, { criterion: "country", value: "GB", matched: true }],
+    fit_score: 1, matched_count: 3, checked_count: 3, removed: false, gate_result: null, company_id: null, research_started: false, ...over,
   });
 const counts = (over: Partial<DiscoveryCounts> = {}): DiscoveryCounts => ({ raw: 12, not_a_company: 4, own_domain: 1, excluded: 0, no_quote: 2, duplicates_in_run: 1, shortlisted: 4, ...over });
 const ICP = { industries: ["Dental clinics"], countries: ["GB"] };
@@ -117,20 +117,23 @@ describe("QA-SELF-23 candidates, rank, counts, provenance", () => {
     expect(candidateProblems(cand(1, { quote: "<b>Dental</b> clinic in the UK" })).join()).toMatch(/markup/);
     expect(candidateProblems(cand(1, { fit_score: 0.9 })).join()).toMatch(/fit_score/);
     expect(candidateProblems(cand(1, { matched_count: 1 })).join()).toMatch(/matched_count/);
-    expect(candidateProblems(cand(1, { checked_count: 3 })).join()).toMatch(/checked_count/);
+    expect(candidateProblems(cand(1, { checked_count: 4 })).join()).toMatch(/checked_count/);
     expect(candidateProblems(cand(1, { removed: true, gate_result: "ACCEPTED" })).join()).toMatch(/removed before confirmation/);
   });
   it("a size-only match is refused, and a size item needs a size range in the ICP", () => {
     const sizeOnly = { fit: [{ criterion: "industry", value: "Dental clinics", matched: false }, { criterion: "size", value: "10-50", matched: true }], fit_score: 0.5, matched_count: 1, checked_count: 2 };
     expect(candidateProblems(cand(1, sizeOnly), { icpHasSize: true }).join()).toMatch(/size-only/);
-    const withSize = { fit: [{ criterion: "industry", value: "Dental clinics", matched: true }, { criterion: "size", value: "10-50", matched: true }], fit_score: 1, matched_count: 2, checked_count: 2 };
+    const withSize = { fit: [{ criterion: "industry", value: "Dental clinics", matched: true }, { criterion: "country", value: "GB", matched: true }, { criterion: "size", value: "10-50", matched: true }], fit_score: 1, matched_count: 3, checked_count: 3 };
     expect(candidateProblems(cand(1, withSize), { icpHasSize: true })).toEqual([]);
-    expect(candidateProblems(cand(1, withSize)).join()).toMatch(/states no size range/);
+    expect(candidateProblems(cand(1, withSize), { icpHasSize: false }).join()).toMatch(/states no size range/);
+    // fewer than 3 matched criteria is refused (owner request 2026-12-01)
+    const two = { fit: [{ criterion: "industry", value: "Dental clinics", matched: true }, { criterion: "country", value: "GB", matched: true }], fit_score: 1, matched_count: 2, checked_count: 2 };
+    expect(candidateProblems(cand(1, two)).join()).toMatch(/at least 3/);
   });
   it("fit score rounds to two decimals (1 of 3 is 0.33, 2 of 3 is 0.67)", () => {
     const three = (m: boolean[]) => ({ fit: [{ criterion: "industry", value: "a", matched: m[0] }, { criterion: "country", value: "GB", matched: m[1] }, { criterion: "size", value: "1-5", matched: m[2] }] });
-    expect(candidateProblems(cand(1, { ...three([true, false, false]), fit_score: 0.33, matched_count: 1, checked_count: 3 }), { icpHasSize: true })).toEqual([]);
-    expect(candidateProblems(cand(1, { ...three([true, true, false]), fit_score: 0.67, matched_count: 2, checked_count: 3 }), { icpHasSize: true })).toEqual([]);
+    expect(candidateProblems(cand(1, { ...three([true, false, false]), fit_score: 0.33, matched_count: 1, checked_count: 3 }), { icpHasSize: true }).filter((x) => /fit_score/.test(x))).toEqual([]); // (the 3-criteria rule is tested above)
+    expect(candidateProblems(cand(1, { ...three([true, true, false]), fit_score: 0.67, matched_count: 2, checked_count: 3 }), { icpHasSize: true }).filter((x) => /fit_score/.test(x))).toEqual([]);
     expect(candidateProblems(cand(1, { ...three([true, true, false]), fit_score: 0.66, matched_count: 2, checked_count: 3 }), { icpHasSize: true }).join()).toMatch(/fit_score/);
   });
   it("ranking: contiguous, by score then matches; a better company below a worse one, gaps and duplicates are flagged", () => {
