@@ -2,7 +2,8 @@
 import { IcpInput } from "@/lib/contracts";
 import type { CompanyStatus, Finding, HoldReason, IcpDraftInput, ImportCounts, ImportRow, ImportSummary, ListEntry, Role, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
-import type { Candidate, DiscoveryRun, IcpSignal, OfferKind } from "@/lib/contracts";
+import type { Candidate, DiscoveryRun, IcpSignal, OfferKind, SocialLink } from "@/lib/contracts";
+import type { MentionsSnapshot, MentionsToSave, StoredMention } from "@/lib/domain/mentions";
 import type { IcpRow } from "@/lib/domain/icp";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
 import { isActiveRunStatus, readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
@@ -500,6 +501,31 @@ export class FakeStore implements Store {
     if (!r || r.status !== "NEEDS_RESOLUTION") return false;
     Object.assign(r, { status, message });
     return true;
+  }
+
+  // ---------- CR-008 public mentions ----------
+  mentionRows: (StoredMention & { org_id: string })[] = [];
+  socialLinkRows: (SocialLink & { org_id: string; company_id: string; run_id: string })[] = [];
+  async replaceMentions(orgId: string, companyId: string, runId: string, data: MentionsToSave) {
+    const run = this.run(orgId, runId);
+    if (!run || run.company_id !== companyId) throw new Error("run does not belong to this organization and company");
+    this.mentionRows = this.mentionRows.filter((m) => !(m.org_id === orgId && m.run_id === runId));
+    this.socialLinkRows = this.socialLinkRows.filter((l) => !(l.org_id === orgId && l.run_id === runId));
+    data.mentions.forEach((m, i) => this.mentionRows.push({ ...m, id: this.id("0c1c1c1c"), org_id: orgId, company_id: companyId, run_id: runId, rank: i }));
+    for (const l of data.social_links) this.socialLinkRows.push({ ...l, org_id: orgId, company_id: companyId, run_id: runId });
+  }
+  async loadMentions(orgId: string, companyId: string): Promise<MentionsSnapshot> {
+    const finished = this.runs.filter((r) => r.org_id === orgId && r.company_id === companyId && !isActiveRunStatus(r.status));
+    const run = finished[finished.length - 1];
+    if (!run) return { runId: null, links: [], mentions: [], stepCode: null };
+    const line = [...this.runLog].reverse().find((l) => l.org_id === orgId && l.run_id === run.id && l.event === "mentions");
+    const code = line?.details && typeof line.details.code === "string" ? line.details.code : null;
+    return {
+      runId: run.id,
+      links: this.socialLinkRows.filter((l) => l.org_id === orgId && l.run_id === run.id).map(({ platform, url, found_on }) => ({ platform, url, found_on })),
+      mentions: this.mentionRows.filter((m) => m.org_id === orgId && m.run_id === run.id).map(({ org_id: _o, ...m }) => (void _o, m)),
+      stepCode: code,
+    };
   }
 }
 
