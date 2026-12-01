@@ -291,7 +291,8 @@ export function candidateProblems(c: Candidate, opts: { icpHasSize?: boolean } =
   if (c.matched_count !== matched) out.push(`${at}: matched_count ${c.matched_count} but ${matched} fit items matched`);
   if (c.fit_score !== round2(matched / Math.max(1, c.fit.length))) out.push(`${at}: fit_score ${c.fit_score} is not matched/checked (${matched}/${c.fit.length}) rounded to 2 decimals`);
   if (!c.fit.some((f) => (f.criterion === "industry" || f.criterion === "country") && f.matched)) out.push(`${at}: neither the industry nor the country matched (a size-only match is not enough)`);
-  if (!opts.icpHasSize && c.fit.some((f) => f.criterion === "size")) out.push(`${at}: a size criterion appears but the ICP states no size range`);
+  if (matched < 3) out.push(`${at}: only ${matched} criteria matched (at least 3 are required, owner request 2026-12-01)`);
+  if ((opts.icpHasSize ?? true) === false && c.fit.some((f) => f.criterion === "size")) out.push(`${at}: a size criterion appears but the ICP states no size range`);
   const criteria = c.fit.map((f) => f.criterion);
   if (new Set(criteria).size !== criteria.length) out.push(`${at}: a criterion is listed twice`);
   if (c.removed && c.gate_result !== null) out.push(`${at}: removed before confirmation but has a gate_result`);
