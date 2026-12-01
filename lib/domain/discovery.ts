@@ -5,6 +5,7 @@
 import {
   Candidate,
   DISCOVERY_RUNS_PER_DAY,
+  MIN_MATCHED_CRITERIA,
   DiscoveryCounts,
   DiscoveryQuery,
   SHORTLIST_SIZE,
@@ -70,12 +71,18 @@ export function acceptOutcome(raw: { queries: unknown; candidates: unknown; coun
 
   const seen = new Set<string>();
   const kept: DiscoveredCandidate[] = [];
+  let weak = 0;
   const shape = Candidate.omit({ id: true, run_id: true, removed: true, gate_result: true, company_id: true, research_started: true });
   const input = [...raw.candidates].map((c) => (c && typeof c === "object" ? (c as Record<string, unknown>) : {}));
   input.sort((a, b) => (typeof a.rank === "number" ? a.rank : 99) - (typeof b.rank === "number" ? b.rank : 99));
   for (const c of input) {
     const parsed = shape.safeParse({ ...pick(c), rank: 1 }); // the rank is renumbered below
     if (!parsed.success) continue;
+    // Owner rule: a shortlisted company matches at least MIN_MATCHED_CRITERIA. Re-counted from the fit items, not trusted from the count field.
+    if (parsed.data.fit.filter((f) => f.matched).length < MIN_MATCHED_CRITERIA || parsed.data.matched_count < MIN_MATCHED_CRITERIA) {
+      weak++;
+      continue;
+    }
     if (!/^https?:\/\/\S+$/i.test(parsed.data.source_url) || /^https?:\/\/[^/]*@/i.test(parsed.data.source_url)) continue; // http(s) only, no credentials
     const domain = parsed.data.domain.toLowerCase();
     if (seen.has(domain)) continue;
@@ -84,7 +91,7 @@ export function acceptOutcome(raw: { queries: unknown; candidates: unknown; coun
     if (kept.length === SHORTLIST_SIZE) break;
   }
   const candidates = kept.map((c, i) => ({ ...c, rank: i + 1 })).sort(ranked);
-  return { queries: queries.map((q) => (q as { data: DiscoveryRun["queries"][number] }).data), candidates, counts: { ...counts.data, shortlisted: candidates.length } };
+  return { queries: queries.map((q) => (q as { data: DiscoveryRun["queries"][number] }).data), candidates, counts: { ...counts.data, shortlisted: candidates.length, ...(weak > 0 || counts.data.weak_match !== undefined ? { weak_match: (counts.data.weak_match ?? 0) + weak } : {}) } };
 }
 
 /** Only the contract's candidate fields are copied: anything else the provider side put on the object never reaches the database. */
