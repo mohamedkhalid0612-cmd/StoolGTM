@@ -11,9 +11,19 @@ import { createFirecrawlSearch } from "./firecrawl-search";
 import { createMockSearch } from "./mock";
 import type { FetchLike } from "../robots";
 
+/**
+ * Optional second argument of a search (CR-008, decision 2). Discovery never passes it, so its behaviour is unchanged.
+ *  - includeDomains: only results from these hostnames (hostnames only, no scheme or path; the Firecrawl provider sends it as `includeDomains`);
+ *  - limit: how many results to ask for (clamped by the provider to its own maximum).
+ */
+export interface SearchOptions {
+  includeDomains?: string[];
+  limit?: number;
+}
+
 /** One search. Returns raw results in the provider's order; throws DiscoveryError (or anything: runDiscovery maps unknown errors to a plain failure). */
 export interface DiscoverySearch {
-  search(q: DiscoveryQuery): Promise<RawSearchResult[]>;
+  search(q: DiscoveryQuery, opts?: SearchOptions): Promise<RawSearchResult[]>;
 }
 
 export type DiscoveryEnv = Record<string, string | undefined>;

@@ -1145,6 +1145,21 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | New tests per finding (`filter-audit.test.ts`, `run-audit.test.ts`, additions in `fit`, `text-query`); `npm run check` exit 0 |
 | Prevention | A rule's tests include a near miss on each side (another suffix, another noun, another place); process note: the fixes were written before their tests this time, not test first, so the tests were not seen failing on the old code |
 
+### ERR-AI-018: Mentions step: three design slips caught by the first test run, and a base branch without the kickoff (CR-008 Phase 1)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-01 |
+| Milestone | CR-008 Phase 1 |
+| Reported by | WS-AI |
+| Tags | #mentions #classify #process #regex |
+| Symptom | (1) The task said to branch from origin/main, but `project-docs/cr008-kickoff.md` and `lib/contracts/mentions.ts` were only on the coordinator's local branch (commit d6fb83c), so the worktree started without them; (2) a duplicate of a company page on `uk.linkedin.com` was kept next to the `www.linkedin.com` one (URL key only stripped `www.`); (3) a draft rule dropped any host whose first label equalled a short social label (`x`, `t`, `fb`), which would have removed `x.ai`; (4) the first edit script embedded a regex in a Python heredoc (ERR-CO-035 warns about exactly this; it happened to work because `\.` is not a Python escape) |
+| Where | `lib/research/mentions/classify.ts` (`urlKey`, social label set), worktree setup |
+| Root cause | (1) the contract commit was not pushed; (2) the key was built from the raw host; (3) labels of the M4b social list were reused as brand labels without a minimum length; (4) habit |
+| Fix | Fast-forwarded the branch to d6fb83c (the coordinator's commit, no other change); `urlKey` keys a social page by the platform's registrable domain (twitter.com is x.com); the label check was dropped, hosts are compared by registrable domain only; edits redone with the Edit tool, regexes only in files written with Write/Edit |
+| Verified by | `classify.test.ts` (urlKey duplicates, trusted link on a subdomain), `run.test.ts` (mock end to end: one LinkedIn page kept, the `uk.` duplicate counted); `npm run check` exit 0 |
+| Prevention | Compare hosts by registrable domain, never by label alone; a kickoff pack must be pushed before the sessions start; no regex in a shell or Python heredoc |
+| Related | ERR-CO-035, ERR-AI-017 |
+
 ## Security & compliance (ERR-SEC-xxx)
 
 ### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SEARCH_RESULTS_PER_QUERY } from "../../contracts/discovery";
 import { DiscoveryError } from "./errors";
-import { ALLOWED_BODY_KEYS, FIRECRAWL_SEARCH_URL, assertSnippetOnly, buildSearchRequest, createFirecrawlSearch, mapSearchResponse, mapStatusError } from "./firecrawl-search";
+import { ALLOWED_BODY_KEYS, FIRECRAWL_SEARCH_URL, MAX_INCLUDE_DOMAINS, assertSnippetOnly, buildSearchRequest, cleanIncludeDomains, createFirecrawlSearch, mapSearchResponse, mapStatusError } from "./firecrawl-search";
 import { resolveDiscoverySearch } from "./provider";
 
 const q = { text: 'Dental clinics company "about us" "contact us" United Kingdom', industry: "Dental clinics", country: "GB" };
@@ -54,7 +54,7 @@ describe("buildSearchRequest (request body asserted)", () => {
   it("search only: exactly the allowed fields, snippets only, no scrape options", () => {
     const body = buildSearchRequest(q, 15000);
     expect(body).toEqual({ query: q.text, limit: SEARCH_RESULTS_PER_QUERY, country: "GB", sources: [{ type: "web" }], timeout: 15000, ignoreInvalidURLs: true, highlights: false });
-    expect(Object.keys(body).sort()).toEqual([...ALLOWED_BODY_KEYS].sort());
+    expect(Object.keys(body).sort()).toEqual([...ALLOWED_BODY_KEYS].filter((k) => k !== "includeDomains").sort());
     for (const k of ["scrapeOptions", "formats", "proxy", "onlyMainContent", "includeDomains", "categories"]) expect(k in body).toBe(false);
     expect(() => assertSnippetOnly(FIRECRAWL_SEARCH_URL, body as never)).not.toThrow();
   });
@@ -73,6 +73,43 @@ describe("buildSearchRequest (request body asserted)", () => {
     expect(() => assertSnippetOnly(FIRECRAWL_SEARCH_URL, { ...body, proxy: "basic" })).toThrow(/snippets only/); // not an allowed field either
     expect(() => assertSnippetOnly("https://api.firecrawl.dev/v2/scrape", body)).toThrow(/search endpoint/);
     expect(() => assertSnippetOnly("https://api.firecrawl.dev/v2/crawl", body)).toThrow(/search endpoint/);
+  });
+});
+
+describe("includeDomains and limit (CR-008, the optional second argument of the port)", () => {
+  it("includeDomains is sent only when asked, as clean hostnames, and the body still passes assertSnippetOnly", () => {
+    const body = buildSearchRequest(q, 15000, 10, ["linkedin.com", "x.com"]);
+    expect(body.includeDomains).toEqual(["linkedin.com", "x.com"]);
+    expect(body.limit).toBe(10);
+    expect(Object.keys(body).sort()).toEqual([...ALLOWED_BODY_KEYS].sort());
+    for (const k of ["scrapeOptions", "formats", "proxy", "excludeDomains"]) expect(k in body).toBe(false);
+    expect(() => assertSnippetOnly(FIRECRAWL_SEARCH_URL, body as never)).not.toThrow();
+    expect("includeDomains" in buildSearchRequest(q, 15000, 10, [])).toBe(false);
+    expect("includeDomains" in buildSearchRequest(q, 15000, 10, undefined)).toBe(false);
+  });
+  it("hostnames only: a scheme, a path, a port, a wildcard, spaces, duplicates and non-strings are dropped; at most MAX_INCLUDE_DOMAINS", () => {
+    expect(cleanIncludeDomains(["https://linkedin.com", "linkedin.com/company/x", "linkedin.com:443", "*.x.com", "a b.com", "LinkedIn.com", "linkedin.com", "", "localhost", 5 as never, "-bad.com", "x.com."])).toEqual(["linkedin.com"]);
+    expect(cleanIncludeDomains(Array.from({ length: 30 }, (_v, i) => `h${i}.example`))).toHaveLength(MAX_INCLUDE_DOMAINS);
+    expect(cleanIncludeDomains(undefined)).toEqual([]);
+  });
+  it("the provider forwards includeDomains and limit from the second argument; without it the body is exactly the old discovery body", async () => {
+    const fetchStub = vi.fn(async (...args: unknown[]) => {
+      void args;
+      return json({ success: true, data: { web: [] } });
+    });
+    const s = createFirecrawlSearch({ apiKey: "fc-test-key", fetch: fetchStub as never, timeoutMs: 12000 });
+    await s.search(q, { includeDomains: ["linkedin.com", "instagram.com"], limit: 10 });
+    await s.search(q);
+    const bodies = fetchStub.mock.calls.map((c) => JSON.parse((c as unknown as [string, { body: string }])[1].body));
+    expect(bodies[0]).toEqual(buildSearchRequest(q, 12000, 10, ["linkedin.com", "instagram.com"]));
+    expect(bodies[0].includeDomains).toEqual(["linkedin.com", "instagram.com"]);
+    expect(bodies[0].limit).toBe(10);
+    expect(bodies[1]).toEqual(buildSearchRequest(q, 12000));
+    expect("includeDomains" in bodies[1]).toBe(false);
+  });
+  it("assertSnippetOnly still refuses excludeDomains, categories and scrape options", () => {
+    const body = buildSearchRequest(q) as unknown as Record<string, unknown>;
+    for (const k of ["excludeDomains", "categories", "scrapeOptions"]) expect(() => assertSnippetOnly(FIRECRAWL_SEARCH_URL, { ...body, [k]: [] })).toThrow(/snippets only/);
   });
 });
 
