@@ -154,7 +154,7 @@ describe("drop reasons", () => {
       { url: "https://b.example/", snippet: "Dental clinic in England." },
       { url: "https://c.example/", snippet: "Dental clinic in England. 40 employees." },
     ]));
-    expect(o.candidates.map((x) => [x.domain, x.fit_score, x.checked_count])).toEqual([["c.example", 1, 3], ["b.example", 1, 2], ["a.example", 0.67, 3]]);
+    expect(o.candidates.map((x) => [x.domain, x.fit_score, x.checked_count])).toEqual([["c.example", 1, 4], ["b.example", 1, 3], ["a.example", 0.75, 4]]);
   });
   it("names come from the title before a separator, else from the domain", () => {
     expect(nameFrom("Bright Smile Dental | Home", "x.example")).toBe("Bright Smile Dental");
@@ -182,13 +182,13 @@ describe("cap, limits and queries", () => {
   });
   it("at most 20 raw results per query and 60 per run are looked at", async () => {
     let calls = 0;
-    const o = await runDiscovery(ctx({ industries: ["A1 clinic", "B2 clinic"], countries: ["GB", "DE"] }), { search: async () => { calls++; return dental(50) as never; } });
+    const o = await runDiscovery(ctx({ industries: ["A1 clinic", "B2 clinic"], countries: ["GB", "DE"], niche: undefined }), { search: async () => { calls++; return dental(50) as never; } });
     expect(calls).toBe(4);
     expect(o.counts.raw).toBe(MAX_RAW_RESULTS);
   });
   it("queries are asked in order, one after the other", async () => {
     const seen: string[] = [];
-    await runDiscovery(ctx({ industries: ["Dental clinics", "Opticians"], countries: ["GB", "DE"] }), { search: async (q) => { seen.push(`${q.industry}|${q.country}`); return []; } });
+    await runDiscovery(ctx({ industries: ["Dental clinics", "Opticians"], countries: ["GB", "DE"], niche: undefined }), { search: async (q) => { seen.push(`${q.industry}|${q.country}`); return []; } });
     expect(seen).toEqual(["Dental clinics|GB", "Opticians|DE", "Dental clinics|DE", "Opticians|GB"]);
   });
   it("no queries (empty industries or countries) throws a typed error and never searches", async () => {

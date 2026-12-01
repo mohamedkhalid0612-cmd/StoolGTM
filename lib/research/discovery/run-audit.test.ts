@@ -14,7 +14,7 @@ describe("raw results are interleaved across queries before the cap (audit findi
     const search: DiscoverySearch = {
       search: async (query) => Array.from({ length: SEARCH_RESULTS_PER_QUERY }, (_, i) => ({ url: `https://d-${query.industry[0]}-${query.country}-${i}.example/`, title: "D", snippet: "Dental clinic in England and Germany." })),
     };
-    const o = await runDiscovery(ctx({ industries: ["Aaa dental clinics", "Bbb dental clinics"], countries: ["GB", "DE"] }), search);
+    const o = await runDiscovery(ctx({ industries: ["Aaa dental clinics", "Bbb dental clinics"], countries: ["GB", "DE"], niche: undefined }), search, { minMatchedCriteria: 0 });
     expect(o.queries).toHaveLength(4);
     expect(o.counts.raw).toBe(MAX_RAW_RESULTS);
     // the shortlist is capped at 25, but ranks follow the round robin order: all four queries contribute to the first 4 entries
@@ -26,7 +26,7 @@ describe("raw results are interleaved across queries before the cap (audit findi
     const search: DiscoverySearch = {
       search: async (query) => Array.from({ length: 20 }, (_, i) => ({ url: `https://${query.industry[0].toLowerCase()}${query.country.toLowerCase()}${i}.example/`, title: "D", snippet: "Dental clinic in England and Germany." })),
     };
-    const o = await runDiscovery(ctx({ industries: ["Aaa dental clinics", "Bbb dental clinics"], countries: ["GB", "DE"] }), search);
+    const o = await runDiscovery(ctx({ industries: ["Aaa dental clinics", "Bbb dental clinics"], countries: ["GB", "DE"], niche: undefined }), search, { minMatchedCriteria: 0 });
     for (const c of o.candidates) seenByQuery.set(c.domain.slice(0, 2), (seenByQuery.get(c.domain.slice(0, 2)) ?? 0) + 1);
     expect(seenByQuery.size).toBe(4);
   });

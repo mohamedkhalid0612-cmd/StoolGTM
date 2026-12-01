@@ -172,10 +172,16 @@ export function compareRank(a: Rankable, b: Rankable): number {
   return (b.niche_level ?? 0) - (a.niche_level ?? 0) || (b.signal_matches ?? 0) - (a.signal_matches ?? 0) || b.fit_score - a.fit_score || b.matched_count - a.matched_count;
 }
 
-export function rankCandidates<T extends Rankable>(list: T[], cap: number = SHORTLIST_SIZE): Array<T & { rank: number }> {
+/** All candidates in rank order (no cap, no rank number). Stable: ties keep the provider's order. */
+export function sortCandidates<T extends Rankable>(list: T[]): T[] {
   return list
     .map((c, order) => ({ c, order }))
     .sort((a, b) => compareRank(a.c, b.c) || a.order - b.order)
+    .map(({ c }) => c);
+}
+
+export function rankCandidates<T extends Rankable>(list: T[], cap: number = SHORTLIST_SIZE): Array<T & { rank: number }> {
+  return sortCandidates(list)
     .slice(0, Math.min(cap, SHORTLIST_SIZE))
-    .map(({ c }, i) => ({ ...c, rank: i + 1 }));
+    .map((c, i) => ({ ...c, rank: i + 1 }));
 }

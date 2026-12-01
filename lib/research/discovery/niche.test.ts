@@ -103,7 +103,8 @@ describe("ranking: a niche match ranks above an industry-only match", () => {
 
 describe("runDiscovery with a niche on the mock", () => {
   const mock = createMockSearch();
-  const run = (niche?: string) => runDiscovery(ctx({ niche }), mock, { ownDomains: [MOCK_OWN_DOMAIN] });
+  // These tests are about the search and the order, not the 3-criteria rule (homepage.test.ts covers that): the minimum is off here.
+  const run = (niche?: string) => runDiscovery(ctx({ niche }), mock, { ownDomains: [MOCK_OWN_DOMAIN], minMatchedCriteria: 0 });
 
   it("reads the niche back from the query text", () => {
     expect(nicheOf({ text: 'cosmetic dentistry clinics company "about us" "contact us" United Kingdom', industry: "Dental clinics", country: "GB" })).toBe("cosmetic dentistry clinics");
