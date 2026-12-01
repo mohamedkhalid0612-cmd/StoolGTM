@@ -175,5 +175,5 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | Technical impact | `lib/research/` (new source type and snippet fetcher behind the search port, filters for personal profiles), evidence contract (`source_type`), scoring inputs, run log, research UI (sources and their labels), cap per company; mock-first; no new dependency |
 | Cost | Firecrawl search: 2 credits per 10 results; about 3 searches per company (social pages, news, register) is roughly 6 credits |
 | Dependencies | Region hold for India, UAE and Malaysia (REGION_RULES_UNKNOWN) must be decided first: research does not start for held companies. Owner decision pending |
-| Approval status | **PENDING owner approval of Phase 1.** Phase 3 is not offered without a written risk acceptance |
+| Approval status | **PHASE 1 APPROVED** by the owner on 2026-12-01 (P-39). Phase 2 and Phase 3 are not approved; Phase 3 is not offered without a written risk acceptance |
 

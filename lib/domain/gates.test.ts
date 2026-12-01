@@ -85,6 +85,10 @@ describe("evaluateGates", () => {
     expect(sole.flags).toContain("SOLE_TRADER_NOTE");
   });
 
+  it("India, the UAE and Malaysia are reviewed regions (owner decision 2026-11-30, P-39): not held; other countries still are", () => {
+    for (const country of ["IN", "AE", "MY"]) expect(evaluateGates(input({ country }), ctx()), country).toMatchObject({ result: "ACCEPTED" });
+    expect(evaluateGates(input({ country: "SG" }), ctx())).toMatchObject({ result: "ON_HOLD", holdReason: "REGION_RULES_UNKNOWN" });
+  });
   it("holds unknown regions with REGION_RULES_UNKNOWN; DE, GB and US are known", () => {
     expect(evaluateGates(input({ country: "FR" }), ctx())).toMatchObject({ result: "ON_HOLD", holdReason: "REGION_RULES_UNKNOWN" });
     for (const k of ["GB", "US", "DE"]) expect(evaluateGates(input({ country: k }), ctx()).result).toBe("ACCEPTED");
