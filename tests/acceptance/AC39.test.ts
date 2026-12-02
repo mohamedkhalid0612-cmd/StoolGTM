@@ -36,7 +36,8 @@ describe.skipIf(!!skip)("AC39: no quote, no candidate", () => {
 
   it("AC39: results without a matching quote are dropped and counted in no_quote", () => {
     const counts = state.run!.counts;
-    expect(counts.no_quote, "the mock returns results with no snippet or no matching snippet").toBeGreaterThanOrEqual(1);
+    // Since the homepage pool (2026-12-02) a result with a thin snippet gets its homepage read: it is dropped as `no_quote` only when no homepage could settle it, otherwise as `weak_match` (fewer than 3 criteria).
+    expect((counts.no_quote ?? 0) + (counts.weak_match ?? 0), "the mock returns results with no snippet or no matching snippet").toBeGreaterThanOrEqual(1);
     expect(counts.raw).toBeGreaterThan(counts.shortlisted);
     expect(countsProblems(counts, state.candidates.length)).toEqual([]);
   });
