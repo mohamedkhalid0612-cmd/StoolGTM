@@ -66,6 +66,8 @@ export const HOMEPAGE_BUDGET_MS = 90_000;
 
 /** Homepage reads stop after this many failures in a row (a site that blocks us, a network that is down). */
 export const MAX_CONSECUTIVE_PAGE_FAILURES = 3;
+/** Extra /about reads per run, only for companies that show enough criteria but no size on the homepage. */
+export const ABOUT_CHECKS_PER_RUN = 15;
 
 /** The homepage of a result: its origin and "/". Null for anything that is not an http(s) URL. */
 export function homepageUrlOf(sourceUrl: string): string | null {
@@ -255,6 +257,40 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
         const q = homepageQuote(text, entry.host, fitCriteria, signals);
         if (q) quoteBy.set(entry, q);
       }
+    }
+  }
+
+  // 3b. size is rarely on a homepage: a company that already shows enough other criteria but no size gets one more read, its /about page (owner rule 2026-12-02).
+  const sizeRange = fitCriteria.employees_min !== undefined && fitCriteria.employees_max !== undefined;
+  if (opts.pageReader && sizeRange) {
+    let failures = 0;
+    let reads = 0;
+    const clock = opts.now ?? Date.now;
+    const startedAt = clock();
+    const budget = opts.homepageBudgetMs ?? HOMEPAGE_BUDGET_MS;
+    for (const entry of sortCandidates(kept)) {
+      if (reads >= ABOUT_CHECKS_PER_RUN || failures >= MAX_CONSECUTIVE_PAGE_FAILURES || clock() - startedAt >= budget) break;
+      if (opts.isCancelled && (await opts.isCancelled())) break;
+      const ev = evidenceBy.get(entry);
+      if (!ev || ev.size !== "absent" || entry.fit.some((i) => i.criterion === "size" && i.matched)) continue;
+      if (mergeFit(entry.fit, entry.niche_level, ev, fitCriteria).matched_count < minMatched) continue;
+      const home = homepageUrlOf(entry.source_url);
+      if (!home) continue;
+      reads++;
+      let text: string | null = null;
+      try {
+        const res = await opts.pageReader.read(new URL("/about", home).toString());
+        if ("text" in res && typeof res.text === "string") text = res.text.slice(0, PAGE_TEXT_MAX);
+      } catch {
+        text = null;
+      }
+      if (text === null) {
+        failures++;
+        continue;
+      }
+      failures = 0;
+      const about = evaluateHomepage(text, entry.host, fitCriteria, signals);
+      if (about.size !== "absent") evidenceBy.set(entry, { ...ev, size: about.size });
     }
   }
 

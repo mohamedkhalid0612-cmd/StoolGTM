@@ -262,6 +262,21 @@ describe("runDiscovery: homepage checks", () => {
     expect(o.candidates.map((x) => x.domain)).toEqual(["co-0.example"]);
     expect(o.counts.weak_match).toBe(1);
   });
+  it("a size missing on the homepage is looked up on /about; a size outside the range there drops the company", async () => {
+    const c = nicheCtx({ employees_min: 10, employees_max: 100 });
+    const pages: Record<string, string> = {
+      "https://co-0.example/": "cosmetic dentistry clinics. Book a visit today.",
+      "https://co-0.example/about": "Our story. A team of 40 employees.",
+      "https://co-1.example/": "cosmetic dentistry clinics. Book a visit today.",
+      "https://co-1.example/about": "We have 5,000 employees.",
+      "https://co-2.example/": "cosmetic dentistry clinics. Book a visit today.",
+      "https://co-2.example/about": "Our story.",
+    };
+    const r = reader((u) => ({ text: pages[u] }));
+    const o = await runDiscovery(c, search(results(3, "Cosmetic dentistry clinics in England.")), { pageReader: r, minMatchedCriteria: 3 });
+    expect(o.candidates.map((x) => x.domain)).toEqual(["co-0.example"]);
+    expect(r.calls.filter((u) => u.endsWith("/about"))).toHaveLength(3);
+  });
   it("re-ranks after the merge: a company lifted by its homepage can pass one that was ahead on the snippet", async () => {
     const list: Res[] = [
       { url: "https://first.example/", title: "First", snippet: "Family run dental clinics in England." },
