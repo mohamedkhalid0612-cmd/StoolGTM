@@ -252,15 +252,15 @@ describe("runDiscovery: homepage checks", () => {
     expect(a).toMatchObject({ matched_count: 5, checked_count: 6 });
     expect(by(1)).toBeUndefined(); // its page says 5,000 employees: outside the ICP size, not shortlisted (owner rule 2026-12-02)
   });
-  it("with a size range, a company whose size is not stated anywhere is not shortlisted (confirmed size required)", async () => {
+  it("with a size range, a company whose size is not stated anywhere is still shortlisted (a confirmed size is not required; a size outside the range is)", async () => {
     const c = nicheCtx({ employees_min: 10, employees_max: 100 });
     const pages: Record<string, string> = {
       "https://co-0.example/": "cosmetic dentistry clinics. A team of 40 employees.",
       "https://co-1.example/": "cosmetic dentistry clinics. Book a visit today.",
     };
     const o = await runDiscovery(c, search(results(2, "Cosmetic dentistry clinics in England.")), { pageReader: reader((u) => ({ text: pages[u] })), minMatchedCriteria: 3 });
-    expect(o.candidates.map((x) => x.domain)).toEqual(["co-0.example"]);
-    expect(o.counts.weak_match).toBe(1);
+    expect(o.candidates.map((x) => x.domain).sort()).toEqual(["co-0.example", "co-1.example"]);
+    expect(o.counts.weak_match).toBe(0);
   });
   it("a size missing on the homepage is looked up on /about; a size outside the range there drops the company", async () => {
     const c = nicheCtx({ employees_min: 10, employees_max: 100 });
@@ -274,7 +274,7 @@ describe("runDiscovery: homepage checks", () => {
     };
     const r = reader((u) => ({ text: pages[u] }));
     const o = await runDiscovery(c, search(results(3, "Cosmetic dentistry clinics in England.")), { pageReader: r, minMatchedCriteria: 3 });
-    expect(o.candidates.map((x) => x.domain)).toEqual(["co-0.example"]);
+    expect(o.candidates.map((x) => x.domain).sort()).toEqual(["co-0.example", "co-2.example"]); // co-1 says 5,000 on /about: dropped; co-2 states nothing: kept
     expect(r.calls.filter((u) => u.endsWith("/about"))).toHaveLength(3);
   });
   it("re-ranks after the merge: a company lifted by its homepage can pass one that was ahead on the snippet", async () => {

@@ -312,11 +312,6 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       continue;
     }
     const merged = mergeFit(entry.fit, entry.niche_level, evidence, fitCriteria);
-    // Owner rule 2026-12-02: when the ICP has a size range, the size must be confirmed (stated in the snippet or on the homepage and inside the range).
-    if (opts.pageReader && fitCriteria.employees_min !== undefined && fitCriteria.employees_max !== undefined && !merged.fit.some((i) => i.criterion === "size" && i.matched)) {
-      counts.weak_match++;
-      continue;
-    }
     if (merged.matched_count < minMatched) {
       counts.weak_match++;
       continue;
