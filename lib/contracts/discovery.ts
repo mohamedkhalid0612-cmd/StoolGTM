@@ -34,7 +34,7 @@ export const MAX_QUERIES_PER_RUN = 4;
  * the page text is never stored) and the criteria are checked on it too. Only the checked candidates can be shortlisted, so a shortlist has at most this many companies.
  */
 export const MIN_MATCHED_CRITERIA = 3;
-export const HOMEPAGE_CHECKS_PER_RUN = 15;
+export const HOMEPAGE_CHECKS_PER_RUN = 25; // raised from 15 on 2026-12-02: with 15 only 4 companies reached 3 criteria
 
 /** Shown above every shortlist: what it is and what happens next. */
 export const SHORTLIST_NOTICE = "These companies were found on public websites and each matches at least 3 of your criteria, checked on their own homepage. Check them before research starts. Nothing is researched until you confirm.";

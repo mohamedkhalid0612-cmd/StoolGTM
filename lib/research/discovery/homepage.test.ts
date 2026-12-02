@@ -13,7 +13,7 @@ const ev = (text: string, extra: Record<string, unknown> = {}, host = "acme.exam
 describe("constants", () => {
   it("the contract values", () => {
     expect(MIN_MATCHED_CRITERIA).toBe(3);
-    expect(HOMEPAGE_CHECKS_PER_RUN).toBe(15);
+    expect(HOMEPAGE_CHECKS_PER_RUN).toBe(25);
     expect(PAGE_TEXT_MAX).toBe(20000);
     expect(MAX_CONSECUTIVE_PAGE_FAILURES).toBe(3);
   });
@@ -308,7 +308,7 @@ describe("runDiscovery: failures, caps, early stops", () => {
     const o = await runDiscovery(nicheCtx(), search(results(2)), { pageReader: { read: async () => ({}) as never } });
     expect(o.counts.pages_failed).toBe(2);
   });
-  it("at most HOMEPAGE_CHECKS_PER_RUN (15) pages are read, the best by the snippet fit, one after the other", async () => {
+  it("at most HOMEPAGE_CHECKS_PER_RUN (25) pages are read, the best by the snippet fit, one after the other", async () => {
     const list = results(20);
     list[19] = { ...list[19], snippet: "Cosmetic dentistry clinics in England." }; // the best by the snippet: read first
     let inFlight = 0;
