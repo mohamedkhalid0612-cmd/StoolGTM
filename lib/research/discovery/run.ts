@@ -266,6 +266,12 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       counts.no_quote++; // no page was read and the snippet shows nothing: no quote, no provenance
       continue;
     }
+    // Owner rule 2026-12-02 (zoho.com was shortlisted although its site blocks reading and it is far larger than the ICP): when homepage checks are on,
+    // a company is shortlisted only if its homepage was read and does not state a size outside the ICP range. Unreadable or unchecked = not shortlisted.
+    if (opts.pageReader && (!evidence || evidence.size === "outside")) {
+      counts.weak_match++;
+      continue;
+    }
     const merged = mergeFit(entry.fit, entry.niche_level, evidence, fitCriteria);
     if (merged.matched_count < minMatched) {
       counts.weak_match++;

@@ -237,7 +237,7 @@ describe("runDiscovery: homepage checks", () => {
     expect(o.counts).toMatchObject({ pages_read: 3, weak_match: 3, shortlisted: 0 });
     expect(emptyOutcomeMessage(o)).not.toMatch(/could not be checked/);
   });
-  it("size, signals and country from the page add criteria; size outside is counted but does not match", async () => {
+  it("size, signals and country from the page add criteria; a size outside the range drops the company", async () => {
     const c = nicheCtx({ employees_min: 10, employees_max: 100 });
     const pages: Record<string, string> = {
       "https://co-0.example/": "cosmetic dentistry clinics. A team of 40 employees. We are expanding with a new clinic.",
@@ -250,10 +250,7 @@ describe("runDiscovery: homepage checks", () => {
     const a = by(0)!;
     expect(a.fit.map((f) => [f.criterion, f.matched, f.via])).toEqual([["industry", true, "snippet"], ["niche", true, "homepage"], ["country", true, "snippet"], ["signal", true, "homepage"], ["signal", false, undefined], ["size", true, "homepage"]]);
     expect(a).toMatchObject({ matched_count: 5, checked_count: 6 });
-    const b = by(1)!;
-    expect(b.fit.find((f) => f.criterion === "size")).toMatchObject({ matched: false });
-    expect(b).toMatchObject({ matched_count: 4, checked_count: 6 });
-    expect(a.rank).toBeLessThan(b.rank); // more matched criteria and signals
+    expect(by(1)).toBeUndefined(); // its page says 5,000 employees: outside the ICP size, not shortlisted (owner rule 2026-12-02)
   });
   it("re-ranks after the merge: a company lifted by its homepage can pass one that was ahead on the snippet", async () => {
     const list: Res[] = [
@@ -294,10 +291,10 @@ describe("runDiscovery: failures, caps, early stops", () => {
     expect(o.counts).toMatchObject({ pages_read: 0, pages_failed: 3, weak_match: 3 });
     expect(emptyOutcomeMessage(o)).toMatch(/could not be checked/);
   });
-  it("a company with a snippet of three criteria is kept even when its page is blocked", async () => {
+  it("a company whose page is blocked is not shortlisted, even with a snippet of three criteria (its size cannot be checked)", async () => {
     const o = await runDiscovery(nicheCtx(), search(results(2, "Cosmetic dentistry clinics in England.")), { pageReader: reader(() => ({ skipped: "ROBOTS" })) });
-    expect(o.candidates).toHaveLength(2);
-    expect(o.counts).toMatchObject({ pages_failed: 2, weak_match: 0 });
+    expect(o.candidates).toEqual([]);
+    expect(o.counts).toMatchObject({ pages_failed: 2, weak_match: 2 });
   });
   it("a reader that throws counts as a failed read", async () => {
     const o = await runDiscovery(nicheCtx(), search(results(2)), { pageReader: { read: async () => { throw new Error("boom http://secret.example"); } } });
@@ -389,15 +386,15 @@ describe("the mock homepages prove the rule (live-test fixtures)", () => {
   const run = (extra: Record<string, unknown> = {}, opts: Record<string, unknown> = {}) => runDiscovery(nicheCtx(extra), mock, { ownDomains: [MOCK_OWN_DOMAIN], pageReader: pages, ...opts });
   const find = (o: Awaited<ReturnType<typeof run>>, key: string) => o.candidates.find((c) => c.domain.includes(`-${key}-`));
 
-  it("with a niche: foxtrot (thin snippet, homepage shows the niche) is rescued via homepage; charlie (thin page), echo (unreadable) are dropped; delta (robots) stays on its snippet", async () => {
+  it("with a niche: foxtrot (thin snippet, homepage shows the niche) is rescued via homepage; charlie (thin page), echo (unreadable) are dropped; delta (robots) is dropped too: a page that cannot be read cannot confirm the size", async () => {
     const o = await run();
     expect(find(o, "foxtrot")?.fit.find((f) => f.criterion === "niche")).toMatchObject({ matched: true, via: "homepage" });
     expect(find(o, "charlie")).toBeUndefined();
     expect(find(o, "echo")).toBeUndefined();
-    expect(find(o, "delta")).toBeDefined(); // its snippet already shows industry, niche and country
+    expect(find(o, "delta")).toBeUndefined(); // robots: not shortlisted even though its snippet shows three criteria
     expect(find(o, "alpha")).toBeDefined();
     expect(o.counts.pages_failed).toBe(2); // robots and unreadable
-    expect(o.counts.weak_match).toBe(3); // charlie (thin page), echo (unreadable) and inject (a page of instructions only)
+    expect(o.counts.weak_match).toBe(4); // charlie (thin page), echo (unreadable), delta (robots) and inject (a page of instructions only)
     for (const c of o.candidates) expect(c.matched_count).toBeGreaterThanOrEqual(3);
   });
   it("without a reader the same run keeps only what the snippets show", async () => {
@@ -411,7 +408,7 @@ describe("the mock homepages prove the rule (live-test fixtures)", () => {
     const o = await run({ employees_min: 10, employees_max: 100 });
     expect(find(o, "alpha")?.fit.find((f) => f.criterion === "size")).toMatchObject({ matched: true, via: "snippet" });
     expect(find(o, "foxtrot")?.fit.find((f) => f.criterion === "size")).toMatchObject({ matched: true, via: "homepage" });
-    expect(find(o, "bravo")?.fit.find((f) => f.criterion === "size")).toMatchObject({ matched: false });
+    expect(find(o, "bravo")).toBeUndefined(); // its page says 5,000 employees: outside 10 to 100, not shortlisted
   });
   it("signals: alpha's page has expansion and hiring words, bravo's hiring only, charlie none", async () => {
     const o = await run({}, { signals: ["expansion", "hiring"], minMatchedCriteria: 0 });
@@ -431,7 +428,8 @@ describe("the mock homepages prove the rule (live-test fixtures)", () => {
   it("niche equal to the industry: the fixtures all show three criteria from the snippet, so the default live run is unchanged by the rule", async () => {
     const o = await runDiscovery(ctx(), mock, { ownDomains: [MOCK_OWN_DOMAIN], pageReader: pages });
     expect(find(o, "charlie")).toBeDefined();
-    expect(o.counts.weak_match).toBe(0);
+    expect(find(o, "delta")).toBeUndefined(); // robots: not read, so not shortlisted
+    expect(o.counts.weak_match).toBeGreaterThanOrEqual(1);
   });
 });
 
