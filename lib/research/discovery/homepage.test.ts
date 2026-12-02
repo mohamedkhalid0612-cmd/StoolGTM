@@ -252,6 +252,16 @@ describe("runDiscovery: homepage checks", () => {
     expect(a).toMatchObject({ matched_count: 5, checked_count: 6 });
     expect(by(1)).toBeUndefined(); // its page says 5,000 employees: outside the ICP size, not shortlisted (owner rule 2026-12-02)
   });
+  it("with a size range, a company whose size is not stated anywhere is not shortlisted (confirmed size required)", async () => {
+    const c = nicheCtx({ employees_min: 10, employees_max: 100 });
+    const pages: Record<string, string> = {
+      "https://co-0.example/": "cosmetic dentistry clinics. A team of 40 employees.",
+      "https://co-1.example/": "cosmetic dentistry clinics. Book a visit today.",
+    };
+    const o = await runDiscovery(c, search(results(2, "Cosmetic dentistry clinics in England.")), { pageReader: reader((u) => ({ text: pages[u] })), minMatchedCriteria: 3 });
+    expect(o.candidates.map((x) => x.domain)).toEqual(["co-0.example"]);
+    expect(o.counts.weak_match).toBe(1);
+  });
   it("re-ranks after the merge: a company lifted by its homepage can pass one that was ahead on the snippet", async () => {
     const list: Res[] = [
       { url: "https://first.example/", title: "First", snippet: "Family run dental clinics in England." },
