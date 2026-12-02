@@ -87,11 +87,11 @@ describe("homepage reader", () => {
     expect(s.scrapes()).toHaveLength(2);
   });
 
-  it("never reads more than 15 pages in one run even when asked for more", async () => {
+  it("never reads more than 25 pages in one run even when asked for more", async () => {
     const s = stub();
     const rd = reader(s, { maxReads: 99 });
-    for (let i = 0; i < 20; i++) await rd.read(`https://firm-${i}.example`);
-    expect(s.scrapes()).toHaveLength(15);
+    for (let i = 0; i < 40; i++) await rd.read(`https://firm-${i}.example`);
+    expect(s.scrapes()).toHaveLength(25);
   });
 
   it("nothing from the page, the URL or the key is logged", async () => {

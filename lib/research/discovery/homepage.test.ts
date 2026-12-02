@@ -309,7 +309,7 @@ describe("runDiscovery: failures, caps, early stops", () => {
     expect(o.counts.pages_failed).toBe(2);
   });
   it("at most HOMEPAGE_CHECKS_PER_RUN (25) pages are read, the best by the snippet fit, one after the other", async () => {
-    const list = results(20);
+    const list = results(20); // one query returns at most 20 results, so at most 20 candidates reach the reader here
     list[19] = { ...list[19], snippet: "Cosmetic dentistry clinics in England." }; // the best by the snippet: read first
     let inFlight = 0;
     let maxInFlight = 0;
@@ -321,11 +321,11 @@ describe("runDiscovery: failures, caps, early stops", () => {
       return { text: "Welcome." };
     });
     const o = await runDiscovery(nicheCtx(), search(list), { pageReader: r });
-    expect(r.calls).toHaveLength(HOMEPAGE_CHECKS_PER_RUN);
+    expect(r.calls).toHaveLength(Math.min(HOMEPAGE_CHECKS_PER_RUN, 20));
     expect(r.calls[0]).toBe("https://co-19.example/");
     expect(maxInFlight).toBe(1);
-    expect(o.counts.pages_read).toBe(15);
-    // the 5 that were not read keep their snippet only: dropped as weak, with the 15 read that added nothing; the strong one stays
+    expect(o.counts.pages_read).toBe(Math.min(HOMEPAGE_CHECKS_PER_RUN, 20));
+    // the ones that were not read keep their snippet only: dropped as weak, with the ones read that added nothing; the strong one stays
     expect(o.counts.weak_match).toBe(19);
     expect(o.candidates.map((c) => c.domain)).toEqual(["co-19.example"]);
   });
