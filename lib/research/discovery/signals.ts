@@ -21,7 +21,7 @@ export const SIGNAL_QUERY_PHRASES: Record<IcpSignal, string> = {
  */
 export const SIGNAL_TERMS: Record<IcpSignal, readonly string[]> = {
   expansion: ["expanding", "expansion", "new location", "new branch", "new clinic", "new office", "now open", "grand opening", "opening soon", "now opening"],
-  hiring: ["hiring", "we're hiring", "join our team", "careers", "vacancies", "open roles"],
+  hiring: ["hiring", "we're hiring", "join our team", "careers", "vacancies", "open roles", "open positions", "current openings"],
 };
 
 /** The chosen signals without duplicates or unknown values, in the fixed order (expansion, hiring), at most two. */
