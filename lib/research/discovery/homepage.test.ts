@@ -186,7 +186,14 @@ type Res = { url: string; title: string; snippet: string };
 const results = (n: number, text = "Family run dental clinics in England."): Res[] => Array.from({ length: n }, (_, i) => ({ url: `https://co-${i}.example/about`, title: `Co ${i}`, snippet: text }));
 const reader = (fn: (url: string) => PageReadResult | Promise<PageReadResult>): PageReader & { calls: string[] } => {
   const calls: string[] = [];
-  return { calls, read: async (url) => { calls.push(url); return fn(url); } };
+  return {
+    calls,
+    read: async (url) => {
+      calls.push(url);
+      const r = await fn(url);
+      return "text" in r && typeof r.text === "string" && !r.text.includes("NO-CONTACT") ? { ...r, text: `${r.text} Contact us.` } : r; // a published contact route, unless the test says NO-CONTACT
+    },
+  };
 };
 /** An ICP whose niche is NOT the industry, so the snippet reaches two criteria at most and a homepage must show the niche. */
 const nicheCtx = (extra: Record<string, unknown> = {}) => ctx({ industries: ["Dental clinics"], countries: ["GB"], niche: "cosmetic dentistry clinics", ...extra });
@@ -248,7 +255,7 @@ describe("runDiscovery: homepage checks", () => {
     const by = (n: number) => o.candidates.find((x) => x.domain === `co-${n}.example`);
     expect(by(2)).toBeUndefined();
     const a = by(0)!;
-    expect(a.fit.map((f) => [f.criterion, f.matched, f.via])).toEqual([["industry", true, "snippet"], ["niche", true, "homepage"], ["country", true, "snippet"], ["signal", true, "homepage"], ["signal", false, undefined], ["size", true, "homepage"]]);
+    expect(a.fit.map((f) => [f.criterion, f.matched, f.via])).toEqual([["industry", true, "snippet"], ["niche", true, "homepage"], ["country", true, "snippet"], ["signal", true, "homepage"], ["signal", false, undefined], ["size", true, "homepage"], ["contact", true, "homepage"]]);
     expect(a).toMatchObject({ matched_count: 5, checked_count: 6 });
     expect(by(1)).toBeUndefined(); // its page says 5,000 employees: outside the ICP size, not shortlisted (owner rule 2026-12-02)
   });
@@ -454,7 +461,7 @@ describe("the mock homepages prove the rule (live-test fixtures)", () => {
     expect(o.candidates.some((c) => c.domain.startsWith("existing-client-"))).toBe(true);
     expect(find(o, "inject")).toBeUndefined(); // 2 criteria on the snippet, and a page of instructions adds none
     const plain = await runDiscovery(ctx(), mock, { ownDomains: [MOCK_OWN_DOMAIN], pageReader: pages });
-    expect(find(plain, "inject")?.fit.filter((f) => f.via === "homepage")).toEqual([]);
+    expect(find(plain, "inject")?.fit.filter((f) => f.via === "homepage" && f.criterion !== "contact")).toEqual([]);
   });
   it("niche equal to the industry: the fixtures all show three criteria from the snippet, so the default live run is unchanged by the rule", async () => {
     const o = await runDiscovery(ctx(), mock, { ownDomains: [MOCK_OWN_DOMAIN], pageReader: pages });
@@ -466,7 +473,7 @@ describe("the mock homepages prove the rule (live-test fixtures)", () => {
 
 describe("the page reader port is plain and injectable", () => {
   it("a reader may be any object with read(url)", async () => {
-    const read = vi.fn(async () => ({ text: "cosmetic dentistry clinics" }));
+    const read = vi.fn(async (_url: string) => ({ text: "cosmetic dentistry clinics. Contact us." }));
     const o = await runDiscovery(nicheCtx(), search(results(1)), { pageReader: { read } });
     expect(read).toHaveBeenCalledTimes(1);
     expect(o.candidates).toHaveLength(1);

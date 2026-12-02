@@ -16,12 +16,14 @@ import {
   type Candidate,
   type DiscoveryCounts,
   type DiscoveryQuery,
+  type FitItem,
 } from "../../contracts/discovery";
 import type { LeadGenContext } from "../../contracts/offers";
 import { normalizeCountryCodes } from "./countries";
 import { DiscoveryError } from "./errors";
 import { articleOrListCue } from "./sites";
 import { companyNameFor } from "./brand";
+import { LAYA_DISPLAY_CUTOFF, detectContact, redactForModel, type ContactKind, type ReachabilityEstimator } from "./contact";
 import { classifyUrl, companyDomainOf, matchesExclusion, normalizeOwnDomains } from "./filter";
 import { compareRank, evaluateFit, rankCandidates, sortCandidates } from "./fit";
 import { PAGE_TEXT_MAX, evaluateHomepage, homepageQuote, markHomepageVia, mergeFit, type PageReader } from "./homepage";
@@ -51,6 +53,8 @@ export interface RunDiscoveryOptions {
    * must reach the minimum from the search snippet alone (so the list is short or empty).
    */
   pageReader?: PageReader;
+  /** CR-009: the Laya model (or any estimator) of "can this company be reached"; shown as a labelled estimate, never decides alone. Absent = no estimate. */
+  reachability?: ReachabilityEstimator;
   /** Checked before every homepage read: true stops reading (the run goes on with what it has). */
   isCancelled?: () => boolean | Promise<boolean>;
   /** The fewest matched criteria a company needs to be shortlisted. Default MIN_MATCHED_CRITERIA (3); lower only in tests. */
@@ -68,6 +72,8 @@ export const HOMEPAGE_BUDGET_MS = 90_000;
 export const MAX_CONSECUTIVE_PAGE_FAILURES = 3;
 /** Extra /about reads per run, only for companies that show enough criteria but no size on the homepage. */
 export const ABOUT_CHECKS_PER_RUN = 15;
+/** Extra /contact reads per run, only for companies that show enough criteria but no contact route on the homepage (the homepage text is the main content only). */
+export const CONTACT_CHECKS_PER_RUN = 15;
 
 /** The homepage of a result: its origin and "/". Null for anything that is not an http(s) URL. */
 export function homepageUrlOf(sourceUrl: string): string | null {
@@ -226,6 +232,8 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
   counts.weak_match = 0;
   const minMatched = opts.minMatchedCriteria ?? MIN_MATCHED_CRITERIA;
   const evidenceBy = new Map<(typeof kept)[number], ReturnType<typeof evaluateHomepage>>();
+  const contactBy = new Map<(typeof kept)[number], ContactKind[]>();
+  const layaBy = new Map<(typeof kept)[number], number>();
   const quoteBy = new Map<(typeof kept)[number], string>(); // one sentence per company, only when its snippet showed nothing
   if (opts.pageReader) {
     let failuresInARow = 0;
@@ -256,6 +264,15 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       failuresInARow = 0;
       counts.pages_read++;
       evidenceBy.set(entry, evaluateHomepage(text, entry.host, fitCriteria, signals));
+      contactBy.set(entry, detectContact(text));
+      if (opts.reachability) {
+        try {
+          const p = await opts.reachability.estimate(redactForModel(text));
+          if (typeof p === "number" && p >= 0 && p <= 1) layaBy.set(entry, p);
+        } catch {
+          // no estimate: the company is shown without it
+        }
+      }
       if (!entry.snippet_ok) {
         const q = homepageQuote(text, entry.host, fitCriteria, signals);
         if (q) quoteBy.set(entry, q);
@@ -297,6 +314,38 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
     }
   }
 
+  // 3c. contact route: a company that shows enough criteria but no contact route on its homepage gets one more read, its /contact page.
+  if (opts.pageReader) {
+    let failures = 0;
+    let reads = 0;
+    const clock = opts.now ?? Date.now;
+    const startedAt = clock();
+    const budget = opts.homepageBudgetMs ?? HOMEPAGE_BUDGET_MS;
+    for (const entry of sortCandidates(kept)) {
+      if (reads >= CONTACT_CHECKS_PER_RUN || failures >= MAX_CONSECUTIVE_PAGE_FAILURES || clock() - startedAt >= budget) break;
+      if (opts.isCancelled && (await opts.isCancelled())) break;
+      const ev = evidenceBy.get(entry);
+      if (!ev || (contactBy.get(entry)?.length ?? 0) > 0) continue;
+      if (mergeFit(entry.fit, entry.niche_level, ev, fitCriteria).matched_count < minMatched) continue;
+      const home = homepageUrlOf(entry.source_url);
+      if (!home) continue;
+      reads++;
+      let text: string | null = null;
+      try {
+        const res = await opts.pageReader.read(new URL("/contact", home).toString());
+        if ("text" in res && typeof res.text === "string") text = res.text.slice(0, PAGE_TEXT_MAX);
+      } catch {
+        text = null;
+      }
+      if (text === null) {
+        failures++;
+        continue;
+      }
+      failures = 0;
+      contactBy.set(entry, detectContact(text));
+    }
+  }
+
   // 4. merge the snippet and homepage matches per criterion, drop companies below the minimum, re-rank, cap
   const survivors: typeof kept = [];
   for (const entry of kept) {
@@ -316,6 +365,12 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       counts.weak_match++;
       continue;
     }
+    // CR-009: a company with no contact route found (homepage or /contact page) cannot be reached: not shortlisted.
+    const contact = contactBy.get(entry) ?? [];
+    if (opts.pageReader && contact.length === 0) {
+      counts.weak_match++;
+      continue;
+    }
     let quote = entry.quote;
     let fit = merged.fit;
     if (!entry.snippet_ok) {
@@ -326,6 +381,12 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       }
       quote = q;
       fit = markHomepageVia(fit, evidence);
+    }
+    if (opts.pageReader) {
+      const extra: FitItem[] = [{ criterion: "contact", value: contact.join(", ") || "none found", matched: contact.length > 0, via: "homepage" }];
+      const p = layaBy.get(entry);
+      if (p !== undefined) extra.push({ criterion: "laya", value: `${Math.round(p * 100)}% reachable (model estimate)`, matched: p >= LAYA_DISPLAY_CUTOFF, via: "homepage" });
+      fit = [...fit, ...extra];
     }
     survivors.push({ ...entry, quote, fit, fit_score: merged.fit_score, matched_count: merged.matched_count, checked_count: merged.checked_count, niche_level: merged.niche_level, signal_matches: merged.signal_matches, country: entry.country ?? merged.country });
   }

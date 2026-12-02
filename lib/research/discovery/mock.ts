@@ -112,7 +112,8 @@ export function createMockPageReader(): PageReader {
       } catch {
         return { skipped: "FAILED" };
       }
-      return HOMEPAGES.get(host) ?? { text: THIN_HOMEPAGE };
+      const page = HOMEPAGES.get(host) ?? { text: THIN_HOMEPAGE };
+      return "text" in page && typeof page.text === "string" ? { ...page, text: `${page.text} Contact us.` } : page; // every mock company publishes a contact route
     },
   };
 }

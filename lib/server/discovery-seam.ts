@@ -3,6 +3,8 @@
  * The backend calls `searchForRun()` (503 when no provider is set up, checked BEFORE the daily allowance is used) and `runDiscoveryLogic`.
  * Tests replace both with `setDiscoveryOverride` (no provider, no network).
  */
+import type { ReachabilityEstimator } from "../research/discovery/contact";
+import { layaEstimatorFromEnv } from "./laya-client";
 import type { IcpSignal, LeadGenContext } from "@/lib/contracts";
 import { createDiscoveryPageReader, type PageReader } from "./discovery-page-reader";
 import { DiscoveryError, type DiscoveryErrorCode } from "@/lib/research/discovery/errors";
@@ -43,7 +45,7 @@ export function searchForRun(): DiscoverySearch {
 }
 
 /** What the backend passes beyond the context: `signals` are the buying signals chosen for this run (WS-AI adds `signals?` to RunDiscoveryOptions). */
-export type RunOptions = { signals?: IcpSignal[]; pageReader?: PageReader };
+export type RunOptions = { signals?: IcpSignal[]; pageReader?: PageReader; reachability?: ReachabilityEstimator };
 
 /**
  * The homepage reader for ONE run, or undefined (the logic then falls back to snippets). Only on the real provider path: DISCOVERY_PROVIDER=firecrawl
@@ -61,5 +63,5 @@ export function pageReaderForRun(env: Record<string, string | undefined> = proce
 /** `ownDomains`: the client's own website (the organization's saved address): its domain never reaches the shortlist. */
 export function runDiscoveryLogic(context: LeadGenContext, search: DiscoverySearch, ownDomains: string[] = [], opts: RunOptions = {}): Promise<DiscoveryOutcome> {
   if (override?.run) return override.run(context, search, ownDomains, opts);
-  return runDiscovery(context, search, { ownDomains, ...opts } as Parameters<typeof runDiscovery>[2]);
+  return runDiscovery(context, search, { ownDomains, reachability: layaEstimatorFromEnv(), ...opts } as Parameters<typeof runDiscovery>[2]);
 }

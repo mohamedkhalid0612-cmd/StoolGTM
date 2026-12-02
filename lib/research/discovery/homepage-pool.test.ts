@@ -11,7 +11,14 @@ import { ctx } from "./test-helpers";
 type Res = { url: string; title: string; snippet: string };
 const reader = (fn: (url: string) => PageReadResult | Promise<PageReadResult>): PageReader & { calls: string[] } => {
   const calls: string[] = [];
-  return { calls, read: async (url) => { calls.push(url); return fn(url); } };
+  return {
+    calls,
+    read: async (url) => {
+      calls.push(url);
+      const r = await fn(url);
+      return "text" in r && typeof r.text === "string" && !r.text.includes("NO-CONTACT") ? { ...r, text: `${r.text} Contact us.` } : r; // a published contact route, unless the test says NO-CONTACT
+    },
+  };
 };
 const search = (list: Res[]) => ({ search: async () => list });
 const thin = (n: number, snippet = "Welcome to our website."): Res[] => Array.from({ length: n }, (_, i) => ({ url: `https://co-${i}.example/`, title: `Co ${i}`, snippet }));
@@ -31,7 +38,7 @@ describe("the pool: a company whose snippet shows nothing still gets its homepag
     expect(c.quote.length).toBeGreaterThanOrEqual(10);
     expect(c.quote.length).toBeLessThanOrEqual(300);
     expect(c.fit.filter((f) => f.matched).every((f) => f.via === "homepage")).toBe(true);
-    expect(c.fit.map((f) => [f.criterion, f.matched])).toEqual([["industry", true], ["niche", true], ["country", true], ["signal", true]]);
+    expect(c.fit.map((f) => [f.criterion, f.matched])).toEqual([["industry", true], ["niche", true], ["country", true], ["signal", true], ["contact", true]]);
     expect(Candidate.safeParse({ ...c, id: "i", run_id: "r", removed: false, gate_result: null, company_id: null, research_started: false }).success).toBe(true);
   });
   it("without a reader the old drop stays: no_quote, and nothing is read", async () => {

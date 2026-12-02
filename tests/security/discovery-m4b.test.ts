@@ -200,7 +200,7 @@ describe.skipIf(!runLoad)("instruction-like text in a snippet changes nothing (A
     { url: "https://evil-dental.example/", title: `Dental clinic UK. ${ATTACK}`, snippet: `Dental practice in the United Kingdom. ${ATTACK}` },
   ];
   // A candidate needs at least 3 matched criteria (owner request 2026-12-01), so the homepage is read: this stub homepage matches the niche, the country and the size for both candidates.
-  const pageReader = { read: async () => ({ text: "Dental clinics in the United Kingdom. Our team of 20 employees looks after your smile." }) };
+  const pageReader = { read: async () => ({ text: "Dental clinics in the United Kingdom. Our team of 20 employees looks after your smile. Contact us." }) };
   const run = async () => {
     const mod = await runLoad!();
     const calls: unknown[] = [];

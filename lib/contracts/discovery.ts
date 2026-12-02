@@ -57,7 +57,12 @@ export const RawSearchResult = z.object({
 });
 export type RawSearchResult = z.infer<typeof RawSearchResult>;
 
-export const FitCriterion = z.enum(["industry", "country", "size", "niche", "signal"]);
+/**
+ * `contact` and `laya` (CR-009, owner request 2026-12-02) are shown next to the criteria but are NOT counted in matched_count / checked_count:
+ * `contact` = a contact route (contact page, company email, phone) was found on the homepage or /contact page; `laya` = the Laya model's estimate that the
+ * company can be reached, a labelled estimate that never decides alone.
+ */
+export const FitCriterion = z.enum(["industry", "country", "size", "niche", "signal", "contact", "laya"]);
 export type FitCriterion = z.infer<typeof FitCriterion>;
 
 /** One criterion of the fit: checked against the quote and the domain. `size` appears only when the ICP states a size range. */
@@ -84,7 +89,7 @@ export const Candidate = z.object({
   /** The public page the match comes from, and the text that shows it. Both are required (FR-DSC-2). */
   source_url: z.string().min(1).max(2000),
   quote: z.string().min(10).max(500),
-  fit: z.array(FitItem).min(1).max(6),
+  fit: z.array(FitItem).min(1).max(8),
   /** matched / checked, 0 to 1, rounded to 2 decimals. Computed by code; shown with the counts, never as a free-form score. */
   fit_score: z.number().min(0).max(1),
   matched_count: z.number().int().min(0).max(6),
