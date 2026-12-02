@@ -70,7 +70,7 @@ const GENERIC = new Set([
 ]);
 
 /** Head nouns that are too broad to match on their own in a multi-word industry ("Dental clinics": a veterinary clinic must not match on "clinic"). */
-const BROAD_HEADS = new Set(["clinic", "agency", "shop", "store", "centre", "center", "practice", "office", "studio", "house", "hospital", "club", "school", "network", "lab", "laboratory"]);
+export const BROAD_HEADS: ReadonlySet<string> = new Set(["clinic", "agency", "shop", "store", "centre", "center", "practice", "office", "studio", "house", "hospital", "club", "school", "network", "lab", "laboratory"]);
 
 /** All stemmed tokens of a text, in order. */
 export function stemmedTokens(text: string): string[] {

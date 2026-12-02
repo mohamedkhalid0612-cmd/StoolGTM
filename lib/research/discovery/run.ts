@@ -24,7 +24,7 @@ import { articleOrListCue } from "./sites";
 import { companyNameFor } from "./brand";
 import { classifyUrl, companyDomainOf, matchesExclusion, normalizeOwnDomains } from "./filter";
 import { compareRank, evaluateFit, rankCandidates, sortCandidates } from "./fit";
-import { PAGE_TEXT_MAX, evaluateHomepage, mergeFit, type PageReader } from "./homepage";
+import { PAGE_TEXT_MAX, evaluateHomepage, homepageQuote, markHomepageVia, mergeFit, type PageReader } from "./homepage";
 import type { DiscoverySearch } from "./provider";
 import { buildQueries } from "./query";
 import { normalizeSignals } from "./signals";
@@ -55,7 +55,14 @@ export interface RunDiscoveryOptions {
   isCancelled?: () => boolean | Promise<boolean>;
   /** The fewest matched criteria a company needs to be shortlisted. Default MIN_MATCHED_CRITERIA (3); lower only in tests. */
   minMatchedCriteria?: number;
+  /** The longest the whole homepage phase may take, in milliseconds (default HOMEPAGE_BUDGET_MS = 90 seconds). Past it no more pages are read; the rest count as not read. */
+  homepageBudgetMs?: number;
+  /** The clock for the budget (tests). Default Date.now. */
+  now?: () => number;
 }
+
+/** The overall budget of the homepage phase. */
+export const HOMEPAGE_BUDGET_MS = 90_000;
 
 /** Homepage reads stop after this many failures in a row (a site that blocks us, a network that is down). */
 export const MAX_CONSECUTIVE_PAGE_FAILURES = 3;
@@ -153,7 +160,7 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
   const own = normalizeOwnDomains([...(opts.ownDomains ?? []), ...profileDomains(context)]);
   const counts: DiscoveryCounts = { raw: looked.length, not_a_company: 0, own_domain: 0, excluded: 0, no_quote: 0, duplicates_in_run: 0, shortlisted: 0 };
   const seen = new Map<string, number>(); // domain -> index in `kept`
-  const kept: Array<Omit<DiscoveryCandidate, "rank"> & { niche_level: number; signal_matches: number; host: string }> = [];
+  const kept: Array<Omit<DiscoveryCandidate, "rank"> & { niche_level: number; signal_matches: number; host: string; snippet_ok: boolean }> = [];
   const fitCriteria = { ...criteria, countries: normalizeCountryCodes(criteria.countries) };
 
   for (const r of looked) {
@@ -177,7 +184,10 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
     }
     const quote = trimAtWord(r.snippet, QUOTE_MAX);
     const fit = evaluateFit({ title, snippet: quote, host: verdict.host, criteria: fitCriteria, signals });
-    if (quote.length < QUOTE_MIN || !fit.quote_shows_criterion) {
+    // The snippet is the quote when it shows a criterion. With a page reader a company whose snippet shows nothing still gets its homepage read (the quote
+    // then comes from the page); without one, or when the page cannot be read, it is dropped as no_quote.
+    const snippetOk = quote.length >= QUOTE_MIN && fit.quote_shows_criterion;
+    if (!snippetOk && !opts.pageReader) {
       counts.no_quote++;
       continue;
     }
@@ -186,7 +196,8 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       domain: verdict.domain,
       country: fit.country,
       source_url: verdict.url.slice(0, 2000),
-      quote,
+      quote: snippetOk ? quote : "",
+      snippet_ok: snippetOk,
       fit: fit.fit,
       fit_score: fit.fit_score,
       matched_count: fit.matched_count,
@@ -213,9 +224,14 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
   counts.weak_match = 0;
   const minMatched = opts.minMatchedCriteria ?? MIN_MATCHED_CRITERIA;
   const evidenceBy = new Map<(typeof kept)[number], ReturnType<typeof evaluateHomepage>>();
+  const quoteBy = new Map<(typeof kept)[number], string>(); // one sentence per company, only when its snippet showed nothing
   if (opts.pageReader) {
     let failuresInARow = 0;
+    const clock = opts.now ?? Date.now;
+    const startedAt = clock();
+    const budget = opts.homepageBudgetMs ?? HOMEPAGE_BUDGET_MS;
     for (const entry of sortCandidates(kept).slice(0, HOMEPAGE_CHECKS_PER_RUN)) {
+      if (clock() - startedAt >= budget) break; // out of time: the rest are not read
       if (opts.isCancelled && (await opts.isCancelled())) break;
       const url = homepageUrlOf(entry.source_url);
       let text: string | null = null;
@@ -235,24 +251,44 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       failuresInARow = 0;
       counts.pages_read++;
       evidenceBy.set(entry, evaluateHomepage(text, entry.host, fitCriteria, signals));
+      if (!entry.snippet_ok) {
+        const q = homepageQuote(text, entry.host, fitCriteria, signals);
+        if (q) quoteBy.set(entry, q);
+      }
     }
   }
 
   // 4. merge the snippet and homepage matches per criterion, drop companies below the minimum, re-rank, cap
   const survivors: typeof kept = [];
   for (const entry of kept) {
-    const merged = mergeFit(entry.fit, entry.niche_level, evidenceBy.get(entry) ?? null, fitCriteria);
-    const next = { ...entry, fit: merged.fit, fit_score: merged.fit_score, matched_count: merged.matched_count, checked_count: merged.checked_count, niche_level: merged.niche_level, signal_matches: merged.signal_matches, country: entry.country ?? merged.country };
-    if (next.matched_count < minMatched) {
+    const evidence = evidenceBy.get(entry) ?? null;
+    if (!evidence && !entry.snippet_ok) {
+      counts.no_quote++; // no page was read and the snippet shows nothing: no quote, no provenance
+      continue;
+    }
+    const merged = mergeFit(entry.fit, entry.niche_level, evidence, fitCriteria);
+    if (merged.matched_count < minMatched) {
       counts.weak_match++;
       continue;
     }
-    survivors.push(next);
+    let quote = entry.quote;
+    let fit = merged.fit;
+    if (!entry.snippet_ok) {
+      const q = quoteBy.get(entry);
+      if (!q || !evidence) {
+        counts.no_quote++; // enough matches, but no sentence of the page shows one of them
+        continue;
+      }
+      quote = q;
+      fit = markHomepageVia(fit, evidence);
+    }
+    survivors.push({ ...entry, quote, fit, fit_score: merged.fit_score, matched_count: merged.matched_count, checked_count: merged.checked_count, niche_level: merged.niche_level, signal_matches: merged.signal_matches, country: entry.country ?? merged.country });
   }
-  const candidates: DiscoveryCandidate[] = rankCandidates(survivors, SHORTLIST_SIZE).map(({ niche_level, signal_matches, host, ...c }) => {
+  const candidates: DiscoveryCandidate[] = rankCandidates(survivors, SHORTLIST_SIZE).map(({ niche_level, signal_matches, host, snippet_ok, ...c }) => {
     void niche_level; // used for the order only: the contract has no niche level or signal count field
     void signal_matches;
     void host;
+    void snippet_ok;
     return c;
   });
   counts.shortlisted = candidates.length;

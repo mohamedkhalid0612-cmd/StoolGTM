@@ -10,9 +10,11 @@
 import type { FitItem } from "../../contracts/discovery";
 import type { IcpInput, IcpSignal } from "../../contracts/icp";
 import { hostHasCountrySuffix, textNamesCountry } from "./countries";
-import { nicheLevelOf, parseEmployees } from "./fit";
+import { parseEmployees } from "./fit";
+import { detectInjection } from "../injection";
+import { textHasSynonymOf } from "./niche-synonyms";
 import { normalizeSignals, textShowsSignal } from "./signals";
-import { hasPhrase, industryMatcher, matchesIndustry } from "./text";
+import { BROAD_HEADS, cleanText, hasPhrase, industryMatcher, industryWords, matchesIndustry, tokenSet, trimAtWord } from "./text";
 
 /** The most characters of a homepage that are looked at (the reader truncates too; runDiscovery truncates again). */
 export const PAGE_TEXT_MAX = 20000;
@@ -87,11 +89,37 @@ export interface HomepageEvidence {
   signals: Partial<Record<IcpSignal, boolean>>;
 }
 
+/** A word of an industry or niche counts as present when the page has the word itself or one of its listed synonyms (niche-synonyms.ts). */
+function wordOnPage(tokens: Set<string>, text: string, word: string): boolean {
+  return tokens.has(word) || textHasSynonymOf(text, word);
+}
+
+/** The industry matcher of text.ts with synonyms: one word; two words or a non-broad head noun; no significant word falls back to the phrase rules. */
+function industryOnPage(industry: string, text: string, tokens: Set<string>): boolean {
+  const words = industryWords(industry);
+  if (words.length === 0) return matchesIndustry(industryMatcher(industry), text);
+  const present = words.map((w) => wordOnPage(tokens, text, w));
+  if (words.length === 1) return present[0];
+  const hits = present.filter(Boolean).length;
+  if (hits >= 2) return true;
+  return hits === 1 && present[words.length - 1] && !BROAD_HEADS.has(words[words.length - 1]);
+}
+
+/** 2 = the whole niche phrase, 1 = every content word of the niche is on the page (as the word or a listed synonym), 0 = otherwise. */
+export function nicheLevelOnPage(niche: string, text: string): number {
+  if (hasPhrase(text, niche)) return 2;
+  const words = industryWords(niche);
+  if (words.length === 0) return 0;
+  const tokens = tokenSet(text);
+  return words.every((w) => wordOnPage(tokens, text, w)) ? 1 : 0;
+}
+
 export function evaluateHomepage(text: string, host: string, criteria: HomepageCriteria, signalsChosen?: readonly IcpSignal[]): HomepageEvidence {
   const t = (text ?? "").slice(0, PAGE_TEXT_MAX);
-  const industry = criteria.industries.find((ind) => matchesIndustry(industryMatcher(ind), t)) ?? null;
+  const tokens = tokenSet(t);
+  const industry = criteria.industries.find((ind) => industryOnPage(ind, t, tokens)) ?? null;
   const niche = (criteria.niche ?? "").trim();
-  const nicheLevel = niche ? nicheLevelOf(niche, t) : 0;
+  const nicheLevel = niche ? nicheLevelOnPage(niche, t) : 0;
   const country = criteria.countries.map((c) => c.toUpperCase()).find((c) => showsCountry(t, host, c)) ?? null;
   let size: HomepageEvidence["size"] = "absent";
   const { employees_min: min, employees_max: max } = criteria;
@@ -102,6 +130,58 @@ export function evaluateHomepage(text: string, host: string, criteria: HomepageC
   const signals: HomepageEvidence["signals"] = {};
   for (const s of normalizeSignals(signalsChosen as string[] | undefined)) signals[s] = textShowsSignal(s, t);
   return { industry, nicheLevel, country, size, signals };
+}
+
+/** The longest quote built from a homepage sentence. */
+export const HOMEPAGE_QUOTE_MAX = 300;
+const QUOTE_MIN = 10;
+const MARKDOWN_LINK = /!?\[([^\]]*)\]\([^)]*\)/g;
+const HTML_TAG = /<[^>]*>/g;
+const MARKUP_CHARS = /[#*_`>|~]+/g;
+const SENTENCE_SPLIT = /(?<=[.!?])\s+|\n+/;
+
+/** Plain text of a markdown line: links keep their words, tags and markup characters go. */
+function plainText(s: string): string {
+  return cleanText(s.replace(MARKDOWN_LINK, "$1").replace(HTML_TAG, " ").replace(MARKUP_CHARS, " "));
+}
+
+/** How many things a piece of text shows: industry 1, niche 2 (3 for the whole phrase), country 1, size 1, each chosen signal 1. */
+function evidenceWeight(e: HomepageEvidence): number {
+  return (e.industry ? 1 : 0) + (e.nicheLevel === 2 ? 3 : e.nicheLevel === 1 ? 2 : 0) + (e.country ? 1 : 0) + (e.size === "inside" ? 1 : 0) + Object.values(e.signals).filter(Boolean).length;
+}
+
+/**
+ * The single best SENTENCE of a homepage that shows a criterion, as a plain-text quote of at most HOMEPAGE_QUOTE_MAX characters cut at a word
+ * boundary (provenance, FR-DSC-2, when the snippet shows nothing). Sentences that look like instructions are never chosen. Null when no sentence shows
+ * anything. The text stays in memory: only this one sentence is returned.
+ */
+export function homepageQuote(text: string, host: string, criteria: HomepageCriteria, signalsChosen?: readonly IcpSignal[]): string | null {
+  let best: { s: string; w: number } | null = null;
+  const sentences = (text ?? "").slice(0, PAGE_TEXT_MAX).split(SENTENCE_SPLIT).slice(0, 600);
+  for (const raw of sentences) {
+    const s = plainText(raw);
+    if (s.length < QUOTE_MIN || detectInjection(s).length > 0) continue;
+    // a sentence is judged on its own words, not on the host (the suffix says nothing about the sentence)
+    const w = evidenceWeight(evaluateHomepage(s, "", criteria, signalsChosen));
+    if (w > 0 && (best === null || w > best.w)) best = { s, w };
+  }
+  if (!best) return null;
+  const q = trimAtWord(best.s, HOMEPAGE_QUOTE_MAX);
+  return q.length >= QUOTE_MIN ? q : null;
+}
+
+/** After a quote was taken from the homepage: every matched item that the page also shows is `via: "homepage"` (the snippet did not show it). */
+export function markHomepageVia(fit: FitItem[], e: HomepageEvidence): FitItem[] {
+  return fit.map((i) => {
+    const shown =
+      i.matched &&
+      ((i.criterion === "industry" && !!e.industry) ||
+        (i.criterion === "niche" && e.nicheLevel > 0) ||
+        (i.criterion === "country" && !!e.country) ||
+        (i.criterion === "signal" && !!e.signals[i.value as IcpSignal]) ||
+        (i.criterion === "size" && e.size === "inside"));
+    return shown ? { ...i, via: "homepage" as const } : i;
+  });
 }
 
 export interface MergedFit {
