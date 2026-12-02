@@ -381,7 +381,8 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
           { isCancelled: deps.isCancelled, onAwaiting: () => emit({ step: "awaiting_ai", outcome: "ok", code: "awaiting_ai", count: batchPages.length }) },
         );
         for (const p of batchPages) {
-          if (stop) break;
+          // A normal stop (reading ended early after consecutive failures, `RESEARCHED`) still verifies the answers of the pages that WERE read: only a real stop (cancelled, restricted, failed) skips them (found by the first real research run, 2026-12-02).
+          if (stop && stop.status !== "RESEARCHED") break;
           try {
             const r = ai.verifyPageAnswer(
               { page: { url: p.url, markdown: p.markdown, retrievedAt: p.retrievedAt }, icp: { criteria: input.icp.criteria, freshness_months: input.icp.freshness_months }, now, newId: deps.newId },

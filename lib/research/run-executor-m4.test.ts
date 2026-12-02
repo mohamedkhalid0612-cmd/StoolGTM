@@ -2,6 +2,7 @@
  * Milestone 4 executor behaviour: extraction, verification, scoring and the three final outcomes on the fixture sites.
  * Offline: mock pages, mock extractor fixtures, a fake store.
  */
+import { ResearchFetchError } from "./fetch/firecrawl";
 import { describe, expect, it } from "vitest";
 import type { BatchExtractor } from "../ai/client";
 import { createMockExtractor, FIXTURE_PROPOSALS } from "../ai/mock";
@@ -248,6 +249,27 @@ describe("M4 executor: batch extractor (development queue seam)", () => {
     expect(r).toMatchObject({ kind: "finished", status: "RESEARCHED" });
     expect(f.logs.some((l) => l.event === "awaiting_ai" && l.details?.code === "awaiting_ai")).toBe(true);
     expect(f.scores[0].score?.summary).toEqual({ met: 4, not_met: 0, unknown: 0 });
+  });
+
+  it("regression (real run 2026-12-02): reading that ends early after consecutive page failures still verifies the answers of the pages that were read", async () => {
+    const f = fake({ domain: "northwind.example", employees: 120 });
+    const base = createMockPageFetcher(ALL_SITES).fetchPage;
+    let reads = 0;
+    // the first two pages are read, then every further page fails: after two failures in a row the run stops reading with status RESEARCHED
+    const failing = async (url: string) => {
+      reads += 1;
+      if (reads > 2) throw new ResearchFetchError("FETCH_FAILED", "Page read failed", { url });
+      return base(url);
+    };
+    const answers: Record<string, unknown> = {
+      "https://northwind.example/": FIXTURE_PROPOSALS["https://northwind.example/"],
+      "https://northwind.example/about": FIXTURE_PROPOSALS["https://northwind.example/about"],
+      "https://northwind.example/careers": FIXTURE_PROPOSALS["https://northwind.example/careers"],
+      "https://northwind.example/news": FIXTURE_PROPOSALS["https://northwind.example/news"],
+    };
+    await executeRun("run-1", f.store, deps({ fetchPage: failing, extractor: undefined, batchExtractor: batchOf(answers) }));
+    expect(f.saved[0].findings.length, "the answers for the pages that were read are not thrown away").toBeGreaterThan(0);
+    expect(f.saved[0].findings.some((x) => x.label === "VERIFIED_SOURCE")).toBe(true);
   });
 
   it("a quote the answer file invented becomes AI_HYPOTHESIS (the answer file is untrusted)", async () => {
