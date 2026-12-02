@@ -237,17 +237,20 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       if (opts.isCancelled && (await opts.isCancelled())) break;
       const url = homepageUrlOf(entry.source_url);
       let text: string | null = null;
+      let robots = false;
       if (url) {
         try {
           const res = await opts.pageReader.read(url);
           if ("text" in res && typeof res.text === "string") text = res.text.slice(0, PAGE_TEXT_MAX);
+          else if ("skipped" in res && res.skipped === "ROBOTS") robots = true;
         } catch {
           text = null; // a reader that throws is a failed read
         }
       }
       if (text === null) {
         counts.pages_failed++;
-        if (++failuresInARow >= MAX_CONSECUTIVE_PAGE_FAILURES) break;
+        // a site that forbids reading (robots.txt) is a normal answer, not a sign that the reader is down: it does not count toward the early stop
+        if (!robots && ++failuresInARow >= MAX_CONSECUTIVE_PAGE_FAILURES) break;
         continue;
       }
       failuresInARow = 0;

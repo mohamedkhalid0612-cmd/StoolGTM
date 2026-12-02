@@ -321,6 +321,12 @@ describe("runDiscovery: failures, caps, early stops", () => {
     expect(o.candidates).toEqual([]);
     expect(o.counts).toMatchObject({ pages_failed: 2, weak_match: 2 });
   });
+  it("robots refusals do not trigger the early stop (a big site that forbids reading is not a broken reader)", async () => {
+    const r = reader((u) => (Number(u.match(/co-(\d+)/)![1]) < 5 ? { skipped: "ROBOTS" } : { text: "cosmetic dentistry clinics" }));
+    const o = await runDiscovery(nicheCtx(), search(results(8)), { pageReader: r });
+    expect(r.calls).toHaveLength(8);
+    expect(o.counts).toMatchObject({ pages_failed: 5, pages_read: 3 });
+  });
   it("a reader that throws counts as a failed read", async () => {
     const o = await runDiscovery(nicheCtx(), search(results(2)), { pageReader: { read: async () => { throw new Error("boom http://secret.example"); } } });
     expect(o.counts).toMatchObject({ pages_failed: 2, pages_read: 0 });
