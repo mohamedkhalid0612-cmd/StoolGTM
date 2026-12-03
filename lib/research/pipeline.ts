@@ -211,7 +211,15 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
     let robots = await fetchRobotsPolicy(host, { fetch: deps.fetchRobots });
     // Some sites answer on www only (or on the bare name only): a timeout, a connection failure or a 5xx on one name is not a robots.txt block.
     // Try the other name once; if it answers, the whole run uses it (same site, same rules).
-    if (robots.outcome === "UNREACHABLE") {
+    // A first failure can be temporary (a network hiccup on our side, a busy site): after both names failed, wait a moment and try both once more
+    // before the company is reported as unreachable (six sites were shown "Site not reachable" in the same minute and all answer fine).
+    for (let round = 0; round < 2 && robots.outcome === "UNREACHABLE"; round++) {
+      if (round === 1) {
+        if (!robots.networkError) break; // a timeout or 5xx on robots.txt stays "disallow all" (PRD); only a connection or DNS failure is retried
+        await deps.clock.sleep(3000);
+        robots = await fetchRobotsPolicy(host, { fetch: deps.fetchRobots });
+        if (robots.outcome !== "UNREACHABLE") break;
+      }
       const twin = host.startsWith("www.") ? host.slice(4) : `www.${host}`;
       if (isSameSite(twin, input.limits.allowed_domain)) {
         const second = await fetchRobotsPolicy(twin, { fetch: deps.fetchRobots });

@@ -59,6 +59,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-049 | Scripted edits with non-raw Python strings turned backslash-n into real newlines (three times) | Discovery / process | #process #python |
 | ERR-CO-050 | Research showed "Restricted, blocked by robots.txt" for dnb.co.in: the bare name times out, only www answers | Research pipeline | #research #robots #www |
 | ERR-CO-051 | Server restarted without the real-mode settings: research stayed Queued and nothing picked it up | Process / deploy | #process #env #queue |
+| ERR-CO-054 | Six companies shown "Site not reachable" in the same minute although every site answers (one network failure was final) | Research pipeline | #research #network #retry |
 | ERR-CO-053 | Run ended RESEARCHED with no findings: extraction not enabled, restart missed STOOL_ALLOW_DEV_PROVIDERS | Process / deploy | #process #env #extraction |
 | ERR-CO-052 | A merge replaced the Discover polish (summary infographic, filter tiles) with an inline rewrite; owner's UI "disappeared" | Frontend merge | #merge #ui |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
@@ -789,6 +790,18 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | `.env` has AI_PROVIDER=mock and FETCH_PROVIDER=mock, and `next start` runs with NODE_ENV=production, which selects the queue dispatcher that no local worker consumes. I restarted with only `--env-file=.env`. |
 | Fix | Restart with AI_PROVIDER=claude-code RUN_DISPATCHER=inprocess DISCOVERY_PROVIDER=firecrawl DISCOVERY_ALLOW_REAL=1 LAYA_PROVIDER=http LAYA_URL=http://127.0.0.1:8765 (saved in memory). The run already queued must be cancelled and started again. |
 | Prevention | Use the saved command after every rebuild and open a real page to check a run starts. |
+
+### ERR-CO-054: Six companies shown "Site not reachable" in the same minute, all sites answer
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | CR-010 |
+| Reported by | Owner (companies list: Unreachable / Site not reachable) |
+| Tags | #research #network #retry #false-negative |
+| Symptom | catchadigital.com, olivestouch.my, craftinteractive.ae, xrero.com, markxpand.com and abmatic.ai all ended UNREACHABLE at 09:58 UTC with "The website could not be reached, so no pages were read". Checked afterwards: robots.txt answers 200 on all six and the home pages load. |
+| Root cause | Not verified from the run logs (the log table was not readable with the key used). Six runs failing in one minute and all sites fine afterwards points to a temporary network failure on our side. The pipeline treated the first network-level failure of robots.txt as final: it tried only the twin name once, with no pause. UNREACHABLE is not a robots.txt block. |
+| Fix | `lib/research/pipeline.ts`: when both names fail at network level, wait 3 s and try both once more before UNREACHABLE. A robots.txt timeout or 5xx still means "disallow all" (PRD rule, existing test). Test added in `pipeline.test.ts`. |
+| Prevention | Never report a site as unreachable after a single failed attempt. The six companies keep the old status until researched again. |
 
 ### ERR-CO-053: Run finished RESEARCHED with no findings: extraction not enabled (restart missing STOOL_ALLOW_DEV_PROVIDERS)
 | Field | Value |

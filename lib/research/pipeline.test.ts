@@ -201,6 +201,21 @@ describe("robots.txt and blocked companies: zero page fetches", () => {
     expect(log.some((e) => e.code === "TWIN_HOST")).toBe(true);
   });
 
+  it("a temporary network failure on both names is retried once before the company is reported unreachable", async () => {
+    const site: FixtureSite = { domain: "retrysite.example", robots: ["User-agent: *", "Allow: /"].join("\n"), pages: { "/": { markdown: "# Retry Site We make dental software for clinics in Leeds." } } };
+    const r = rig([site]);
+    const inner = r.deps.fetchRobots;
+    let calls = 0;
+    r.deps.fetchRobots = (async (u: string, init?: never) => {
+      calls++;
+      if (calls <= 2) throw new TypeError("fetch failed"); // the host and its twin both fail the first time
+      return inner(u, init);
+    }) as typeof inner;
+    const { output } = await run(r, site, { skipExtraction: true });
+    expect(output.status).not.toBe("UNREACHABLE");
+    expect(calls).toBeGreaterThanOrEqual(3);
+  });
+
   it("llms.txt fallback: when robots.txt also forbids /llms.txt (Disallow: /) it is not requested and the company stays RESTRICTED", async () => {
     const r = rig([NO_CRAWL]);
     const asked: string[] = [];
