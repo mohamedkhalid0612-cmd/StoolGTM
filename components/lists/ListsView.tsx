@@ -7,6 +7,7 @@ import { api } from "@/lib/ui/api";
 import { parseListValues } from "@/lib/ui/intake";
 import { Button } from "@/components/ui/Button";
 import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
+import { StatGrid, StatTile } from "@/components/ui/Stats";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { INPUT_CLASS, TextAreaField, TextField } from "@/components/ui/Field";
 import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
@@ -177,6 +178,13 @@ function ListCard({ kind }: { kind: Kind }) {
         </h2>
         <p className="mt-1 text-sm text-muted-aa">{copy.intro}</p>
       </div>
+      {entries && entries.length > 0 ? (
+        <StatGrid className="lg:grid-cols-3!">
+          <StatTile part={{ key: "all", label: "entries", count: entries.length, highlight: true }} />
+          <StatTile part={{ key: "domain", label: "domains", count: entries.filter((e) => e.type === "domain").length }} />
+          <StatTile part={{ key: "email", label: "email addresses", count: entries.filter((e) => e.type === "email").length }} />
+        </StatGrid>
+      ) : null}
 
       {result ? (
         <Alert tone="success" title="List updated">
@@ -268,7 +276,7 @@ export function ListsView() {
   return (
     <FadeIn>
       <PageHeader title="Lists" description="Two lists keep the wrong companies out of research. Every import is checked against both before anything else happens." />
-      <div className="space-y-6">
+      <div className="space-y-4">
         <ListCard kind="suppression" />
         <ListCard kind="clients" />
       </div>

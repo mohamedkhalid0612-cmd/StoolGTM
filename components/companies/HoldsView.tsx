@@ -9,7 +9,8 @@ import { api } from "@/lib/ui/api";
 import { Button } from "@/components/ui/Button";
 import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { HoldReasonBadge } from "@/components/ui/IntakeBadges";
+import { HOLD_REASON_INFO, HoldReasonBadge } from "@/components/ui/IntakeBadges";
+import { SummaryCard } from "@/components/ui/Stats";
 import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useSession } from "@/components/shell/SessionProvider";
@@ -150,7 +151,22 @@ export function HoldsView() {
         title="Holds"
         description="Companies waiting for a person to decide. Some are held automatically (a free-mail contact, a sole trader, or a country we do not know the rules for); others are held by hand."
       />
-      <div className="space-y-6">
+      <div className="space-y-4">
+        {held && held.length > 0 ? (
+          <SummaryCard
+            title={`${held.length} on hold, by reason`}
+            bar
+            parts={[
+              ...(Object.keys(HOLD_REASON_INFO) as (keyof typeof HOLD_REASON_INFO)[]).map((r, n) => ({
+                key: r,
+                label: HOLD_REASON_INFO[r].label,
+                count: held.filter((c) => c.hold_reason === r).length,
+                swatch: ["bg-[#f3d9a4]", "bg-[#93aa9d]", "bg-secondary"][n % 3],
+              })),
+              ...(held.some((c) => !c.hold_reason) ? [{ key: "none", label: "No reason recorded", count: held.filter((c) => !c.hold_reason).length, swatch: "bg-[#c9d6cd]" }] : []),
+            ]}
+          />
+        ) : null}
         {!canAct ? (
           <Alert tone="info" title="Reviewers and admins manage holds">
             You can see what is on hold. Ask a reviewer or admin to release or place a hold.

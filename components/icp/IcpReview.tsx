@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Circle, CircleCheck, ClipboardCheck, Gauge, ListChecks, MessageCircleQuestion, TriangleAlert } from "lucide-react";
+import { ArrowRight, Check, Circle, CircleCheck, ClipboardCheck, Gauge, ListChecks, MessageCircleQuestion, TriangleAlert } from "lucide-react";
+import { cx } from "@/lib/ui/cx";
 import { type IcpAnalysis, type IcpVersion } from "@/lib/contracts/icp";
 import { missingItems } from "@/lib/ui/niche";
 import { ASKED_WHEN_MISSING, SECTION_META } from "@/lib/ui/icp-sections";
@@ -30,40 +31,39 @@ export function ConfidenceCard({ analysis }: { analysis: IcpAnalysis }) {
     ["Items from you", i.items_from_you],
   ];
   return (
-    <Card aria-labelledby="confidence-heading" className="space-y-4">
+    <Card aria-labelledby="confidence-heading" className="grid gap-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:gap-7">
+      <ScoreRing score={c.score} />
+      <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h3 id="confidence-heading" className="text-lg">
           How well backed and how complete this ICP is
         </h3>
         <Badge tone={level.tone} icon={Gauge} label={level.label} description={level.text} />
       </div>
-      <p className="text-3xl font-semibold text-ink">
-        {c.score}
-        <span className="text-base font-normal text-muted-aa"> out of 100</span>
-      </p>
-      <div aria-hidden className="h-2 w-full overflow-hidden rounded-full bg-line">
-        <div className="h-full rounded-full bg-primary" style={{ width: `${c.score}%` }} />
-      </div>
       <p className="text-sm text-ink">{c.explanation}</p>
       {c.breakdown ? (
         <div>
-          <h4 className="mb-2 text-sm font-medium text-ink">Where the points come from</h4>
-          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
-            {c.breakdown.parts.map((p) => (
-              <div key={p.key} className="contents">
-                <dt className="text-muted-aa">
-                  {p.label}: {p.filled} of {p.of}
-                </dt>
-                <dd className="text-right font-medium text-ink">
-                  {p.points} of {p.max} points
-                </dd>
+          <h4 className="mb-2.5 text-sm font-medium text-ink">Where the points come from</h4>
+          <dl className="grid gap-4 md:grid-cols-3">
+            {c.breakdown.parts.map((p, n) => (
+              <div key={p.key} className="space-y-1.5">
+                <div className="flex items-baseline justify-between gap-2 text-[13px]">
+                  <dt className="text-muted-aa">
+                    {p.label}: {p.filled} of {p.of}
+                  </dt>
+                  <dd className="font-semibold whitespace-nowrap text-ink">
+                    {p.points} of {p.max}
+                  </dd>
+                </div>
+                <div aria-hidden className="h-2 overflow-hidden rounded-full bg-line">
+                  <div className={cx("h-full rounded-full", PART_SWATCH[n % PART_SWATCH.length])} style={{ width: `${p.max > 0 ? Math.min(100, (p.points / p.max) * 100) : 0}%` }} />
+                </div>
               </div>
             ))}
-            <div className="contents">
-              <dt className="border-t border-line pt-1 font-medium text-ink">Total</dt>
-              <dd className="border-t border-line pt-1 text-right font-semibold text-ink">{c.score} of 100</dd>
-            </div>
           </dl>
+          <p className="mt-2 text-[13px] text-muted-aa">
+            Total: <span className="font-semibold text-ink">{c.score} of 100</span>
+          </p>
           {c.breakdown.missing_required.length > 0 ? (
             <p className="mt-3 rounded-control border border-line bg-background p-3 text-sm text-ink">
               Still to fill in to raise the score and to continue: <span className="font-medium">{c.breakdown.missing_required.join(", ")}</span>.
@@ -96,13 +96,40 @@ export function ConfidenceCard({ analysis }: { analysis: IcpAnalysis }) {
           </ul>
         </div>
       </details>
+      </div>
     </Card>
   );
 }
 
+const PART_SWATCH = ["bg-primary", "bg-secondary", "bg-accent"] as const;
+
+/** The score as a ring. The number is in the middle as text, so the ring itself is decoration. */
+function ScoreRing({ score }: { score: number }) {
+  const r = 50;
+  const len = 2 * Math.PI * r;
+  const filled = (Math.max(0, Math.min(100, score)) / 100) * len;
+  return (
+    <div className="relative mx-auto size-36 shrink-0 sm:mx-0">
+      <svg aria-hidden viewBox="0 0 120 120" className="size-full -rotate-90">
+        <circle cx="60" cy="60" r={r} fill="none" strokeWidth="12" className="stroke-line" />
+        <circle cx="60" cy="60" r={r} fill="none" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${filled} ${len}`} className="stroke-primary" />
+      </svg>
+      <p className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-[2rem] leading-none font-bold tracking-[-0.03em] text-ink">{score}</span>
+        <span className="mt-1 text-xs text-muted-aa">out of 100</span>
+      </p>
+    </div>
+  );
+}
+
 /** What the site did not state and the user has not supplied. Answering a question saves a From you value as a new version. */
+/** The missing sections we ask about, most important first. */
+export function askedMissing(analysis: IcpAnalysis) {
+  return analysis.missing.filter((m) => ASKED_WHEN_MISSING.includes(m.section)).sort((a, b) => Number(b.critical) - Number(a.critical));
+}
+
 export function MissingCard({ version, analysis, canEdit, onSaved }: { version: IcpVersion; analysis: IcpAnalysis; canEdit: boolean; onSaved: (v: IcpVersion) => void }) {
-  const items = analysis.missing.filter((m) => ASKED_WHEN_MISSING.includes(m.section)).sort((a, b) => Number(b.critical) - Number(a.critical));
+  const items = askedMissing(analysis);
   if (items.length === 0) {
     return (
       <Alert tone="success" title="Nothing important is missing">
@@ -139,6 +166,7 @@ export function MissingCard({ version, analysis, canEdit, onSaved }: { version: 
 }
 
 const KIND_TITLE = { must_have: "Must have", good_to_have: "Good to have", disqualifying: "Rules a company out" } as const;
+const KIND_TONE = { must_have: "bg-lime-soft text-primary", good_to_have: "bg-secondary/10 text-secondary", disqualifying: "bg-warning-soft text-warning" } as const;
 
 /** Qualification criteria built by code from the fields above. */
 export function QualificationCard({ analysis, missing = null }: { analysis: IcpAnalysis; missing?: string | null }) {
@@ -153,22 +181,20 @@ export function QualificationCard({ analysis, missing = null }: { analysis: IcpA
       </div>
       <p className="text-sm text-muted-aa">Built by code from the sections above. Scoring and company discovery use these rules. Edit a section and they change.</p>
       {analysis.qualification.length === 0 ? <p className="text-sm text-muted-aa">No rules yet. Fill in the customer industries and countries.</p> : null}
-      {kinds.map((k) => {
-        const rows = analysis.qualification.filter((q) => q.kind === k);
-        if (rows.length === 0) return null;
-        return (
-          <div key={k}>
-            <h4 className="mb-1 text-sm font-medium text-ink">{KIND_TITLE[k]}</h4>
-            <ul className="space-y-1 text-sm text-ink">
-              {rows.map((q) => (
-                <li key={`${q.criterion}-${q.text}`} className="rounded-control border border-line bg-background px-3 py-2">
-                  {q.text}
+      {analysis.qualification.length > 0 ? (
+        <ul className="space-y-1.5 text-sm text-ink">
+          {kinds.flatMap((k) =>
+            analysis.qualification
+              .filter((q) => q.kind === k)
+              .map((q) => (
+                <li key={`${k}-${q.criterion}-${q.text}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-background px-3 py-2.5">
+                  <span className={cx("rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap", KIND_TONE[k])}>{KIND_TITLE[k]}</span>
+                  <span className="min-w-0 flex-1">{q.text}</span>
                 </li>
-              ))}
-            </ul>
-          </div>
-        );
-      })}
+              )),
+          )}
+        </ul>
+      ) : null}
       {analysis.missing.some((m) => m.critical) ? null : missing ? (
         <div className="space-y-2 border-t border-line pt-4">
           <button type="button" disabled aria-describedby="offers-blocked" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-primary bg-primary px-5 text-sm font-medium text-white opacity-60 disabled:cursor-not-allowed">
@@ -215,28 +241,43 @@ export function ValidationCard({ analysis }: { analysis: IcpAnalysis }) {
 }
 
 /** What must be filled in before offers and company search. Ticked when done; the same rule the server applies. */
-export function RequiredChecklist({ criteria }: { criteria: IcpVersion["criteria"] }) {
+export function RequiredChecklist({ criteria, nothingMissing = false }: { criteria: IcpVersion["criteria"]; nothingMissing?: boolean }) {
   const m = missingItems(criteria);
   const rows: { label: string; done: boolean; text: string }[] = [
     { label: "Niche", done: !m.niche, text: criteria.niche ?? "Not chosen yet" },
     { label: "Company size", done: !m.size, text: !m.size ? `${criteria.employees_min?.toLocaleString("en-GB")} to ${criteria.employees_max?.toLocaleString("en-GB")} employees` : "Not chosen yet" },
   ];
+  const tile = "flex min-w-0 items-start gap-3 rounded-card border p-4";
   return (
-    <Card aria-labelledby="required-heading" className="space-y-3">
-      <h3 id="required-heading" className="text-lg">
+    <section aria-labelledby="required-heading" className="space-y-2.5">
+      <h3 id="required-heading" className="text-base font-semibold">
         Required before you continue
       </h3>
-      <ul className="space-y-2">
+      <ul className="grid gap-3 md:grid-cols-3">
         {rows.map((r) => (
-          <li key={r.label} className="flex items-start gap-2 text-sm text-ink">
-            {r.done ? <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" /> : <Circle aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-aa" />}
-            <span className="break-words">
-              <span className="font-medium">{r.label}</span>: {r.text}
+          <li key={r.label} className={cx(tile, r.done ? "border-line bg-card" : "border-dashed border-muted bg-card")}>
+            <span aria-hidden className={cx("flex size-8 shrink-0 items-center justify-center rounded-full", r.done ? "bg-lime-soft text-primary" : "bg-line text-muted-aa")}>
+              {r.done ? <Check className="size-4" strokeWidth={2.6} /> : <Circle className="size-4" />}
+            </span>
+            <span className="min-w-0 text-sm break-words">
+              <span className="block font-semibold text-ink">{r.label}</span>
+              <span className="text-muted-aa">{r.text}</span>
               <span className="sr-only">{r.done ? " (done)" : " (still needed)"}</span>
             </span>
           </li>
         ))}
+        {nothingMissing ? (
+          <li className={cx(tile, "border-tint bg-tint")}>
+            <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-accent">
+              <Check className="size-4" strokeWidth={2.6} />
+            </span>
+            <span className="min-w-0 text-sm">
+              <span className="block font-semibold text-ink">Nothing important is missing</span>
+              <span className="text-muted-aa">Every section has a value, from your website or from you.</span>
+            </span>
+          </li>
+        ) : null}
       </ul>
-    </Card>
+    </section>
   );
 }

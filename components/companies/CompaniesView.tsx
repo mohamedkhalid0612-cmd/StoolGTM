@@ -12,6 +12,7 @@ import { ResearchBadge } from "@/components/research/ResearchBadge";
 import { HoldReasonBadge } from "@/components/ui/IntakeBadges";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
 import { STATUS_INFO, StatusBadge } from "@/components/ui/StatusBadge";
+import { CompanyStatusSummary } from "./CompanyStatusSummary";
 
 const PAGE_SIZE = 25;
 
@@ -61,6 +62,13 @@ export function CompaniesView() {
             Import companies
           </Link>
         }
+      />
+      <CompanyStatusSummary
+        selected={status}
+        onSelect={(s) => {
+          setStatus(s);
+          setPage(1);
+        }}
       />
       <form
         role="search"
@@ -152,8 +160,8 @@ export function CompaniesView() {
           </EmptyState>
         )
       ) : (
-        <Card className="space-y-4 p-0! sm:p-0!" aria-busy={loading || undefined}>
-          <p role="status" className="px-5 pt-5 text-sm text-muted-aa sm:px-6 sm:pt-6">
+        <Card className="space-y-4 p-0!" aria-busy={loading || undefined}>
+          <p role="status" className="px-5 pt-5 text-sm text-muted-aa">
             {data.total.toLocaleString("en-GB")} {data.total === 1 ? "company" : "companies"}
             {loading ? " · updating…" : ""}
           </p>
@@ -196,7 +204,7 @@ export function CompaniesView() {
               </tbody>
             </table>
           </div>
-          <nav aria-label="Pages" className="flex flex-wrap items-center justify-between gap-3 px-5 pb-5 sm:px-6 sm:pb-6">
+          <nav aria-label="Pages" className="flex flex-wrap items-center justify-between gap-3 px-5 pb-5">
             <Button variant="secondary" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>
               Previous page
             </Button>
