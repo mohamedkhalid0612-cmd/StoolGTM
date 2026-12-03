@@ -3,8 +3,8 @@ import { ctx } from "./test-helpers";
 import { detectContact, redactForModel } from "./contact";
 import { runDiscovery as runDiscoveryFilled } from "./run";
 import type { PageReader } from "./homepage";
-/** The strict rules under test: these tests pass fillShortlist: false; the fill to 25 has its own tests (fill.test.ts). */
-const runDiscovery = (c: Parameters<typeof runDiscoveryFilled>[0], s: Parameters<typeof runDiscoveryFilled>[1], o: Parameters<typeof runDiscoveryFilled>[2] = {}) => runDiscoveryFilled(c, s, { fillShortlist: false, ...o });
+/** The strict rules under test (the 3-criteria mechanic stays in the code, the contract minimum is now 1): these tests pass fillShortlist: false and minMatchedCriteria: 3; the fill to 25 has its own tests (fill.test.ts). */
+const runDiscovery = (c: Parameters<typeof runDiscoveryFilled>[0], s: Parameters<typeof runDiscoveryFilled>[1], o: Parameters<typeof runDiscoveryFilled>[2] = {}) => runDiscoveryFilled(c, s, { fillShortlist: false, minMatchedCriteria: 3, ...o });
 
 describe("detectContact", () => {
   it("finds a contact page link, a company email and a phone number, as kinds only", () => {

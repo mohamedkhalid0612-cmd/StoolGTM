@@ -5,7 +5,7 @@ import { api, setApiBaseUrl } from "./api";
 import { createHandlers } from "./mocks/handlers";
 import { createMockDb } from "./mocks/state";
 import { seedM4b } from "./mocks/discovery";
-import { STRONG_MATCH_LINE, emptyAdvice, fitChips, homepageLine, isStrongMatch, shortlistStrengthLine } from "./discovery";
+import { CRITERIA_FILTERS, criterionCounts, emptyAdvice, filterCandidates, fitChips, homepageLine, shortlistStrengthLine } from "./discovery";
 
 const db = createMockDb({ signedIn: true });
 const server = setupServer(...createHandlers(db));
@@ -40,9 +40,8 @@ describe("where a match was seen", () => {
 
 describe("homepage lines use only the numbers the server returned", () => {
   it("says what was read, left out and unreadable", () => {
-    expect(STRONG_MATCH_LINE).toBe(`Strong matches match at least ${MIN_MATCHED_CRITERIA} of your criteria and show a contact route.`);
-    expect(homepageLine({ pages_read: 15, weak_match: 9, pages_failed: 2 })).toBe("We read 15 homepages. 9 companies were left out because they matched fewer than 3 criteria. 2 homepages could not be read.");
-    expect(homepageLine({ pages_read: 1, weak_match: 1 })).toBe("We read 1 homepage. 1 company was left out because it matched fewer than 3 criteria.");
+    expect(homepageLine({ pages_read: 15, weak_match: 9, pages_failed: 2 })).toBe("We read 15 homepages. 9 companies were left out because they matched none of your criteria. 2 homepages could not be read.");
+    expect(homepageLine({ pages_read: 1, weak_match: 1 })).toBe("We read 1 homepage. 1 company was left out because it matched none of your criteria.");
     expect(homepageLine({})).toBe("");
     expect(homepageLine({ pages_read: 0, weak_match: 0, pages_failed: 0 })).toBe("");
   });
@@ -72,17 +71,23 @@ describe("mock shortlist", () => {
   });
 });
 
-describe("strong and partial matches", () => {
-  const f = (matched: boolean) => ({ criterion: "contact" as const, value: "x", matched });
-  it("a strong match has 3 criteria and no failed contact check; older shortlists are judged on criteria", () => {
-    expect(isStrongMatch({ matched_count: 3, fit: [f(true)] })).toBe(true);
-    expect(isStrongMatch({ matched_count: 3, fit: [f(false)] })).toBe(false);
-    expect(isStrongMatch({ matched_count: 2, fit: [f(true)] })).toBe(false);
-    expect(isStrongMatch({ matched_count: 3, fit: [] })).toBe(true);
+describe("the criteria filter (view only)", () => {
+  const row = (criterion: "industry" | "niche" | "country" | "size" | "signal", matched: boolean) => ({ criterion, value: "x", matched });
+  const a = { id: "a", fit: [row("industry", true), row("country", true), row("size", true)] };
+  const b = { id: "b", fit: [row("industry", true), row("country", false), row("niche", true)] };
+  const c = { id: "c", fit: [row("country", true)] };
+  it("has the five criteria of the ICP", () => {
+    expect(CRITERIA_FILTERS.map((f) => f.key)).toEqual(["industry", "niche", "country", "size", "signal"]);
+  });
+  it("an empty selection shows all; several criteria must all match; an absent or unmatched row does not count", () => {
+    const list = [a, b, c];
+    expect(filterCandidates(list, []).map((x) => x.id)).toEqual(["a", "b", "c"]);
+    expect(filterCandidates(list, ["industry"]).map((x) => x.id)).toEqual(["a", "b"]);
+    expect(filterCandidates(list, ["industry", "country"]).map((x) => x.id)).toEqual(["a"]);
+    expect(filterCandidates(list, ["size", "niche"])).toEqual([]);
+    expect(criterionCounts(list)).toEqual({ industry: 2, niche: 1, country: 2, size: 1, signal: 0 });
   });
   it("the line counts kept companies only", () => {
-    const list = [{ matched_count: 3, fit: [f(true)], removed: false }, { matched_count: 1, fit: [f(true)], removed: false }, { matched_count: 1, fit: [], removed: true }];
-    expect(shortlistStrengthLine(list)).toMatch(/^1 strong match .* and 1 partial match, marked/);
-    expect(shortlistStrengthLine([list[0]!])).toMatch(/^Every company below is a strong match/);
+    expect(shortlistStrengthLine([{ removed: false }, { removed: false }, { removed: true }])).toMatch(/^2 companies match at least one of your criteria/);
   });
 });

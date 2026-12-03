@@ -16,6 +16,10 @@ import {
   shortlistStrengthLine,
   discoverView,
   keptCount,
+  CRITERIA_FILTERS,
+  criterionCounts,
+  filterCandidates,
+  type CriterionFilterKey,
   loadSignals,
   normalizeSignals,
   saveSignals,
@@ -62,6 +66,7 @@ export function DiscoverView() {
   const [confirming, setConfirming] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [reachBusy, setReachBusy] = useState(false);
+  const [criteriaFilter, setCriteriaFilter] = useState<CriterionFilterKey[]>([]);
   const [replacing, setReplacing] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [now, setNow] = useState(() => Date.now());
@@ -395,13 +400,42 @@ export function DiscoverView() {
                     ))}
                   </ul>
                 </Card>
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <h2 className="text-lg">
                     Shortlist <span className="text-sm font-normal text-muted-aa">({plural(kept, "company stays", "companies stay")} of {candidates.length})</span>
                   </h2>
+                  <fieldset className="min-w-0 rounded-card border border-line bg-card px-3 py-2">
+                    <legend className="px-1 text-sm font-medium">Filter by your criteria</legend>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                      {CRITERIA_FILTERS.map((f) => (
+                        <label key={f.key} className="inline-flex items-center gap-1.5 text-sm">
+                          <input
+                            type="checkbox"
+                            className="size-4"
+                            checked={criteriaFilter.includes(f.key)}
+                            onChange={(e) => setCriteriaFilter((cur) => (e.target.checked ? [...cur, f.key] : cur.filter((k) => k !== f.key)))}
+                          />
+                          {f.label} <span className="text-muted-aa">({criterionCounts(candidates)[f.key]})</span>
+                        </label>
+                      ))}
+                      {criteriaFilter.length > 0 ? (
+                        <button type="button" className="text-sm underline" onClick={() => setCriteriaFilter([])}>
+                          Clear
+                        </button>
+                      ) : null}
+                    </div>
+                    <p aria-live="polite" className="mt-1 text-xs text-muted-aa">
+                      {criteriaFilter.length === 0
+                        ? "Tick criteria to show only the companies that match all of them. The filter only changes what you see; it does not remove companies."
+                        : `Showing ${filterCandidates(candidates, criteriaFilter).length} of ${candidates.length} companies that match all ticked criteria. Confirming still uses every company you kept, not only the ones shown.`}
+                    </p>
+                  </fieldset>
                 </div>
+                {criteriaFilter.length > 0 && filterCandidates(candidates, criteriaFilter).length === 0 ? (
+                  <p className="text-sm text-muted-aa">No company matches all the ticked criteria. Untick one to see more.</p>
+                ) : null}
                 <ol aria-label="Shortlist, best match first" className="space-y-3">
-                  {candidates.map((c) => (
+                  {filterCandidates(candidates, criteriaFilter).map((c) => (
                     <CandidateCard key={c.id} candidate={c} canEdit={isAdmin && view === "shortlist"} pending={pending.has(c.id)} showOutcome={false} onToggle={(x) => void toggle(x)} />
                   ))}
                 </ol>

@@ -6,15 +6,15 @@ import { PAGE_TEXT_MAX, evaluateHomepage, mergeFit, phonePrefixCountries, type P
 import { MOCK_OWN_DOMAIN, createMockPageReader, createMockSearch } from "./mock";
 import { MAX_CONSECUTIVE_PAGE_FAILURES, emptyOutcomeMessage, homepageUrlOf, runDiscovery as runDiscoveryFilled } from "./run";
 import { ctx } from "./test-helpers";
-/** The strict rules under test: these tests pass fillShortlist: false; the fill to 25 has its own tests (fill.test.ts). */
-const runDiscovery = (c: Parameters<typeof runDiscoveryFilled>[0], s: Parameters<typeof runDiscoveryFilled>[1], o: Parameters<typeof runDiscoveryFilled>[2] = {}) => runDiscoveryFilled(c, s, { fillShortlist: false, ...o });
+/** The strict rules under test (the 3-criteria mechanic stays in the code, the contract minimum is now 1): these tests pass fillShortlist: false and minMatchedCriteria: 3; the fill to 25 has its own tests (fill.test.ts). */
+const runDiscovery = (c: Parameters<typeof runDiscoveryFilled>[0], s: Parameters<typeof runDiscoveryFilled>[1], o: Parameters<typeof runDiscoveryFilled>[2] = {}) => runDiscoveryFilled(c, s, { fillShortlist: false, minMatchedCriteria: 3, ...o });
 
 const crit = { industries: ["Dental clinics"], countries: ["GB"], niche: "cosmetic dentistry clinics" };
 const ev = (text: string, extra: Record<string, unknown> = {}, host = "acme.example", signals?: Array<"expansion" | "hiring">) => evaluateHomepage(text, host, { ...crit, ...extra }, signals);
 
 describe("constants", () => {
   it("the contract values", () => {
-    expect(MIN_MATCHED_CRITERIA).toBe(3);
+    expect(MIN_MATCHED_CRITERIA).toBe(1); // owner request 2026-12-03: the 3-criteria rule is removed
     expect(HOMEPAGE_CHECKS_PER_RUN).toBe(25);
     expect(PAGE_TEXT_MAX).toBe(20000);
     expect(MAX_CONSECUTIVE_PAGE_FAILURES).toBe(3);
@@ -206,7 +206,7 @@ describe("runDiscovery: the 3-criteria rule without a reader", () => {
     const o = await runDiscovery(nicheCtx(), search(results(5)));
     expect(o.candidates).toEqual([]);
     expect(o.counts).toMatchObject({ raw: 5, weak_match: 5, pages_read: 0, pages_failed: 0, shortlisted: 0 });
-    expect(emptyOutcomeMessage(o)).toMatch(/5 companies were found, but none matched at least 3 of your criteria/);
+    expect(emptyOutcomeMessage(o)).toMatch(/5 companies were found, but none matched any of your criteria/);
     expect(emptyOutcomeMessage(o)).toMatch(/homepages could not be checked/);
   });
   it("no reader but the snippet shows three criteria: shortlisted, every match via snippet", async () => {

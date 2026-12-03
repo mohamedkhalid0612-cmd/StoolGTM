@@ -413,7 +413,7 @@ export function emptyOutcomeMessage(outcome: DiscoveryOutcome): string | null {
   const weak = outcome.counts.weak_match ?? 0;
   if (weak > 0) {
     const unread = (outcome.counts.pages_read ?? 0) === 0 ? " Their homepages could not be checked." : "";
-    return `${weak} companies were found, but none matched at least ${MIN_MATCHED_CRITERIA} of your criteria.${unread} Try widening your ICP: add an industry or a country, or remove a criterion.`;
+    return `${weak} companies were found, but none matched any of your criteria.${unread} Try widening your ICP: add an industry or a country, or remove a criterion.`;
   }
   if (outcome.counts.raw === 0) return "The search returned no results. Try widening your ICP: add an industry or a country.";
   return "No company matched your ICP in the search results. Try widening your ICP: add an industry or a country, or remove an exclusion.";

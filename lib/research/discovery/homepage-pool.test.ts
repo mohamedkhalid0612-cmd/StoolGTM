@@ -7,8 +7,8 @@ import { NICHE_SYNONYMS, synonymsOf, textHasSynonymOf } from "./niche-synonyms";
 import { HOMEPAGE_BUDGET_MS, runDiscovery as runDiscoveryFilled } from "./run";
 import { normalizeText, stem } from "./text";
 import { ctx } from "./test-helpers";
-/** The strict rules under test: these tests pass fillShortlist: false; the fill to 25 has its own tests (fill.test.ts). */
-const runDiscovery = (c: Parameters<typeof runDiscoveryFilled>[0], s: Parameters<typeof runDiscoveryFilled>[1], o: Parameters<typeof runDiscoveryFilled>[2] = {}) => runDiscoveryFilled(c, s, { fillShortlist: false, ...o });
+/** The strict rules under test (the 3-criteria mechanic stays in the code, the contract minimum is now 1): these tests pass fillShortlist: false and minMatchedCriteria: 3; the fill to 25 has its own tests (fill.test.ts). */
+const runDiscovery = (c: Parameters<typeof runDiscoveryFilled>[0], s: Parameters<typeof runDiscoveryFilled>[1], o: Parameters<typeof runDiscoveryFilled>[2] = {}) => runDiscoveryFilled(c, s, { fillShortlist: false, minMatchedCriteria: 3, ...o });
 
 type Res = { url: string; title: string; snippet: string };
 const reader = (fn: (url: string) => PageReadResult | Promise<PageReadResult>): PageReader & { calls: string[] } => {

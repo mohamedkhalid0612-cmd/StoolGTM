@@ -33,13 +33,13 @@ export const MAX_QUERIES_PER_RUN = 4;
  * A search snippet is thin, so the best HOMEPAGE_CHECKS_PER_RUN candidates (by the snippet fit) get their own homepage read (robots.txt first, basic proxy, one page each,
  * the page text is never stored) and the criteria are checked on it too. Only the checked candidates can be shortlisted, so a shortlist has at most this many companies.
  */
-export const MIN_MATCHED_CRITERIA = 3;
+export const MIN_MATCHED_CRITERIA = 1; // owner request 2026-12-03: the 3-criteria rule is removed; a company shows when it matches at least one criterion (it was 3 from 2026-12-01)
 /** Owner request 2026-12-03: the shortlist shows up to SHORTLIST_SIZE companies; when fewer than that are strong, companies with at least this many matched criteria fill it, marked as partial matches. */
 export const MIN_FILL_CRITERIA = 1;
 export const HOMEPAGE_CHECKS_PER_RUN = 25; // raised from 15 on 2026-12-02: with 15 only 4 companies reached 3 criteria
 
 /** Shown above every shortlist: what it is and what happens next. */
-export const SHORTLIST_NOTICE = "These companies were found on public websites. The first ones match at least 3 of your criteria and show a contact route, checked on their own homepage; the rest are partial matches and are marked. Check them before research starts. Nothing is researched until you confirm.";
+export const SHORTLIST_NOTICE = "These companies were found on public websites. Each matches at least one of your criteria, checked on their own homepage. Use the filter to narrow the list by the criteria you care about. Check them before research starts. Nothing is researched until you confirm.";
 
 /** One search the run sent. Recorded on the run so the owner can see exactly what was asked. */
 export const DiscoveryQuery = z.object({

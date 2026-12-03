@@ -50,7 +50,7 @@ describe("fill the shortlist to 25", () => {
 
   it("fillShortlist: false keeps only the strong companies", async () => {
     const pages: Record<string, string> = { "https://co-0.example/": `${NICHE}. 40 employees. Contact us.`, "https://co-1.example/": "Dental clinics. Contact us." };
-    const o = await runDiscovery(context(), search(list(2)), { pageReader: reader(pages), fillShortlist: false });
+    const o = await runDiscovery(context(), search(list(2)), { pageReader: reader(pages), fillShortlist: false, minMatchedCriteria: 3 });
     expect(o.candidates.map((c) => c.domain)).toEqual(["co-0.example"]);
   });
 });

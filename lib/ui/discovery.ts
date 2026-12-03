@@ -6,7 +6,6 @@
  */
 import {
   DISCOVERY_RUNS_PER_DAY,
-  MIN_MATCHED_CRITERIA,
   MAX_QUERIES_PER_RUN,
   type Candidate,
   type DiscoveryCounts,
@@ -117,30 +116,43 @@ export function fitCountText(c: Pick<Candidate, "matched_count" | "checked_count
   return `${c.matched_count} of ${c.checked_count} ${c.checked_count === 1 ? "criterion" : "criteria"} matched`;
 }
 
-// ---- Strong match (every shortlisted company matches at least MIN_MATCHED_CRITERIA criteria, checked on its own homepage) ----
+// ---- The shortlist line and the criteria filter ----
 
-export const STRONG_MATCH_LINE = `Strong matches match at least ${MIN_MATCHED_CRITERIA} of your criteria and show a contact route.`;
-
-/** A strong match: at least MIN_MATCHED_CRITERIA criteria matched and no contact check that failed. Older shortlists have no contact row: judged on the criteria alone. */
-export function isStrongMatch(c: Pick<Candidate, "matched_count" | "fit">): boolean {
-  const contact = c.fit.find((f) => f.criterion === "contact");
-  return c.matched_count >= MIN_MATCHED_CRITERIA && (!contact || contact.matched);
+/** The line above the shortlist: how many companies are kept. */
+export function shortlistStrengthLine(list: Array<Pick<Candidate, "removed">>): string {
+  const kept = list.filter((c) => !c.removed).length;
+  return `${plural(kept, "company matches", "companies match")} at least one of your criteria. Use the filter to narrow the list.`;
 }
 
-/** "12 strong matches and 13 partial matches (marked on each company)", or the strong-match line alone when every company is strong. */
-export function shortlistStrengthLine(list: Array<Pick<Candidate, "matched_count" | "fit" | "removed">>): string {
-  const kept = list.filter((c) => !c.removed);
-  const strong = kept.filter(isStrongMatch).length;
-  const partial = kept.length - strong;
-  if (partial === 0) return `Every company below is a strong match: at least ${MIN_MATCHED_CRITERIA} of your criteria and a contact route.`;
-  return `${strong} strong ${strong === 1 ? "match" : "matches"} (at least ${MIN_MATCHED_CRITERIA} criteria and a contact route) and ${partial} partial ${partial === 1 ? "match" : "matches"}, marked on each company. Partial matches fill the list so you have options.`;
+// ---- Filter by criteria (view only: it never removes a company) ----
+
+export const CRITERIA_FILTERS = [
+  { key: "industry", label: "Industry" },
+  { key: "niche", label: "Niche" },
+  { key: "country", label: "Country" },
+  { key: "size", label: "Company size" },
+  { key: "signal", label: "Buying signal" },
+] as const;
+export type CriterionFilterKey = (typeof CRITERIA_FILTERS)[number]["key"];
+
+/** Companies that match EVERY selected criterion (an empty selection shows all). A criterion counts when its fit row is present and matched. */
+export function filterCandidates<T extends Pick<Candidate, "fit">>(list: readonly T[], selected: readonly CriterionFilterKey[]): T[] {
+  if (selected.length === 0) return [...list];
+  return list.filter((c) => selected.every((k) => c.fit.some((f) => f.criterion === k && f.matched)));
+}
+
+/** How many companies match each criterion, for the filter labels. */
+export function criterionCounts(list: readonly Pick<Candidate, "fit">[]): Record<CriterionFilterKey, number> {
+  const out = { industry: 0, niche: 0, country: 0, size: 0, signal: 0 } as Record<CriterionFilterKey, number>;
+  for (const c of list) for (const f of CRITERIA_FILTERS) if (c.fit.some((x) => x.criterion === f.key && x.matched)) out[f.key]++;
+  return out;
 }
 
 /** What the homepage check did, from the numbers the server returned only. Empty when it returned none. */
 export function homepageLine(c: Pick<DiscoveryCounts, "pages_read" | "pages_failed" | "weak_match">): string {
   const parts: string[] = [];
   if (c.pages_read) parts.push(`We read ${plural(c.pages_read, "homepage", "homepages")}.`);
-  if (c.weak_match) parts.push(`${plural(c.weak_match, "company was", "companies were")} left out because ${c.weak_match === 1 ? "it" : "they"} matched fewer than ${MIN_MATCHED_CRITERIA} criteria.`);
+  if (c.weak_match) parts.push(`${plural(c.weak_match, "company was", "companies were")} left out because ${c.weak_match === 1 ? "it" : "they"} matched none of your criteria.`);
   if (c.pages_failed) parts.push(`${plural(c.pages_failed, "homepage", "homepages")} could not be read.`);
   return parts.join(" ");
 }
@@ -148,7 +160,7 @@ export function homepageLine(c: Pick<DiscoveryCounts, "pages_read" | "pages_fail
 /** The advice under an empty result. When weak matches caused it, it says so and asks for a more specific niche or size range. */
 export function emptyAdvice(c: Pick<DiscoveryCounts, "weak_match">): string {
   return c.weak_match
-    ? `${plural(c.weak_match, "company was", "companies were")} found but left out because ${c.weak_match === 1 ? "it" : "they"} matched fewer than ${MIN_MATCHED_CRITERIA} of your criteria. Try a more specific niche or a different company size range.`
+    ? `${plural(c.weak_match, "company was", "companies were")} found but left out because ${c.weak_match === 1 ? "it" : "they"} matched none of your criteria. Try a more specific niche or a different company size range.`
     : "Try adding more industries or countries to your ICP, or use broader industry names.";
 }
 

@@ -308,7 +308,7 @@ export function rankProblems(cands: readonly Candidate[]): string[] {
   if (cands.length > SHORTLIST_SIZE) out.push(`${cands.length} candidates, the cap is ${SHORTLIST_SIZE}`);
   const sorted = [...cands].sort((a, b) => a.rank - b.rank);
   sorted.forEach((c, i) => { if (c.rank !== i + 1) out.push(`ranks are not 1..${cands.length} without gaps (position ${i + 1} has rank ${c.rank})`); });
-  const strong = (c: Candidate) => c.matched_count >= 3 && !c.fit.some((f) => f.criterion === "contact" && !f.matched);
+  const strong = (c: Candidate) => c.matched_count >= 1 && !c.fit.some((f) => f.criterion === "contact" && !f.matched);
   for (let i = 1; i < sorted.length; i++) {
     const p = sorted[i - 1];
     const q = sorted[i];
