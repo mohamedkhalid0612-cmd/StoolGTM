@@ -145,3 +145,19 @@ export function formatDate(iso: string): string {
   const d = new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
+
+/** Company contact details (fields contact_email, contact_phone, contact_page) are shown in their own card, never in the facts list or the score. */
+export const isContactFinding = (f: Pick<FindingView, "field">): boolean => !!f.field && f.field.startsWith("contact_");
+
+export interface ContactDetailsView {
+  emails: FindingView[];
+  phones: FindingView[];
+  page: FindingView | null;
+}
+export function contactDetails(findings: readonly FindingView[]): ContactDetailsView {
+  const by = (field: string): FindingView[] => findings.filter((f) => f.field === field && f.label === "VERIFIED_SOURCE");
+  return { emails: by("contact_email"), phones: by("contact_phone"), page: by("contact_page")[0] ?? null };
+}
+
+/** The value after "Company email: " (the claim is written by code as "<kind>: <value>"). */
+export const contactValue = (f: Pick<FindingView, "claim">): string => f.claim.replace(/^[^:]+:\s*/, "");

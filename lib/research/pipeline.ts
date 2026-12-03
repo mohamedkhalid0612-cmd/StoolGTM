@@ -24,7 +24,7 @@
  *   FAILED            bad input, AI unavailable (`retryable` true) or an unexpected error
  *   SUPPRESSED, BLOCKED_EXISTING_CLIENT, DUPLICATE, ON_HOLD   the caller said `blocked`: nothing is fetched
  */
-import { ResearchJobInput, type Finding, type ResearchJobOutput } from "../contracts/research";
+import { Finding, ResearchJobInput, type ResearchJobOutput } from "../contracts/research";
 import type { CompanyStatus } from "../contracts/status";
 // ../ai/extract is loaded lazily (below) so an M3 run with extraction skipped never loads the Anthropic SDK (Edge Function start-up).
 import type { BatchExtractor, Extractor } from "../ai/client";
@@ -34,6 +34,7 @@ import { createPoliteFetcher } from "./fetch/polite";
 import { injectionWarning, type ResearchWarning } from "./injection";
 import { selectCandidatePages } from "./pages";
 import { DomainRateLimiter, PageBudget, MAX_PAGES_PER_COMPANY, type Clock } from "./rate-limit";
+import { extractContactDetails, type ContactDetail } from "./contact-details";
 import { fetchLlmsTxt, llmsTxtUrl } from "./llms";
 import { fetchRobotsPolicy, type FetchLike } from "./robots";
 import { markNameConflict } from "./names";
@@ -73,6 +74,8 @@ export interface PipelineDeps {
   fetchPage: PageFetcher;
   /** Plain fetch used for robots.txt. */
   fetchRobots: FetchLike;
+  /** Optional: the same Firecrawl fetcher but with header and footer (where contact details usually are). Used once, for the home page, only when no phone or email was found. */
+  fetchFullPage?: PageFetcher;
   clock: Clock;
   isCancelled?: () => boolean | Promise<boolean>;
   /** Required unless `options.skipExtraction` is set (M3: Claude extraction arrives in M4). */
@@ -263,8 +266,27 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
       stop = e.code === "SCHEMA_FAILED" ? { status: "NEEDS_RESOLUTION", retryable: false } : e.code === "CANCELLED" ? { status: "CANCELLED", retryable: false } : { status: "FAILED", retryable: true };
     };
 
+    // Company contact details (owner request 2026-12-03): found by code on every page that was read, shown as sourced facts. At most 3 emails, 3 phones, 1 page per company.
+    const contactCounts: Record<string, number> = { contact_email: 0, contact_phone: 0, contact_page: 0 };
+    const contactSeen = new Set<string>();
+    const addContact = (details: ContactDetail[], url: string, retrievedAt: string): void => {
+      for (const d of details) {
+        const key = `${d.field}|${d.value.toLowerCase().replace(/[^a-z0-9@.+]/g, "")}`;
+        if (contactSeen.has(key) || contactCounts[d.field] >= (d.field === "contact_page" ? 1 : 3)) continue;
+        contactSeen.add(key);
+        contactCounts[d.field]++;
+        findings.push(Finding.parse({ id: (deps.newId ?? (() => globalThis.crypto.randomUUID()))(), claim: d.claim, field: d.field, label: "VERIFIED_SOURCE", source_url: url, retrieved_at: retrievedAt, snippet: d.snippet }));
+      }
+    };
+    const contactFrom = (markdown: string, url: string, finalUrl: string): void => {
+      if (options.skipExtraction || injectionWarning(finalUrl, markdown)) return; // a page that tries to instruct an AI is not trusted for anything
+      addContact(extractContactDetails(markdown, host, url), url, new Date(deps.clock.now()).toISOString());
+    };
+
     // Steps 6-8 for one page of text (a page read the normal way, or llms.txt).
     const processText = async (url: string, label: string, finalUrl: string, markdown: string): Promise<void> => {
+      contactFrom(markdown, url, finalUrl);
+
       // 6. Injection scan: flag only, text stays data.
       const flag = injectionWarning(finalUrl, markdown);
       emit({ step: "scan", outcome: flag ? "stopped" : "ok", page: label, code: flag ? "INJECTION_TEXT_DETECTED" : undefined });
@@ -389,6 +411,24 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
         await processText(llmsTxtUrl(host), `${host}/llms.txt`, llmsTxtUrl(host), text);
       } else if (blockedByRobots) {
         return finish("RESTRICTED", false, ids);
+      }
+    }
+
+    // 7c. The main-content read drops header and footer, where most contact details sit. When no email or phone was found, read the home page once more
+    // with header and footer (robots.txt already allowed it; one more request on the same rate limit).
+    if (deps.fetchFullPage && !options.skipExtraction && pagesRead > 0 && (stop === null || stop.status === "RESEARCHED") && contactCounts.contact_email + contactCounts.contact_phone === 0) {
+      const home = `https://${host}/`;
+      if (robots.isAllowed(home) && !(deps.isCancelled && (await deps.isCancelled()))) {
+        try {
+          await limiter.acquire(host);
+          const full = await deps.fetchFullPage(home);
+          if (full.markdown.trim() !== "" && full.status !== 404) {
+            contactFrom(full.markdown, home, full.finalUrl || home);
+            emit({ step: "fetch", outcome: "ok", page: `${host}/`, url: logUrl(home), code: "CONTACT_FULL_PAGE", httpStatus: full.status });
+          }
+        } catch {
+          emit({ step: "fetch", outcome: "skipped", page: `${host}/`, code: "CONTACT_FULL_PAGE_FAILED" });
+        }
       }
     }
 

@@ -9,7 +9,7 @@ import { MAX_PAGES_PER_COMPANY } from "./rate-limit";
 export const BASELINE_PATHS = ["/", "/about", "/about-us", "/services", "/news", "/blog", "/careers", "/jobs", "/contact"] as const;
 
 const SKIP_EXT = /\.(pdf|png|jpe?g|gif|svg|webp|ico|zip|gz|mp[34]|mov|avi|docx?|xlsx?|pptx?|css|js|json|xml|rss|woff2?)$/i;
-const KEYWORDS = /(news|press|blog|insight|article|career|job|hiring|vacanc|service|solution|product|team|leadership|expansion|opening|case-stud|about)/i;
+const KEYWORDS = /(news|press|blog|insight|article|career|job|hiring|vacanc|service|solution|product|team|leadership|expansion|opening|case-stud|about|contact)/i;
 
 export function baselineUrls(domain: string): string[] {
   return BASELINE_PATHS.map((p) => `https://${domain}${p}`);

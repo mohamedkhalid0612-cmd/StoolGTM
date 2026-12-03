@@ -37,6 +37,8 @@ import { computeScore } from "./scoring";
 export interface ExecuteRunDeps {
   /** Page fetcher: the Firecrawl wrapper (basic proxy) or the fixture-driven mock. The executor adds its own cancel check in front. */
   fetchPage: PageFetcher;
+  /** Optional full-page fetcher (header and footer) for the contact details; see PipelineDeps.fetchFullPage. */
+  fetchFullPage?: PageFetcher;
   /** Plain fetch for robots.txt. */
   fetchRobots: FetchLike;
   clock: Clock;
@@ -201,6 +203,11 @@ async function runClaimed(
     return deps.fetchPage(url);
   };
 
+  const guardedFullFetch: PageFetcher = async (url) => {
+    if (await isCancelled()) throw new ResearchFetchError("CANCELLED", "Run cancelled", { url });
+    return deps.fetchFullPage!(url);
+  };
+
   // 4. The pipeline: robots.txt first, own domain, at most 10 pages, 1 request per second; extraction only when an extractor is given (M4).
   const extracting = Boolean(deps.extractor || deps.batchExtractor);
   const result: PipelineResult = await runResearchPipeline(
@@ -213,6 +220,7 @@ async function runClaimed(
     },
     {
       fetchPage: guardedFetch,
+      ...(deps.fetchFullPage ? { fetchFullPage: guardedFullFetch } : {}),
       fetchRobots: deps.fetchRobots,
       clock: deps.clock,
       isCancelled,

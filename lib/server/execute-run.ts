@@ -22,6 +22,7 @@ import { withMentions } from "./mentions-step";
 /** What the executor needs besides the store: the page reader, the robots reader and the clock (and, from M4, an extractor). */
 export interface ExecuteRunDeps {
   fetchPage: PageFetcher;
+  fetchFullPage?: PageFetcher;
   fetchRobots: FetchLike;
   clock: Clock;
   /**
@@ -113,6 +114,7 @@ export function resolveRunDeps(env: Record<string, string | undefined> = process
   const batch = resolveBatchExtractor(env);
   return {
     fetchPage: createFirecrawlFetcher({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit) }),
+    fetchFullPage: createFirecrawlFetcher({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit), fullPage: true }),
     fetchRobots: ((input, init) => fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(10_000) })) as FetchLike,
     clock: systemClock,
     ...(extractor ? { extractor } : {}),

@@ -5,11 +5,12 @@ import { SearchX } from "lucide-react";
 import type { CompanyDetail } from "@/lib/contracts/company";
 import type { FindingList, ScoreResult } from "@/lib/contracts/evidence";
 import { api } from "@/lib/ui/api";
-import { canResolve, openConflicts } from "@/lib/ui/evidence";
+import { canResolve, isContactFinding, openConflicts } from "@/lib/ui/evidence";
 import { Card } from "@/components/ui/Card";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
 import { useSession } from "@/components/shell/SessionProvider";
 import { ConflictResolution } from "./ConflictResolution";
+import { ContactDetailsCard } from "./ContactDetailsCard";
 import { FindingsList, InjectionBanner } from "./FindingsList";
 import { ScoreCard } from "./ScoreCard";
 
@@ -51,7 +52,8 @@ export function EvidencePanel({ company, onCompanyChanged }: { company: CompanyD
     // Re-read when the company's status changes (a run finished, or a conflict was resolved).
   }, [companyId, status, tick]);
 
-  const findings = loaded?.findings.findings ?? [];
+  const allFindings = loaded?.findings.findings ?? [];
+  const findings = allFindings.filter((f) => !isContactFinding(f)); // contact details have their own card and never count as facts
   const conflicts = loaded ? openConflicts(findings) : [];
   const showConflict = loaded?.score.status === "NEEDS_RESOLUTION" && conflicts.length > 0;
   const nothingYet = loaded && loaded.score.status === "NOT_RESEARCHED" && findings.length === 0;
@@ -101,6 +103,8 @@ export function EvidencePanel({ company, onCompanyChanged }: { company: CompanyD
               }}
             />
           ) : null}
+
+          <ContactDetailsCard findings={allFindings} />
 
           <section aria-labelledby="findings-heading" className="space-y-3">
             <h3 id="findings-heading" className="text-base font-medium text-ink">

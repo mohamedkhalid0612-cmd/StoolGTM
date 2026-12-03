@@ -12,6 +12,7 @@
  *  5. Two VERIFIED_SOURCE findings for the same `field` with different numeric values => both CONFLICTING.
  */
 import { Finding, SNIPPET_MAX_CHARS, type ExtractionProposal } from "../contracts/research";
+import { isContactField } from "./contact-details";
 
 export const normalizeText = (s: string): string =>
   s
@@ -247,6 +248,7 @@ export function parseEmployeeRange(text: string): { lo: number; hi: number } | n
 
 /** Value used to compare findings of the same field: the employee range for `employee_count`, else the numbers in the claim. */
 export function factValue(f: Finding): string | null {
+  if (isContactField(f.field)) return null; // contact details are shown, never compared or scored
   if (f.field === "employee_count") {
     const r = parseEmployeeRange(f.claim);
     return r ? `${r.lo}-${r.hi}` : null;

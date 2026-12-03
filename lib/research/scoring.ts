@@ -19,6 +19,7 @@
  * Re-scoring after a resolution: pass the chosen finding with its restored label (VERIFIED_SOURCE or USER_SUPPLIED) and leave the
  * rejected finding out (or leave it CONFLICTING: one CONFLICTING fact alone is not an open conflict and never decides anything).
  */
+import { isContactField } from "./contact-details";
 import type { Finding } from "../contracts/research";
 import type { ScoringInput, ScoringOutcome } from "../contracts/evidence";
 import type { CriterionResult } from "../contracts/status";
@@ -35,7 +36,7 @@ const FIELD_WORDS: Record<string, string> = {
 
 type Criterion = NonNullable<ScoringOutcome["score"]>["criteria"][number];
 
-const isUsable = (f: Finding): boolean => f.label === "VERIFIED_SOURCE" || f.label === "REGISTRY";
+const isUsable = (f: Finding): boolean => (f.label === "VERIFIED_SOURCE" || f.label === "REGISTRY") && !isContactField(f.field); // contact details are not facts for the score
 const lower = (s: string): string => s.toLowerCase();
 /** Whole-word match, so a short term such as "AI" does not match "email" or "maintain" (M4 audit 2026-11-25). */
 const mentions = (text: string, term: string): boolean => {
