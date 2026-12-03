@@ -126,9 +126,11 @@ describe("QA-SELF-23 candidates, rank, counts, provenance", () => {
     const withSize = { fit: [{ criterion: "industry", value: "Dental clinics", matched: true }, { criterion: "country", value: "GB", matched: true }, { criterion: "size", value: "10-50", matched: true }], fit_score: 1, matched_count: 3, checked_count: 3 };
     expect(candidateProblems(cand(1, withSize), { icpHasSize: true })).toEqual([]);
     expect(candidateProblems(cand(1, withSize), { icpHasSize: false }).join()).toMatch(/states no size range/);
-    // fewer than 3 matched criteria is refused (owner request 2026-12-01)
+    // a partial match (1 or 2 criteria) is allowed since the list is filled to 25 (owner request 2026-12-03); none matched is refused
     const two = { fit: [{ criterion: "industry", value: "Dental clinics", matched: true }, { criterion: "country", value: "GB", matched: true }], fit_score: 1, matched_count: 2, checked_count: 2 };
-    expect(candidateProblems(cand(1, two)).join()).toMatch(/at least 3/);
+    expect(candidateProblems(cand(1, two))).toEqual([]);
+    const none = { fit: [{ criterion: "industry", value: "Dental clinics", matched: false }, { criterion: "country", value: "GB", matched: false }], fit_score: 0, matched_count: 0, checked_count: 2 };
+    expect(candidateProblems(cand(1, none)).join()).toMatch(/no criterion matched/);
   });
   it("fit score rounds to two decimals (1 of 3 is 0.33, 2 of 3 is 0.67)", () => {
     const three = (m: boolean[]) => ({ fit: [{ criterion: "industry", value: "a", matched: m[0] }, { criterion: "country", value: "GB", matched: m[1] }, { criterion: "size", value: "1-5", matched: m[2] }] });
