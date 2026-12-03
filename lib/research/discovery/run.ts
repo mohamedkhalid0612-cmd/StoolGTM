@@ -345,7 +345,7 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
         try {
           const res = await attempt();
           if ("text" in res && typeof res.text === "string") {
-            const t = res.text.slice(0, PAGE_TEXT_MAX);
+            const t = res.text.slice(0, 300_000); // detection only (the text is dropped at once); a whole page keeps contact details found in its middle
             text = t;
             found = detectContact(t);
             if (found.length > 0 && res.via === "llms.txt") viaLlms.add(entry);

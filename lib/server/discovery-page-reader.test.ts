@@ -141,6 +141,17 @@ describe("homepage reader", () => {
     expect(s.scrapes().map((c) => c.body!.onlyMainContent)).toEqual([true, false]);
   });
 
+  it("readFull keeps the whole page: a contact link in the middle of a long page is not cut away (jadeglobal.com)", async () => {
+    const long = `${"intro text ".repeat(3000)}Contact Us for a demo ${"more text ".repeat(6000)}`;
+    const s = stub({ scrape: () => ({ markdown: long }) });
+    const rd = createDiscoveryPageReader({ apiKey: "k", fetch: s.fetchLike, clock: instant, assertPublic: async () => undefined });
+    const main = await rd.read("https://acme-dental.example");
+    const full = await rd.readFull!("https://acme-dental.example");
+    expect("text" in main && main.text.length).toBe(PAGE_TEXT_MAX);
+    expect("text" in main && /contact us/i.test(main.text)).toBe(false); // the plain read cuts it off, as intended
+    expect("text" in full && /contact us/i.test(full.text)).toBe(true);
+  });
+
   it("a normal page never asks for llms.txt, and /about and /contact are read as themselves", async () => {
     const s = stub();
     const rd = reader(s);

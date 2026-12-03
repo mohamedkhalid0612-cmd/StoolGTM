@@ -38,6 +38,7 @@ export const MAX_FOLLOW_UP_READS = 60;
 
 /** The most characters of one page the logic ever sees. */
 export const PAGE_TEXT_MAX = 20_000;
+export const FULL_PAGE_TEXT_MAX = 300_000; // contact check only: searched by code and dropped, never sent to a model
 
 export interface DiscoveryPageReaderOptions {
   apiKey: string;
@@ -151,10 +152,9 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
             page = await (full ? fetchFull : fetchPage)(homepageAt);
           } else throw e;
         }
-        // a full page keeps its END too: the footer, where the contact details usually are, would be cut off by a plain head cut
+        // a full page is kept whole (up to FULL_PAGE_TEXT_MAX): contact details can be in the middle (a cut of head and tail missed jadeglobal.com's)
         const md = page.markdown;
-        return { text: full && md.length > PAGE_TEXT_MAX ? `${md.slice(0, PAGE_TEXT_MAX / 2)}
-${md.slice(-(PAGE_TEXT_MAX / 2 - 1))}` : md.slice(0, PAGE_TEXT_MAX) };
+        return { text: md.slice(0, full ? FULL_PAGE_TEXT_MAX : PAGE_TEXT_MAX) };
       } catch (e) {
         if (e instanceof ResearchFetchError) {
           if (e.code === "RESTRICTED") return llmsFallback(host, robots, "BLOCKED"); // a block of automated reading: llms.txt if robots.txt allows it

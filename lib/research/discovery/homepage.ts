@@ -18,6 +18,8 @@ import { BROAD_HEADS, cleanText, hasPhrase, industryMatcher, industryWords, matc
 
 /** The most characters of a homepage that are looked at (the reader truncates too; runDiscovery truncates again). */
 export const PAGE_TEXT_MAX = 20000;
+/** A full-page read (header and footer) is only searched for contact routes by code and dropped, never sent to a model: the whole page is kept up to this. */
+export const FULL_PAGE_TEXT_MAX = 300_000;
 
 export type PageSkipReason = "ROBOTS" | "BLOCKED" | "FAILED";
 /** `via: "llms.txt"`: the page was stopped (robots.txt or a block) and the text is the site's own llms.txt, which its robots.txt allows. */

@@ -63,7 +63,7 @@ export async function checkReachability(
     try {
       const res = (await (full && reader.readFull ? reader.readFull(url) : reader.read(url))) as { text?: unknown; via?: unknown };
       if (typeof res.text === "string" && res.via === "llms.txt") viaLlms = true;
-      return typeof res.text === "string" ? res.text.slice(0, 20_000) : null;
+      return typeof res.text === "string" ? res.text.slice(0, full ? 300_000 : 20_000) : null;
     } catch {
       return null;
     }

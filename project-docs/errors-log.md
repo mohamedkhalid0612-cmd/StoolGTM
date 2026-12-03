@@ -699,7 +699,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Tags | #discovery #contact #firecrawl |
 | Symptom | in.sharp has emails, phones and a contact page in its footer but was removed by the contact check. I had also told the owner its result was genuine without looking. |
 | Root cause | The scrape asks for the main content only (onlyMainContent true), which drops header and footer; /contact does not exist on every site; the 20,000-character head cut also drops the footer of long pages. |
-| Fix | The contact check reads the whole homepage (readFull, head and tail kept) before /contact. Verified live on in.sharp and jadeglobal.com. |
+| Fix | The contact check reads the whole homepage (readFull) before /contact. First version kept only the head and tail of long pages: that fixed in.sharp but broke jadeglobal.com, whose "Contact Us" link sits in the middle of a 46,000-character page (the owner found it, still not on the contact list). Now a full read keeps the whole page (up to 300,000 characters; it is searched by code and dropped, never sent to a model). Regression test added; verified live on jadeglobal.com, in.sharp, dnb.co.in and olivestouch.my. |
 | Prevention | Before trusting "none found", read the raw page once (see ERR-CO-048). |
 
 ### ERR-CO-045: Contact check used the bare domain, which does not answer (dnb.co.in)
