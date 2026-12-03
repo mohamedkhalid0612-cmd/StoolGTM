@@ -163,7 +163,10 @@ export async function checkShortlistReachability(ctx: SessionContext, runId: str
   let removedCount = 0;
   let checked = 0;
   for (const c of await store.listCandidates(ctx.org.id, run.id)) {
-    if (c.removed) continue;
+    // A company the client removed by hand stays removed. One the earlier contact check removed (its contact row says no route) is checked again, so a
+    // better reader (llms.txt, the www address) can bring it back; nothing here ever removes a company the client kept without a route being missing.
+    const removedByCheck = c.removed && c.fit.some((f) => f.criterion === "contact" && !f.matched);
+    if (c.removed && !removedByCheck) continue;
     if (Date.now() - startedAt > REACHABILITY_BUDGET_MS) break;
     // the host the search result showed (often www.), not the bare domain: some sites do not answer on the bare one
     const r = await checkReachability(homepageUrlOf(c.source_url) ?? `https://${c.domain}/`, reader, estimator);
