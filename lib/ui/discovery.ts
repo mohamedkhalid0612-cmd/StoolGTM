@@ -186,6 +186,28 @@ export function countsLines(c: DiscoveryCounts): string[] {
   return lines;
 }
 
+export type FunnelKey = "sites" | "excluded" | "no_match" | "duplicates" | "other" | "shortlisted";
+export type FunnelPart = { key: FunnelKey; label: string; count: number };
+
+/**
+ * The same numbers as countsLines, grouped for the "What was searched" bar. Zeros are left out except the shortlist. Anything the server
+ * counted that no reason covers is shown as "other", so the parts always add up to `total` and nothing is invented.
+ */
+export function searchFunnel(c: DiscoveryCounts): { total: number; parts: FunnelPart[] } {
+  const named: FunnelPart[] = [
+    { key: "sites", label: "directories, job, news or own-site results removed", count: c.not_a_company + c.own_domain },
+    { key: "excluded", label: "removed by an exclusion in your ICP", count: c.excluded },
+    { key: "no_match", label: "removed because they showed no match", count: c.no_quote + (c.weak_match ?? 0) },
+    { key: "duplicates", label: "duplicates merged", count: c.duplicates_in_run },
+  ];
+  const sum = named.reduce((n, p) => n + p.count, 0) + c.shortlisted;
+  const total = Math.max(c.raw, sum);
+  const parts = named.filter((p) => p.count > 0);
+  if (total > sum) parts.push({ key: "other", label: "not kept for other reasons", count: total - sum });
+  parts.push({ key: "shortlisted", label: "on the shortlist", count: c.shortlisted });
+  return { total, parts };
+}
+
 // ---- After the confirmation ----
 
 export const GATE_RESULT_LABEL: Record<string, string> = {

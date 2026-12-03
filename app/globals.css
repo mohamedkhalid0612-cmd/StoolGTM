@@ -51,6 +51,8 @@
     background: var(--color-background);
     color: var(--color-ink);
     -webkit-text-size-adjust: 100%;
+    /* Keep focused and linked-to elements clear of the sticky top bar (68px desktop, 60px phone). */
+    scroll-padding-top: 5rem;
   }
   body {
     min-height: 100vh;

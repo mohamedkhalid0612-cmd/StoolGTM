@@ -12,6 +12,7 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
+import { LogoMark } from "@/components/shell/Wordmark";
 import { LandingNav } from "./LandingNav";
 import { EYEBROW, H2, PILL, PILL_ACCENT, PILL_PRIMARY, PILL_SECONDARY } from "./styles";
 
@@ -476,7 +477,10 @@ export function LandingPage() {
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-12 px-4 sm:px-8">
           <div className="grid grid-cols-2 gap-8 md:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))]">
             <div className="col-span-2 flex flex-col gap-3 md:col-span-1">
-              <p className="text-xl font-semibold tracking-tight">StoolGTM</p>
+              <p className="flex items-center gap-2.5 text-xl font-semibold tracking-tight">
+                <LogoMark tone="light" />
+                StoolGTM
+              </p>
               <p className="max-w-xs text-sm leading-relaxed text-white/75">Research-first B2B prospecting. Evidence on every claim, a person on every message.</p>
             </div>
             <FooterCol title="Product" links={[["Features", "#features"], ["How it works", "#how"], ["Guardrails", "#guardrails"]]} />
