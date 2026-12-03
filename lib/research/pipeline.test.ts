@@ -181,6 +181,26 @@ describe("robots.txt and blocked companies: zero page fetches", () => {
     expect(log.some((e) => e.code === "LLMS_TXT_FALLBACK")).toBe(true);
   });
 
+  it("a site that answers on www only (the bare name times out) is researched on www, not reported as blocked by robots.txt", async () => {
+    const site: FixtureSite = { domain: "twinsite.example", robots: ["User-agent: *", "Allow: /"].join("\n"), pages: { "/": { markdown: "# Twin Site We make dental software for clinics in Leeds." } } };
+    const r = rig([site]);
+    const asked: string[] = [];
+    const inner = r.deps.fetchRobots;
+    r.deps.fetchRobots = (async (u: string, init?: never) => {
+      asked.push(u);
+      if (u.startsWith("https://twinsite.example/")) {
+        const e = new Error("timeout");
+        e.name = "TimeoutError";
+        throw e;
+      }
+      return inner(u.replace("www.", ""), init);
+    }) as typeof inner;
+    const { output, log } = await run(r, site, { skipExtraction: true });
+    expect(output.status).not.toBe("RESTRICTED");
+    expect(asked).toContain("https://www.twinsite.example/robots.txt");
+    expect(log.some((e) => e.code === "TWIN_HOST")).toBe(true);
+  });
+
   it("llms.txt fallback: when robots.txt also forbids /llms.txt (Disallow: /) it is not requested and the company stays RESTRICTED", async () => {
     const r = rig([NO_CRAWL]);
     const asked: string[] = [];

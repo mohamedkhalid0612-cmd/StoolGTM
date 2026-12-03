@@ -186,7 +186,7 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
   }
   const input = parsed.data;
   const ids = { run_id: input.run_id, company_id: input.company.id };
-  const host = normalizeDomain(input.company.domain);
+  let host = normalizeDomain(input.company.domain);
   emit({ step: "start", outcome: "ok", code: "STARTED" });
 
   if (!isSameSite(host, input.limits.allowed_domain)) {
@@ -208,7 +208,20 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
 
   try {
     // 3. robots.txt first. It never throws.
-    const robots = await fetchRobotsPolicy(host, { fetch: deps.fetchRobots });
+    let robots = await fetchRobotsPolicy(host, { fetch: deps.fetchRobots });
+    // Some sites answer on www only (or on the bare name only): a timeout, a connection failure or a 5xx on one name is not a robots.txt block.
+    // Try the other name once; if it answers, the whole run uses it (same site, same rules).
+    if (robots.outcome === "UNREACHABLE") {
+      const twin = host.startsWith("www.") ? host.slice(4) : `www.${host}`;
+      if (isSameSite(twin, input.limits.allowed_domain)) {
+        const second = await fetchRobotsPolicy(twin, { fetch: deps.fetchRobots });
+        if (second.outcome !== "UNREACHABLE") {
+          emit({ step: "robots", outcome: "ok", code: "TWIN_HOST", url: `https://${twin}/robots.txt` });
+          host = twin;
+          robots = second;
+        }
+      }
+    }
     const robotsUrl = `https://${host}/robots.txt`;
     if (robots.networkError) {
       // DNS or connection failure: the site cannot be reached at all (AC14). Temporary: the queue may try again.
