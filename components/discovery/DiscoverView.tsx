@@ -497,6 +497,7 @@ export function DiscoverView() {
                         </div>
                         {isAdmin && blocked ? <p className="text-sm text-muted-aa">{blocked}</p> : null}
                       </Card>
+                      <SearchSummary run={state.run} />
                       <ol aria-label="Companies from this search" className="space-y-3">
                         {candidates.map((c) => (
                           <CandidateCard key={c.id} candidate={c} canEdit={false} pending={false} showOutcome onToggle={() => undefined} />
