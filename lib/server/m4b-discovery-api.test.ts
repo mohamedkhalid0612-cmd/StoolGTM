@@ -544,11 +544,12 @@ describe("homepage checks (owner request 2026-12-01)", () => {
     expect(JSON.stringify(store.audits)).not.toMatch(/bright-smile|dental clinic in London/);
   });
 
-  it("drops candidates with fewer than 3 matched criteria and counts them as weak", async () => {
-    const weak = cand(2, "weak.example", { matched_count: 2, fit: fit.slice(0, 2).map((f) => ({ ...f })) });
-    outcome = () => outcomeOf([cand(1, "strong.example"), weak]);
+  it("drops candidates with no matched criterion and counts them as weak; a partial match stays, after the strong ones", async () => {
+    const none = cand(2, "none.example", { matched_count: 0, fit: fit.slice(0, 2).map((f) => ({ ...f, matched: false })) });
+    const partial = cand(3, "partial.example", { matched_count: 2, fit: fit.slice(0, 2).map((f) => ({ ...f })) });
+    outcome = () => outcomeOf([cand(1, "strong.example"), none, partial]);
     const state = await startOk();
-    expect(state.candidates.map((c) => c.domain)).toEqual(["strong.example"]);
+    expect(state.candidates.map((c) => c.domain)).toEqual(["strong.example", "partial.example"]);
     expect(state.run?.counts.weak_match).toBe(1);
   });
 

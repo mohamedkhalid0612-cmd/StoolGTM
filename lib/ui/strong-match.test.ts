@@ -5,7 +5,7 @@ import { api, setApiBaseUrl } from "./api";
 import { createHandlers } from "./mocks/handlers";
 import { createMockDb } from "./mocks/state";
 import { seedM4b } from "./mocks/discovery";
-import { STRONG_MATCH_LINE, emptyAdvice, fitChips, homepageLine } from "./discovery";
+import { STRONG_MATCH_LINE, emptyAdvice, fitChips, homepageLine, isStrongMatch, shortlistStrengthLine } from "./discovery";
 
 const db = createMockDb({ signedIn: true });
 const server = setupServer(...createHandlers(db));
@@ -40,7 +40,7 @@ describe("where a match was seen", () => {
 
 describe("homepage lines use only the numbers the server returned", () => {
   it("says what was read, left out and unreadable", () => {
-    expect(STRONG_MATCH_LINE).toBe(`Every company below matches at least ${MIN_MATCHED_CRITERIA} of your criteria.`);
+    expect(STRONG_MATCH_LINE).toBe(`Strong matches match at least ${MIN_MATCHED_CRITERIA} of your criteria and show a contact route.`);
     expect(homepageLine({ pages_read: 15, weak_match: 9, pages_failed: 2 })).toBe("We read 15 homepages. 9 companies were left out because they matched fewer than 3 criteria. 2 homepages could not be read.");
     expect(homepageLine({ pages_read: 1, weak_match: 1 })).toBe("We read 1 homepage. 1 company was left out because it matched fewer than 3 criteria.");
     expect(homepageLine({})).toBe("");
@@ -69,5 +69,20 @@ describe("mock shortlist", () => {
     const s = await api.getDiscovery();
     expect(s.candidates).toHaveLength(0);
     expect(s.run?.counts.weak_match).toBeGreaterThan(0);
+  });
+});
+
+describe("strong and partial matches", () => {
+  const f = (matched: boolean) => ({ criterion: "contact" as const, value: "x", matched });
+  it("a strong match has 3 criteria and no failed contact check; older shortlists are judged on criteria", () => {
+    expect(isStrongMatch({ matched_count: 3, fit: [f(true)] })).toBe(true);
+    expect(isStrongMatch({ matched_count: 3, fit: [f(false)] })).toBe(false);
+    expect(isStrongMatch({ matched_count: 2, fit: [f(true)] })).toBe(false);
+    expect(isStrongMatch({ matched_count: 3, fit: [] })).toBe(true);
+  });
+  it("the line counts kept companies only", () => {
+    const list = [{ matched_count: 3, fit: [f(true)], removed: false }, { matched_count: 1, fit: [f(true)], removed: false }, { matched_count: 1, fit: [], removed: true }];
+    expect(shortlistStrengthLine(list)).toMatch(/^1 strong match .* and 1 partial match, marked/);
+    expect(shortlistStrengthLine([list[0]!])).toMatch(/^Every company below is a strong match/);
   });
 });

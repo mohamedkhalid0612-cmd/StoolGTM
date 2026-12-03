@@ -1,7 +1,7 @@
 import { Check, ExternalLink, Minus, RotateCcw, X } from "lucide-react";
 import type { Candidate } from "@/lib/contracts/discovery";
 import { cx } from "@/lib/ui/cx";
-import { fitChips, fitCountText, removalReason, gateResultLabel, safeHttpUrl, sourceHost } from "@/lib/ui/discovery";
+import { fitChips, fitCountText, isStrongMatch, removalReason, gateResultLabel, safeHttpUrl, sourceHost } from "@/lib/ui/discovery";
 import { Button } from "@/components/ui/Button";
 
 /**
@@ -76,7 +76,10 @@ export function CandidateCard({
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-muted-aa">{fitCountText(c)}</p>
+            <p className="text-xs text-muted-aa">
+              {fitCountText(c)}
+              {isStrongMatch(c) ? null : <span className="ml-2 rounded-full border border-line px-2 py-0.5 font-medium text-ink">Partial match</span>}
+            </p>
             {removalReason(c) ? <p className="text-xs font-medium text-ink">{removalReason(c)}</p> : null}
           </div>
         </div>

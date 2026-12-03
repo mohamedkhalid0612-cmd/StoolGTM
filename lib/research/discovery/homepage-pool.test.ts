@@ -4,9 +4,11 @@ import { Candidate, HOMEPAGE_CHECKS_PER_RUN } from "../../contracts/discovery";
 import { HOMEPAGE_QUOTE_MAX, evaluateHomepage, homepageQuote, nicheLevelOnPage, type PageReader, type PageReadResult } from "./homepage";
 import { MOCK_OWN_DOMAIN, createMockPageReader, createMockSearch } from "./mock";
 import { NICHE_SYNONYMS, synonymsOf, textHasSynonymOf } from "./niche-synonyms";
-import { HOMEPAGE_BUDGET_MS, runDiscovery } from "./run";
+import { HOMEPAGE_BUDGET_MS, runDiscovery as runDiscoveryFilled } from "./run";
 import { normalizeText, stem } from "./text";
 import { ctx } from "./test-helpers";
+/** The strict rules under test: these tests pass fillShortlist: false; the fill to 25 has its own tests (fill.test.ts). */
+const runDiscovery = (c: Parameters<typeof runDiscoveryFilled>[0], s: Parameters<typeof runDiscoveryFilled>[1], o: Parameters<typeof runDiscoveryFilled>[2] = {}) => runDiscoveryFilled(c, s, { fillShortlist: false, ...o });
 
 type Res = { url: string; title: string; snippet: string };
 const reader = (fn: (url: string) => PageReadResult | Promise<PageReadResult>): PageReader & { calls: string[] } => {

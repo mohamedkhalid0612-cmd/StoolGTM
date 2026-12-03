@@ -17,19 +17,20 @@ describe("homepage checks: the minimum match and the counts", () => {
     expect(out?.counts.weak_match).toBeUndefined();
   });
 
-  it("drops a candidate with fewer than 3 matched criteria (re-counted from the fit) and counts it in weak_match", () => {
-    const weakFit = fit.map((f, i) => (i === 2 ? { ...f, matched: false } : f));
+  it("drops a candidate with no matched criterion (re-counted from the fit) and counts it in weak_match; a partial match (1 or 2) stays", () => {
+    const noneFit = fit.map((f) => ({ ...f, matched: false }));
+    const partialFit = fit.map((f, i) => (i === 2 ? { ...f, matched: false } : f));
     const out = acceptOutcome({
       ...ok,
       counts: { ...ok.counts, weak_match: 1 },
-      candidates: [base, { ...base, domain: "weak.example", fit: weakFit, matched_count: 3 }, { ...base, domain: "weak2.example", matched_count: 2 }],
+      candidates: [base, { ...base, domain: "none.example", fit: noneFit, matched_count: 3 }, { ...base, domain: "none2.example", matched_count: 0 }, { ...base, domain: "partial.example", fit: partialFit, matched_count: 2 }],
     });
-    expect(out?.candidates.map((c) => c.domain)).toEqual(["acme-dental.example"]);
+    expect(out?.candidates.map((c) => c.domain)).toEqual(["acme-dental.example", "partial.example"]);
     expect(out?.counts.weak_match).toBe(3); // 1 from the logic plus 2 dropped here
-    expect(out?.counts.shortlisted).toBe(1);
+    expect(out?.counts.shortlisted).toBe(2);
   });
 
   it("the weak count appears only when something was dropped or the logic reported one", () => {
-    expect(acceptOutcome({ ...ok, candidates: [{ ...base, matched_count: 1 }] })?.counts.weak_match).toBe(1);
+    expect(acceptOutcome({ ...ok, candidates: [{ ...base, matched_count: 0 }] })?.counts.weak_match).toBe(1);
   });
 });

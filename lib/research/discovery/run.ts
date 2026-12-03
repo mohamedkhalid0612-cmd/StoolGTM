@@ -9,6 +9,7 @@
 import {
   HOMEPAGE_CHECKS_PER_RUN,
   MAX_RAW_RESULTS,
+  MIN_FILL_CRITERIA,
   MIN_MATCHED_CRITERIA,
   SEARCH_RESULTS_PER_QUERY,
   SHORTLIST_SIZE,
@@ -55,6 +56,8 @@ export interface RunDiscoveryOptions {
   pageReader?: PageReader;
   /** CR-009: the Laya model (or any estimator) of "can this company be reached"; shown as a labelled estimate, never decides alone. Absent = no estimate. */
   reachability?: ReachabilityEstimator;
+  /** Default true: with homepage checks on, the best companies below the strong bar fill the list up to SHORTLIST_SIZE (owner request 2026-12-03). false = strong ones only. */
+  fillShortlist?: boolean;
   /** Checked before every homepage read: true stops reading (the run goes on with what it has). */
   isCancelled?: () => boolean | Promise<boolean>;
   /** The fewest matched criteria a company needs to be shortlisted. Default MIN_MATCHED_CRITERIA (3); lower only in tests. */
@@ -346,28 +349,26 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
     }
   }
 
-  // 4. merge the snippet and homepage matches per criterion, drop companies below the minimum, re-rank, cap
+  // 4. merge the snippet and homepage matches per criterion. STRONG = at least minMatched criteria and a contact route (homepage read, size not outside the range).
+  // Owner rule 2026-12-03: the list should show up to SHORTLIST_SIZE (25) options, so when there are fewer strong companies the best of the others fill it,
+  // each marked by its own rows (fewer than 3 criteria matched, or "Contact route: none found / page could not be read"). A size outside the range never fills.
   const survivors: typeof kept = [];
+  const fillers: typeof kept = [];
   for (const entry of kept) {
     const evidence = evidenceBy.get(entry) ?? null;
     if (!evidence && !entry.snippet_ok) {
       counts.no_quote++; // no page was read and the snippet shows nothing: no quote, no provenance
       continue;
     }
-    // Owner rule 2026-12-02 (zoho.com was shortlisted although its site blocks reading and it is far larger than the ICP): when homepage checks are on,
-    // a company is shortlisted only if its homepage was read and does not state a size outside the ICP range. Unreadable or unchecked = not shortlisted.
-    if (opts.pageReader && (!evidence || evidence.size === "outside")) {
-      counts.weak_match++;
+    if (opts.pageReader && evidence?.size === "outside") {
+      counts.weak_match++; // its page states a size outside the ICP range: a clear mismatch, never shown
       continue;
     }
     const merged = mergeFit(entry.fit, entry.niche_level, evidence, fitCriteria);
-    if (merged.matched_count < minMatched) {
-      counts.weak_match++;
-      continue;
-    }
-    // CR-009: a company with no contact route found (homepage or /contact page) cannot be reached: not shortlisted.
     const contact = contactBy.get(entry) ?? [];
-    if (opts.pageReader && contact.length === 0) {
+    const strong = merged.matched_count >= minMatched && (!opts.pageReader || (evidence !== null && contact.length > 0));
+    const fillable = !!opts.pageReader && opts.fillShortlist !== false && merged.matched_count >= MIN_FILL_CRITERIA;
+    if (!strong && !fillable) {
       counts.weak_match++;
       continue;
     }
@@ -383,14 +384,19 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       fit = markHomepageVia(fit, evidence);
     }
     if (opts.pageReader) {
-      const extra: FitItem[] = [{ criterion: "contact", value: contact.join(", ") || "none found", matched: contact.length > 0, via: "homepage" }];
+      const value = contact.join(", ") || (evidence ? "none found" : "page could not be read");
+      const extra: FitItem[] = [{ criterion: "contact", value, matched: contact.length > 0, via: "homepage" }];
       const p = layaBy.get(entry);
       if (p !== undefined) extra.push({ criterion: "laya", value: `${Math.round(p * 100)}% reachable (model estimate)`, matched: p >= LAYA_DISPLAY_CUTOFF, via: "homepage" });
       fit = [...fit, ...extra];
     }
-    survivors.push({ ...entry, quote, fit, fit_score: merged.fit_score, matched_count: merged.matched_count, checked_count: merged.checked_count, niche_level: merged.niche_level, signal_matches: merged.signal_matches, country: entry.country ?? merged.country });
+    (strong ? survivors : fillers).push({ ...entry, quote, fit, fit_score: merged.fit_score, matched_count: merged.matched_count, checked_count: merged.checked_count, niche_level: merged.niche_level, signal_matches: merged.signal_matches, country: entry.country ?? merged.country });
   }
-  const candidates: DiscoveryCandidate[] = rankCandidates(survivors, SHORTLIST_SIZE).map(({ niche_level, signal_matches, host, snippet_ok, ...c }) => {
+  const strongRanked = rankCandidates(survivors, SHORTLIST_SIZE);
+  const fillRanked = rankCandidates(fillers, SHORTLIST_SIZE - strongRanked.length);
+  counts.weak_match += fillers.length - fillRanked.length; // the fillers that did not fit in the list
+  const ordered = [...strongRanked, ...fillRanked].map((c, i) => ({ ...c, rank: i + 1 }));
+  const candidates: DiscoveryCandidate[] = ordered.map(({ niche_level, signal_matches, host, snippet_ok, ...c }) => {
     void niche_level; // used for the order only: the contract has no niche level or signal count field
     void signal_matches;
     void host;

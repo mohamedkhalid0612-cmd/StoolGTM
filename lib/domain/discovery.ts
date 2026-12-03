@@ -5,7 +5,7 @@
 import {
   Candidate,
   DISCOVERY_RUNS_PER_DAY,
-  MIN_MATCHED_CRITERIA,
+  MIN_FILL_CRITERIA,
   DiscoveryCounts,
   DiscoveryQuery,
   SHORTLIST_SIZE,
@@ -78,8 +78,8 @@ export function acceptOutcome(raw: { queries: unknown; candidates: unknown; coun
   for (const c of input) {
     const parsed = shape.safeParse({ ...pick(c), rank: 1 }); // the rank is renumbered below
     if (!parsed.success) continue;
-    // Owner rule: a shortlisted company matches at least MIN_MATCHED_CRITERIA. Re-counted from the fit items, not trusted from the count field.
-    if (parsed.data.fit.filter((f) => f.matched).length < MIN_MATCHED_CRITERIA || parsed.data.matched_count < MIN_MATCHED_CRITERIA) {
+    // Owner rule: a shortlisted company matches at least MIN_FILL_CRITERIA (the strong ones at least MIN_MATCHED_CRITERIA, decided by the logic). Re-counted from the fit items, not trusted from the count field.
+    if (parsed.data.fit.filter((f) => f.matched && f.criterion !== "contact" && f.criterion !== "laya").length < MIN_FILL_CRITERIA || parsed.data.matched_count < MIN_FILL_CRITERIA) {
       weak++;
       continue;
     }

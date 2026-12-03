@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ctx } from "./test-helpers";
 import { detectContact, redactForModel } from "./contact";
-import { runDiscovery } from "./run";
+import { runDiscovery as runDiscoveryFilled } from "./run";
 import type { PageReader } from "./homepage";
+/** The strict rules under test: these tests pass fillShortlist: false; the fill to 25 has its own tests (fill.test.ts). */
+const runDiscovery = (c: Parameters<typeof runDiscoveryFilled>[0], s: Parameters<typeof runDiscoveryFilled>[1], o: Parameters<typeof runDiscoveryFilled>[2] = {}) => runDiscoveryFilled(c, s, { fillShortlist: false, ...o });
 
 describe("detectContact", () => {
   it("finds a contact page link, a company email and a phone number, as kinds only", () => {

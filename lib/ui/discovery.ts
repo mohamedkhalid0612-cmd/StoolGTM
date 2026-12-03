@@ -119,7 +119,22 @@ export function fitCountText(c: Pick<Candidate, "matched_count" | "checked_count
 
 // ---- Strong match (every shortlisted company matches at least MIN_MATCHED_CRITERIA criteria, checked on its own homepage) ----
 
-export const STRONG_MATCH_LINE = `Every company below matches at least ${MIN_MATCHED_CRITERIA} of your criteria.`;
+export const STRONG_MATCH_LINE = `Strong matches match at least ${MIN_MATCHED_CRITERIA} of your criteria and show a contact route.`;
+
+/** A strong match: at least MIN_MATCHED_CRITERIA criteria matched and no contact check that failed. Older shortlists have no contact row: judged on the criteria alone. */
+export function isStrongMatch(c: Pick<Candidate, "matched_count" | "fit">): boolean {
+  const contact = c.fit.find((f) => f.criterion === "contact");
+  return c.matched_count >= MIN_MATCHED_CRITERIA && (!contact || contact.matched);
+}
+
+/** "12 strong matches and 13 partial matches (marked on each company)", or the strong-match line alone when every company is strong. */
+export function shortlistStrengthLine(list: Array<Pick<Candidate, "matched_count" | "fit" | "removed">>): string {
+  const kept = list.filter((c) => !c.removed);
+  const strong = kept.filter(isStrongMatch).length;
+  const partial = kept.length - strong;
+  if (partial === 0) return `Every company below is a strong match: at least ${MIN_MATCHED_CRITERIA} of your criteria and a contact route.`;
+  return `${strong} strong ${strong === 1 ? "match" : "matches"} (at least ${MIN_MATCHED_CRITERIA} criteria and a contact route) and ${partial} partial ${partial === 1 ? "match" : "matches"}, marked on each company. Partial matches fill the list so you have options.`;
+}
 
 /** What the homepage check did, from the numbers the server returned only. Empty when it returned none. */
 export function homepageLine(c: Pick<DiscoveryCounts, "pages_read" | "pages_failed" | "weak_match">): string {

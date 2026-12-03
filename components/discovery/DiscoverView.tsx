@@ -13,7 +13,7 @@ import {
   countsLines,
   emptyAdvice,
   homepageLine,
-  STRONG_MATCH_LINE,
+  shortlistStrengthLine,
   discoverView,
   keptCount,
   loadSignals,
@@ -366,7 +366,7 @@ export function DiscoverView() {
                   </Alert>
                 ) : (
                   <Alert tone="info" title="Check these companies">
-                    <span className="block font-medium text-ink">{STRONG_MATCH_LINE}</span>
+                    <span className="block font-medium text-ink">{shortlistStrengthLine(state.candidates)}</span>
                     {homepageLine(state.run.counts) ? <span className="block">{homepageLine(state.run.counts)}</span> : null}
                     <span className="block">{SHORTLIST_NOTICE}</span>
                     {isAdmin ? (

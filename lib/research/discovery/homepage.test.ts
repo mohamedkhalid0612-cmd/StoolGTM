@@ -4,8 +4,10 @@ import { Candidate, FitItem, HOMEPAGE_CHECKS_PER_RUN, MIN_MATCHED_CRITERIA } fro
 import { classifyUrl } from "./filter";
 import { PAGE_TEXT_MAX, evaluateHomepage, mergeFit, phonePrefixCountries, type PageReader, type PageReadResult } from "./homepage";
 import { MOCK_OWN_DOMAIN, createMockPageReader, createMockSearch } from "./mock";
-import { MAX_CONSECUTIVE_PAGE_FAILURES, emptyOutcomeMessage, homepageUrlOf, runDiscovery } from "./run";
+import { MAX_CONSECUTIVE_PAGE_FAILURES, emptyOutcomeMessage, homepageUrlOf, runDiscovery as runDiscoveryFilled } from "./run";
 import { ctx } from "./test-helpers";
+/** The strict rules under test: these tests pass fillShortlist: false; the fill to 25 has its own tests (fill.test.ts). */
+const runDiscovery = (c: Parameters<typeof runDiscoveryFilled>[0], s: Parameters<typeof runDiscoveryFilled>[1], o: Parameters<typeof runDiscoveryFilled>[2] = {}) => runDiscoveryFilled(c, s, { fillShortlist: false, ...o });
 
 const crit = { industries: ["Dental clinics"], countries: ["GB"], niche: "cosmetic dentistry clinics" };
 const ev = (text: string, extra: Record<string, unknown> = {}, host = "acme.example", signals?: Array<"expansion" | "hiring">) => evaluateHomepage(text, host, { ...crit, ...extra }, signals);
