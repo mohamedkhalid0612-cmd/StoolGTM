@@ -61,6 +61,7 @@ export function DiscoverView() {
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [reachBusy, setReachBusy] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [now, setNow] = useState(() => Date.now());
@@ -176,6 +177,23 @@ export function DiscoverView() {
         n.delete(c.id);
         return n;
       });
+    }
+  }
+
+  async function checkReach() {
+    if (!state?.run) return;
+    setReachBusy(true);
+    setActionError(null);
+    try {
+      const next = await api.checkReachability(state.run.id);
+      setState(next);
+      const gone = next.candidates.filter((x) => x.removed).length;
+      setAnnouncement(`Contact check done. ${plural(gone, "company was", "companies were")} removed because no contact route was found.`);
+    } catch (e) {
+      setActionError(msg(e, "We could not check the companies. Please try again."));
+      await refresh().catch(() => undefined);
+    } finally {
+      setReachBusy(false);
     }
   }
 
@@ -351,6 +369,14 @@ export function DiscoverView() {
                     <span className="block font-medium text-ink">{STRONG_MATCH_LINE}</span>
                     {homepageLine(state.run.counts) ? <span className="block">{homepageLine(state.run.counts)}</span> : null}
                     <span className="block">{SHORTLIST_NOTICE}</span>
+                    {isAdmin ? (
+                      <span className="mt-3 block">
+                        <Button disabled={reachBusy} onClick={checkReach}>
+                          {reachBusy ? "Checking contact routes…" : "Check who can be reached"}
+                        </Button>
+                        <span className="mt-1 block text-sm text-muted-aa">Reads each company's own pages for a contact page, email or phone and removes those with none. No new search. You can bring a company back.</span>
+                      </span>
+                    ) : null}
                   </Alert>
                 )}
                 <Card aria-labelledby="queries-h" className="space-y-2">

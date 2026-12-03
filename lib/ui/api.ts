@@ -179,6 +179,8 @@ export const api = {
   /** Admin. Remove a company from the shortlist, or bring it back, before confirming. The page updates its own copy afterwards. */
   setCandidateRemoved: (runId: string, candidateId: string, removed: boolean) =>
     request("PUT", `/api/discovery/runs/${encodeURIComponent(runId)}/candidates/${encodeURIComponent(candidateId)}`, null, { removed }),
+  /** Admin (CR-009). Checks the companies already on the shortlist for a contact route (no new search); companies with none are removed, and the Laya estimate is added when it is on. Returns the new state. */
+  checkReachability: (runId: string) => request("POST", `/api/discovery/runs/${encodeURIComponent(runId)}/reachability`, DiscoveryState),
   /** Admin. `confirm` must be true, so the page asks first. Creates the companies through the gates and starts research for the ones created. */
   confirmDiscovery: (runId: string) => request("POST", `/api/discovery/runs/${encodeURIComponent(runId)}/confirm`, ConfirmShortlistResponse, { confirm: true }),
 };

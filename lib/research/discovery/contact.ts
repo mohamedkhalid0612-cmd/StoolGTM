@@ -35,3 +35,47 @@ export interface ReachabilityEstimator {
 
 /** Cut-off for showing the estimate as matched. Laya ships over-confident (model card), so this is a display threshold only, never a filter. */
 export const LAYA_DISPLAY_CUTOFF = 0.5;
+
+export interface ReachabilityCheck {
+  /** The homepage could be read. False = robots, bot wall or error: nothing was checked. */
+  read: boolean;
+  contact: ContactKind[];
+  /** Laya's probability, or null (no estimator or it failed). */
+  laya: number | null;
+}
+
+/**
+ * Checks ONE company on its own pages: the homepage first, then /contact when the homepage shows no route. Used on an existing shortlist (no new search).
+ * The page text is turned into kinds and a number at once and dropped.
+ */
+export async function checkReachability(
+  homeUrl: string,
+  reader: { read(url: string): Promise<{ text?: string; skipped?: string } | { skipped: string }> },
+  estimator?: ReachabilityEstimator,
+): Promise<ReachabilityCheck> {
+  const get = async (url: string): Promise<string | null> => {
+    try {
+      const res = (await reader.read(url)) as { text?: unknown };
+      return typeof res.text === "string" ? res.text.slice(0, 20_000) : null;
+    } catch {
+      return null;
+    }
+  };
+  const home = await get(homeUrl);
+  if (home === null) return { read: false, contact: [], laya: null };
+  let contact = detectContact(home);
+  if (contact.length === 0) {
+    const page = await get(new URL("/contact", homeUrl).toString());
+    if (page !== null) contact = detectContact(page);
+  }
+  let laya: number | null = null;
+  if (estimator) {
+    try {
+      const p = await estimator.estimate(redactForModel(home));
+      laya = typeof p === "number" && p >= 0 && p <= 1 ? p : null;
+    } catch {
+      laya = null;
+    }
+  }
+  return { read: true, contact, laya };
+}

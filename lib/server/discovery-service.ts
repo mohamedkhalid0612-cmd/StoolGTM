@@ -11,6 +11,7 @@ import {
   type Candidate,
   type ConfirmShortlistResponse as ConfirmResponse,
   type DiscoveryRun,
+  type FitItem,
   type DiscoveryState,
   type SetCandidateRemovedInput,
   type StartDiscoveryInput,
@@ -21,6 +22,8 @@ import { getDeps } from "./deps";
 import { DiscoveryError, pageReaderForRun, runDiscoveryLogic, searchForRun } from "./discovery-seam";
 import { ApiError, notFound } from "./errors";
 import { decideAndStore } from "./import-service";
+import { checkReachability, LAYA_DISPLAY_CUTOFF } from "@/lib/research/discovery/contact";
+import { layaEstimatorFromEnv } from "./laya-client";
 import { requireSelectedOffer } from "./offers-service";
 import { startResearch } from "./research-service";
 import type { Store } from "./store";
@@ -137,6 +140,41 @@ export async function setCandidateRemoved(ctx: SessionContext, runId: string, ca
   if (!candidate) throw notFound();
   await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "DISCOVERY_CANDIDATE_REMOVED", targetType: "discovery_candidate", targetId: candidate.id, details: { run_id: run.id, removed: input.removed } });
   return candidate;
+}
+
+/** Time allowed for one reachability check of a whole shortlist; companies not reached in time stay as they are. */
+const REACHABILITY_BUDGET_MS = 150_000;
+
+/**
+ * POST /api/discovery/runs/[id]/reachability (admin; CR-009): checks the companies ALREADY on the shortlist, with no new search. For each company that is still
+ * kept: its homepage (then /contact) is read, a contact route is looked for (kinds only) and, when the Laya service is on, its estimate is added as a labelled row.
+ * A company with no contact route found, or whose pages cannot be read, is removed from the shortlist (the client can bring it back). Answers the new state.
+ */
+export async function checkShortlistReachability(ctx: SessionContext, runId: string): Promise<DiscoveryState> {
+  const { store } = await getDeps();
+  const run = await loadRun(ctx, store, runId);
+  if (run.status === "CONFIRMED") throw new ApiError("CONFLICT", "This shortlist was already confirmed, so it can no longer be changed.");
+  if (run.status !== "SHORTLISTED") throw new ApiError("CONFLICT", "There is no shortlist to check.");
+  const reader = pageReaderForRun();
+  if (!reader) throw new ApiError("AI_NOT_CONFIGURED", "Reading company websites is not set up, so contact routes cannot be checked yet.");
+  const estimator = layaEstimatorFromEnv();
+  const startedAt = Date.now();
+  let removedCount = 0;
+  let checked = 0;
+  for (const c of await store.listCandidates(ctx.org.id, run.id)) {
+    if (c.removed) continue;
+    if (Date.now() - startedAt > REACHABILITY_BUDGET_MS) break;
+    const r = await checkReachability(`https://${c.domain}/`, reader, estimator);
+    const rows: FitItem[] = [{ criterion: "contact", value: r.contact.join(", ") || (r.read ? "none found" : "page could not be read"), matched: r.contact.length > 0, via: "homepage" }];
+    if (r.laya !== null) rows.push({ criterion: "laya", value: `${Math.round(r.laya * 100)}% reachable (model estimate)`, matched: r.laya >= LAYA_DISPLAY_CUTOFF, via: "homepage" });
+    const fit = [...c.fit.filter((f) => f.criterion !== "contact" && f.criterion !== "laya"), ...rows];
+    const unreachable = r.contact.length === 0;
+    await store.updateCandidateFit(ctx.org.id, run.id, c.id, fit, unreachable);
+    checked++;
+    if (unreachable) removedCount++;
+  }
+  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "DISCOVERY_REACHABILITY_CHECKED", targetType: "discovery_run", targetId: run.id, details: { run_id: run.id, checked, removed: removedCount, laya: !!estimator } });
+  return stateFor(ctx, store, await store.getDiscoveryRun(ctx.org.id, run.id));
 }
 
 async function confirmResponse(store: Store, orgId: string, runId: string): Promise<ConfirmResponse> {

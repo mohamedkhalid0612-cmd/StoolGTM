@@ -8,6 +8,7 @@ import { GET as getDiscoveryRoute } from "@/app/api/discovery/route";
 import { POST as postRun } from "@/app/api/discovery/runs/route";
 import { PUT as putCandidate } from "@/app/api/discovery/runs/[id]/candidates/[candidateId]/route";
 import { POST as postConfirm } from "@/app/api/discovery/runs/[id]/confirm/route";
+import { POST as postReach } from "@/app/api/discovery/runs/[id]/reachability/route";
 import { POST as postGenerate } from "@/app/api/offers/generate/route";
 import { POST as postSelect } from "@/app/api/offers/select/route";
 import type { DiscoveredCandidate } from "@/lib/domain/discovery";
@@ -584,5 +585,53 @@ describe("homepage checks (owner request 2026-12-01)", () => {
     const state = await startOk();
     expect(state.run?.status).toBe("SHORTLISTED");
     expect(state.run?.counts.pages_failed).toBe(1);
+  });
+});
+
+describe("CR-009: check who can be reached on the shortlist already found", () => {
+  const reach = (runId: string) => postReach(post(), { params: Promise.resolve({ id: runId }) });
+  const pages: Record<string, string> = {
+    "https://bright-smile.example/": "Dental clinic. Contact us.",
+    "https://northern-dental.example/": "Dental clinic. Our story.",
+    "https://northern-dental.example/contact": "Phone: +44 20 7946 0958",
+    "https://west-clinic.example/": "Dental clinic. Our story.",
+    "https://west-clinic.example/contact": "Nothing here.",
+  };
+  beforeEach(() => {
+    setDiscoveryOverride({
+      search: { search: async () => [] },
+      run: async () => outcomeOf(standard()),
+      pageReader: { read: async (u: string) => (u in pages ? { text: pages[u] } : { skipped: "ROBOTS" }) },
+    });
+  });
+
+  it("adds a contact row, removes companies with no route or unreadable pages, uses no new search, is audited without text", async () => {
+    const state = await startOk();
+    const before = searches;
+    const res = await reach(state.run!.id);
+    expect(res.status).toBe(200);
+    const next = DiscoveryState.parse(await res.json());
+    expect(searches).toBe(before);
+    const by = (d: string) => next.candidates.find((c) => c.domain === d)!;
+    expect(by("bright-smile.example").removed).toBe(false);
+    expect(by("northern-dental.example").removed).toBe(false); // found on /contact
+    expect(by("west-clinic.example").removed).toBe(true);
+    expect(by("south-teeth.example").removed).toBe(true); // robots
+    expect(by("bright-smile.example").fit.find((f) => f.criterion === "contact")).toMatchObject({ matched: true, value: "contact page" });
+    expect(by("bright-smile.example").matched_count).toBe(3); // the contact row is not counted
+    expect(audits("DISCOVERY_REACHABILITY_CHECKED")).toHaveLength(1);
+    expect(JSON.stringify(audits("DISCOVERY_REACHABILITY_CHECKED"))).not.toMatch(/bright-smile|7946/);
+    // a company brought back stays brought back until the next check; running it twice does not duplicate rows
+    await reach(state.run!.id);
+    expect((await getState()).candidates.find((c) => c.domain === "bright-smile.example")!.fit.filter((f) => f.criterion === "contact")).toHaveLength(1);
+  });
+
+  it("only an admin may run it, and a confirmed shortlist cannot be changed", async () => {
+    const state = await startOk();
+    as(RESEARCHER);
+    expect((await reach(state.run!.id)).status).toBe(403);
+    as(ADMIN);
+    expect((await confirm(state.run!.id)).status).toBe(200);
+    expect((await reach(state.run!.id)).status).toBe(409);
   });
 });

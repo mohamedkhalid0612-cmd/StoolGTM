@@ -828,6 +828,14 @@ function createM4bMethods(): M4bStore {
       if (error) fail("setCandidateRemoved", error);
       return data ? candidateOf(data) : null;
     },
+    async updateCandidateFit(orgId, runId, candidateId, fit, removed) {
+      const run = await db().from("discovery_runs").select("status").eq("org_id", orgId).eq("id", runId).maybeSingle();
+      if (run.error) fail("updateCandidateFit.run", run.error);
+      if (!run.data || run.data.status !== "SHORTLISTED") return null;
+      const { data, error } = await db().from("discovery_candidates").update({ fit, removed }).eq("org_id", orgId).eq("run_id", runId).eq("id", candidateId).select(CANDIDATE_COLUMNS).maybeSingle();
+      if (error) fail("updateCandidateFit", error);
+      return data ? candidateOf(data) : null;
+    },
     async claimDiscoveryConfirm(orgId, runId) {
       const { data, error } = await db().from("discovery_runs").update({ status: "CONFIRMED", confirmed_at: new Date().toISOString() }).eq("org_id", orgId).eq("id", runId).eq("status", "SHORTLISTED").select("id");
       if (error) fail("claimDiscoveryConfirm", error);

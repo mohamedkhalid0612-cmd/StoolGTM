@@ -2,7 +2,7 @@
 import { IcpInput } from "@/lib/contracts";
 import type { CompanyStatus, Finding, HoldReason, IcpDraftInput, ImportCounts, ImportRow, ImportSummary, ListEntry, Role, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
-import type { Candidate, DiscoveryRun, IcpSignal, OfferKind, SocialLink } from "@/lib/contracts";
+import type { Candidate, FitItem, DiscoveryRun, IcpSignal, OfferKind, SocialLink } from "@/lib/contracts";
 import type { MentionsSnapshot, MentionsToSave, StoredMention } from "@/lib/domain/mentions";
 import type { IcpRow } from "@/lib/domain/icp";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
@@ -325,6 +325,13 @@ export class FakeStore implements Store {
     const c = this.discoveryCandidates.find((x) => x.org_id === orgId && x.run_id === runId && x.id === candidateId);
     if (!run || run.status !== "SHORTLISTED" || !c) return null;
     c.removed = removed;
+    return stripOrg(c);
+  }
+  async updateCandidateFit(orgId: string, runId: string, candidateId: string, fit: FitItem[], removed: boolean): Promise<Candidate | null> {
+    const run = this.discoveryRuns.find((x) => x.org_id === orgId && x.id === runId);
+    const c = this.discoveryCandidates.find((x) => x.org_id === orgId && x.run_id === runId && x.id === candidateId);
+    if (!run || run.status !== "SHORTLISTED" || !c) return null;
+    Object.assign(c, { fit, removed });
     return stripOrg(c);
   }
   async claimDiscoveryConfirm(orgId: string, runId: string): Promise<boolean> {

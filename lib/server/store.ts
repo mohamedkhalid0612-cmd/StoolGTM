@@ -5,7 +5,7 @@
 import type { CompanyStatus, EmailStatus, HoldReason, IcpAnalysis, IcpDraftInput, IcpEvidence, IcpInput, IcpProfile, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role } from "@/lib/contracts";
 import type { Finding, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import type { StoredFinding, StoredScore } from "@/lib/domain/evidence";
-import type { Candidate, DiscoveryCounts, DiscoveryRun, IcpSignal, ImportRowResult, OfferKind } from "@/lib/contracts";
+import type { Candidate, FitItem, DiscoveryCounts, DiscoveryRun, IcpSignal, ImportRowResult, OfferKind } from "@/lib/contracts";
 import type { DiscoveredCandidate } from "@/lib/domain/discovery";
 import type { IcpRow } from "@/lib/domain/icp";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
@@ -283,6 +283,8 @@ export interface M4bStore {
   listCandidates(orgId: string, runId: string): Promise<Candidate[]>;
   /** Remove or bring back one candidate of a SHORTLISTED run. Null when the candidate is not in this run or the run is not SHORTLISTED. */
   setCandidateRemoved(orgId: string, runId: string, candidateId: string, removed: boolean): Promise<Candidate | null>;
+  /** Replace the fit rows of one candidate of a SHORTLISTED run, and set `removed` (the reachability check). Null when not found or the run is not SHORTLISTED. */
+  updateCandidateFit(orgId: string, runId: string, candidateId: string, fit: FitItem[], removed: boolean): Promise<Candidate | null>;
   /** Atomic SHORTLISTED -> CONFIRMED (sets `confirmed_at`). False when another confirmation won or the run is not SHORTLISTED. */
   claimDiscoveryConfirm(orgId: string, runId: string): Promise<boolean>;
   /** Records what the gates decided for a candidate and whether research started. */
