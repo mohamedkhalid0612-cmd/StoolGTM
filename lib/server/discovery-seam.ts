@@ -57,7 +57,9 @@ export function pageReaderForRun(env: Record<string, string | undefined> = proce
   if ((env.DISCOVERY_PROVIDER ?? "").trim().toLowerCase() === "mock") return createMockPageReader(); // the mock provider has mock homepages (the search provider guard already refused the mock in production)
   const key = (env.FIRECRAWL_API_KEY ?? "").trim();
   if ((env.DISCOVERY_PROVIDER ?? "").trim().toLowerCase() !== "firecrawl" || env.DISCOVERY_ALLOW_REAL !== "1" || !key) return undefined;
-  return createDiscoveryPageReader({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit) });
+  // the Firecrawl plan allows 10 scrapes a minute (a real run showed 429 after the 10th); FIRECRAWL_SCRAPES_PER_MINUTE follows a bigger plan
+  const perMinute = Number(env.FIRECRAWL_SCRAPES_PER_MINUTE) > 0 ? Number(env.FIRECRAWL_SCRAPES_PER_MINUTE) : 10;
+  return createDiscoveryPageReader({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit), scrapesPerMinute: perMinute });
 }
 
 /** `ownDomains`: the client's own website (the organization's saved address): its domain never reaches the shortlist. */

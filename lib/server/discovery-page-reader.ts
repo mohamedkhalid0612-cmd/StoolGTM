@@ -50,6 +50,8 @@ export interface DiscoveryPageReaderOptions {
   assertPublic?: (host: string) => Promise<void>;
   /** Replaces the Firecrawl fetcher (tests). */
   fetchPage?: PageFetcher;
+  /** The plan's Firecrawl allowance, scrapes per rolling minute (the real account allows 10: with more, every extra call is a 429). Default: no limit (tests). */
+  scrapesPerMinute?: number;
 }
 
 export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageReader {
@@ -58,6 +60,18 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
   const max = Math.min(o.maxReads ?? HOMEPAGE_CHECKS_PER_RUN, HOMEPAGE_CHECKS_PER_RUN);
   const assertPublic = o.assertPublic ?? assertPublicHost;
   const fetchPage = o.fetchPage ?? createFirecrawlFetcher({ apiKey: o.apiKey, fetch: o.fetch, ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}) });
+  const perMinute = o.scrapesPerMinute && o.scrapesPerMinute > 0 ? Math.floor(o.scrapesPerMinute) : Infinity;
+  const sent: number[] = []; // when each Firecrawl scrape was sent, for the rolling minute
+  const waitForAllowance = async (): Promise<void> => {
+    if (perMinute === Infinity) return;
+    for (;;) {
+      const now = clock.now();
+      while (sent.length > 0 && now - sent[0]! >= 60_000) sent.shift();
+      if (sent.length < perMinute) break;
+      await clock.sleep(Math.max(250, 60_000 - (now - sent[0]!) + 100));
+    }
+    sent.push(clock.now());
+  };
   let reads = 0;
   let extraReads = 0;
   const preferred = new Map<string, string>(); // host that did not answer -> its www / bare twin that did
@@ -121,7 +135,18 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
       }
       await limiter.acquire(new URL(FIRECRAWL_SCRAPE_URL).host);
       try {
-        const page = await fetchPage(homepageAt);
+        await waitForAllowance();
+        let page;
+        try {
+          page = await fetchPage(homepageAt);
+        } catch (e) {
+          // 429 = the plan's per-minute allowance is used up (our own pacing was not enough, e.g. another run shares the account): wait once, then try again
+          if (e instanceof ResearchFetchError && e.code === "FETCH_FAILED" && (e.details as { status?: number } | undefined)?.status === 429) {
+            await clock.sleep(30_000);
+            await waitForAllowance();
+            page = await fetchPage(homepageAt);
+          } else throw e;
+        }
         return { text: page.markdown.slice(0, PAGE_TEXT_MAX) };
       } catch (e) {
         if (e instanceof ResearchFetchError) {

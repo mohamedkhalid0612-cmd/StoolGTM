@@ -404,7 +404,7 @@ export function DiscoverView() {
                                   <span aria-hidden className="relative block h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-line">
                                     <span className="absolute inset-y-0 w-1/3 animate-[reach-slide_1.2s_ease-in-out_infinite] rounded-full bg-secondary" />
                                   </span>
-                                  <span className="text-xs text-muted-aa">Reading each company&apos;s own site, one at a time. This can take a minute or two.</span>
+                                  <span className="text-xs text-muted-aa">Reading each company&apos;s own site, one at a time. This can take a few minutes (the Firecrawl plan allows 10 reads a minute).</span>
                                 </span>
                               ) : null}
                             </span>

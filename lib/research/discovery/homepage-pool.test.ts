@@ -110,12 +110,12 @@ describe("the pool: a company whose snippet shows nothing still gets its homepag
 });
 
 describe("the overall budget of the homepage phase", () => {
-  it("default 150 seconds; past it no more pages are read and the rest are not counted as read or failed", async () => {
-    expect(HOMEPAGE_BUDGET_MS).toBe(150_000);
+  it("default 240 seconds; past it no more pages are read and the rest are not counted as read or failed", async () => {
+    expect(HOMEPAGE_BUDGET_MS).toBe(240_000);
     let t = 0;
-    const r = reader(() => { t += 60_000; return { text: STRONG }; }); // each read takes 60 s
+    const r = reader(() => { t += 80_000; return { text: STRONG }; }); // each read takes 80 s
     const o = await runDiscovery(softwareCtx(), search(thin(10)), { pageReader: r, now: () => t });
-    expect(r.calls).toHaveLength(3); // started at 0, 60 and 120 seconds; at 180 the budget is gone
+    expect(r.calls).toHaveLength(3); // started at 0, 80 and 160 seconds; at 240 the budget is gone
     expect(o.counts).toMatchObject({ pages_read: 3, pages_failed: 0, shortlisted: 3, no_quote: 7 });
   });
   it("a custom budget; zero means no page is read", async () => {

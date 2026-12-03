@@ -144,7 +144,7 @@ export async function setCandidateRemoved(ctx: SessionContext, runId: string, ca
 }
 
 /** Time allowed for one reachability check of a whole shortlist; companies not reached in time stay as they are. */
-const REACHABILITY_BUDGET_MS = 150_000;
+const REACHABILITY_BUDGET_MS = 300_000;
 
 /**
  * POST /api/discovery/runs/[id]/reachability (admin; CR-009): checks the companies ALREADY on the shortlist, with no new search. For each company that is still

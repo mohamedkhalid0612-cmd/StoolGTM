@@ -1,7 +1,7 @@
 /** The real homepage reader, tested with stub fetches only: no network, no DNS, no Firecrawl. */
 import { describe, expect, it } from "vitest";
 import { PAGE_TEXT_MAX, createDiscoveryPageReader } from "./discovery-page-reader";
-import { FIRECRAWL_SCRAPE_URL } from "@/lib/research/fetch/firecrawl";
+import { FIRECRAWL_SCRAPE_URL, ResearchFetchError } from "@/lib/research/fetch/firecrawl";
 import type { FetchLike } from "@/lib/research/robots";
 import type { Clock } from "@/lib/research/rate-limit";
 
@@ -101,6 +101,36 @@ describe("homepage reader", () => {
     const r = await rd.read("https://dnb-india.example/");
     expect("text" in r).toBe(true);
     expect(s.scrapes()[0]!.body).toMatchObject({ url: "https://www.dnb-india.example/" });
+  });
+
+  it("paces Firecrawl scrapes to the plan allowance (a rolling minute) and waits once after a 429", async () => {
+    let t = 0;
+    const clock: Clock = { now: () => t, sleep: async (ms) => void (t += ms) };
+    const times: number[] = [];
+    const s = stub();
+    const inner = s.fetchLike;
+    const fetchLike: FetchLike = async (input, init) => {
+      if (input === FIRECRAWL_SCRAPE_URL) times.push(t);
+      return inner(input, init);
+    };
+    const rd = createDiscoveryPageReader({ apiKey: "k", fetch: fetchLike, clock, assertPublic: async () => undefined, scrapesPerMinute: 3 });
+    for (let i = 0; i < 5; i++) await rd.read(`https://co-${i}.example`);
+    expect(times).toHaveLength(5);
+    expect(times[2]! - times[0]!).toBeLessThan(60_000); // the first three go out at once
+    expect(times[3]! - times[0]!).toBeGreaterThanOrEqual(60_000); // the fourth waits for the minute to pass
+    // a 429 (another run shares the account): one wait, one more try
+    let n = 0;
+    const flaky = createDiscoveryPageReader({
+      apiKey: "k", clock, assertPublic: async () => undefined,
+      fetch: fetchLike,
+      fetchPage: async (u) => {
+        if (++n === 1) throw new ResearchFetchError("FETCH_FAILED", "429", { url: u, status: 429 });
+        return { markdown: "ok page text", status: 200, finalUrl: u } as never;
+      },
+    });
+    const before = t;
+    expect("text" in (await flaky.read("https://flaky.example"))).toBe(true);
+    expect(t - before).toBeGreaterThanOrEqual(30_000);
   });
 
   it("a normal page never asks for llms.txt, and /about and /contact are read as themselves", async () => {

@@ -62,14 +62,14 @@ export interface RunDiscoveryOptions {
   isCancelled?: () => boolean | Promise<boolean>;
   /** The fewest matched criteria a company needs to be shortlisted. Default MIN_MATCHED_CRITERIA (3); lower only in tests. */
   minMatchedCriteria?: number;
-  /** The longest the whole homepage phase may take, in milliseconds (default HOMEPAGE_BUDGET_MS = 150 seconds). Past it no more pages are read; the rest count as not read. */
+  /** The longest the whole homepage phase may take, in milliseconds (default HOMEPAGE_BUDGET_MS = 240 seconds). Past it no more pages are read; the rest count as not read. */
   homepageBudgetMs?: number;
   /** The clock for the budget (tests). Default Date.now. */
   now?: () => number;
 }
 
 /** The overall budget of the homepage phase. */
-export const HOMEPAGE_BUDGET_MS = 150_000; // raised from 90 s on 2026-12-03: a real run read only 13 of 25 pages before the time ran out (each read takes about 7 s)
+export const HOMEPAGE_BUDGET_MS = 240_000; // 90 s -> 150 s -> 240 s on 2026-12-03: the Firecrawl plan allows 10 scrapes a minute, so 25 reads need about 150 s of pacing
 
 /** Homepage reads stop after this many failures in a row (a site that blocks us, a network that is down). */
 export const MAX_CONSECUTIVE_PAGE_FAILURES = 8; // raised from 3 to 5 and to 8 on 2026-12-03 (a real run stopped after 10 of 25 reads); robots and bot walls do not count

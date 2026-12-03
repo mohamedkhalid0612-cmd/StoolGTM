@@ -1353,3 +1353,9 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 - Cause: `createDiscoveryPageReader` always rewrote the requested URL to the homepage ("the homepage only"), and all its reads shared the 25 page cap, which the 25 homepage reads had already used.
 - Fix: the reader reads exactly `/about` or `/contact` of the same host when asked, with their own cap (30). Test added.
 - Prevent: a reader contract test per path it is asked for, not only for the homepage.
+
+### ERR-CO-0xx: Firecrawl 429 after the 10th read of a minute made pages "could not be read" and stopped searches early (found 2026-12-03)
+- Symptom: contact check showed "page could not be read" for sites that scrape fine by hand; searches showed 15 companies, sometimes 10 of 25 homepages read.
+- Cause: the Firecrawl plan allows 10 scrapes per minute (429 body: "Consumed (req/min): 11, Remaining 0", Retry-After about 45 s). The reader paced 1 request per second, so every read after the 10th in a minute failed; 429 is never retried by the fetcher by design.
+- Fix: the discovery reader keeps a rolling-minute allowance (FIRECRAWL_SCRAPES_PER_MINUTE, default 10), waits once after a 429; homepage budget 240 s, contact check budget 300 s.
+- Prevent: read the plan's rate limit before choosing a request pace; treat 429 as "slow down", not "site failed".
