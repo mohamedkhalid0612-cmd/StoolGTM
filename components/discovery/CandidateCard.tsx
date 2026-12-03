@@ -1,7 +1,7 @@
 import { Check, ExternalLink, Minus, RotateCcw, X } from "lucide-react";
 import type { Candidate } from "@/lib/contracts/discovery";
 import { cx } from "@/lib/ui/cx";
-import { fitChips, fitCountText, gateResultLabel, safeHttpUrl, sourceHost } from "@/lib/ui/discovery";
+import { fitChips, fitCountText, removalReason, gateResultLabel, safeHttpUrl, sourceHost } from "@/lib/ui/discovery";
 import { Button } from "@/components/ui/Button";
 
 /**
@@ -77,6 +77,7 @@ export function CandidateCard({
               ))}
             </ul>
             <p className="text-xs text-muted-aa">{fitCountText(c)}</p>
+            {removalReason(c) ? <p className="text-xs font-medium text-ink">{removalReason(c)}</p> : null}
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">

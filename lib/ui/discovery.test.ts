@@ -16,6 +16,7 @@ import {
   keptCount,
   pollDelayMs,
   previewQueries,
+  removalReason,
   researchStartedText,
   runsLeft,
   safeHttpUrl,
@@ -241,5 +242,20 @@ describe("mock discovery routes follow the contract", () => {
     const failed = await api.getDiscovery();
     expect(discoverView(failed, true)).toBe("failed");
     expect(failed.run?.message).toBeTruthy();
+  });
+});
+
+describe("removalReason (CR-009)", () => {
+  const f = (criterion: "contact" | "laya", value: string, matched: boolean) => ({ criterion, value, matched, via: "homepage" as const });
+  it("says why the contact check removed a company, with the Laya estimate as information only", () => {
+    expect(removalReason({ removed: false, fit: [f("contact", "none found", false)] })).toBeNull();
+    expect(removalReason({ removed: true, fit: [f("contact", "none found", false), f("laya", "12% reachable (model estimate)", false)] })).toBe(
+      "Removed by the contact check: no contact page, company email or phone was found on its homepage or contact page. 12% reachable (model estimate): shown for information, it did not decide.",
+    );
+    expect(removalReason({ removed: true, fit: [f("contact", "page could not be read", false)] })).toMatch(/could not be read/);
+  });
+  it("a company removed by the client, or one that had a contact route, is 'Removed by you'", () => {
+    expect(removalReason({ removed: true, fit: [] })).toBe("Removed by you.");
+    expect(removalReason({ removed: true, fit: [f("contact", "email", true)] })).toBe("Removed by you.");
   });
 });

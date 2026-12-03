@@ -89,11 +89,27 @@ export interface FitChip {
 export function fitChips(c: Pick<Candidate, "fit">): FitChip[] {
   return c.fit.map((f) => ({
     key: `${f.criterion}-${f.value}`,
-    label: `${CRITERION_LABEL[f.criterion]} ${f.matched ? "matched" : "not matched"}`,
+    // the contact check and the Laya estimate say what they found instead of "matched" (they are not counted criteria)
+    label: f.criterion === "contact" || f.criterion === "laya" ? `${CRITERION_LABEL[f.criterion]}: ${f.value}` : `${CRITERION_LABEL[f.criterion]} ${f.matched ? "matched" : "not matched"}`,
     matched: f.matched,
     seen: f.matched ? (f.via === "homepage" ? "seen on their homepage" : "seen in the search result") : null,
     value: f.value,
   }));
+}
+
+/**
+ * Why a company is shown as removed (CR-009), or null when it is not removed. A company the contact check removed says what the check found (no route, or pages
+ * that could not be read) and adds the Laya estimate when there is one, labelled as an estimate that did not decide. Otherwise the client removed it.
+ */
+export function removalReason(c: Pick<Candidate, "fit" | "removed">): string | null {
+  if (!c.removed) return null;
+  const contact = c.fit.find((f) => f.criterion === "contact");
+  if (!contact || contact.matched) return "Removed by you.";
+  const laya = c.fit.find((f) => f.criterion === "laya");
+  const why = contact.value === "page could not be read"
+    ? "its website could not be read (blocked or not allowed for automated reading), so no contact route could be confirmed"
+    : "no contact page, company email or phone was found on its homepage or contact page";
+  return `Removed by the contact check: ${why}.${laya ? ` ${laya.value.charAt(0).toUpperCase()}${laya.value.slice(1)}: shown for information, it did not decide.` : ""}`;
 }
 
 /** "2 of 3 criteria matched": the counts the server computed, never a free-form score. */
