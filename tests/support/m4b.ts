@@ -286,12 +286,15 @@ export function candidateProblems(c: Candidate, opts: { icpHasSize?: boolean } =
   if (c.quote.trim().length < 10) out.push(`${at}: no quote`);
   if (c.quote.length > 500) out.push(`${at}: quote is ${c.quote.length} characters (maximum 500)`);
   if (/<[a-z][^>]*>/i.test(c.quote)) out.push(`${at}: the quote contains markup (it must be plain text)`);
-  const matched = c.fit.filter((f) => f.matched).length;
-  if (c.checked_count !== c.fit.length) out.push(`${at}: checked_count ${c.checked_count} but ${c.fit.length} fit items`);
+  // CR-009: the contact and laya rows are shown beside the criteria but are not counted in matched_count / checked_count
+  const scored = c.fit.filter((f) => f.criterion !== "contact" && f.criterion !== "laya");
+  const matched = scored.filter((f) => f.matched).length;
+  if (c.checked_count !== scored.length) out.push(`${at}: checked_count ${c.checked_count} but ${scored.length} criteria items`);
   if (c.matched_count !== matched) out.push(`${at}: matched_count ${c.matched_count} but ${matched} fit items matched`);
-  if (c.fit_score !== round2(matched / Math.max(1, c.fit.length))) out.push(`${at}: fit_score ${c.fit_score} is not matched/checked (${matched}/${c.fit.length}) rounded to 2 decimals`);
-  if (!c.fit.some((f) => (f.criterion === "industry" || f.criterion === "country") && f.matched)) out.push(`${at}: neither the industry nor the country matched (a size-only match is not enough)`);
-  if (matched < 3) out.push(`${at}: only ${matched} criteria matched (at least 3 are required, owner request 2026-12-01)`);
+  if (c.fit_score !== round2(matched / Math.max(1, scored.length))) out.push(`${at}: fit_score ${c.fit_score} is not matched/checked (${matched}/${scored.length}) rounded to 2 decimals`);
+  if (!scored.some((f) => (f.criterion === "industry" || f.criterion === "country") && f.matched)) out.push(`${at}: neither the industry nor the country matched (a size-only match is not enough)`);
+  // owner request 2026-12-03: the list is filled to 25 with partial matches, so one matched criterion is the floor (3 for a strong match)
+  if (matched < 1) out.push(`${at}: no criterion matched`);
   if ((opts.icpHasSize ?? true) === false && c.fit.some((f) => f.criterion === "size")) out.push(`${at}: a size criterion appears but the ICP states no size range`);
   const criteria = c.fit.map((f) => f.criterion);
   if (new Set(criteria).size !== criteria.length) out.push(`${at}: a criterion is listed twice`);
@@ -305,9 +308,12 @@ export function rankProblems(cands: readonly Candidate[]): string[] {
   if (cands.length > SHORTLIST_SIZE) out.push(`${cands.length} candidates, the cap is ${SHORTLIST_SIZE}`);
   const sorted = [...cands].sort((a, b) => a.rank - b.rank);
   sorted.forEach((c, i) => { if (c.rank !== i + 1) out.push(`ranks are not 1..${cands.length} without gaps (position ${i + 1} has rank ${c.rank})`); });
+  const strong = (c: Candidate) => c.matched_count >= 3 && !c.fit.some((f) => f.criterion === "contact" && !f.matched);
   for (let i = 1; i < sorted.length; i++) {
     const p = sorted[i - 1];
     const q = sorted[i];
+    if (strong(q) && !strong(p)) out.push(`#${q.rank} ${q.domain} is a strong match but ranks below the partial match #${p.rank} ${p.domain}`);
+    if (strong(p) !== strong(q)) continue; // strong matches come first; the score order holds within each group
     if (q.fit_score > p.fit_score) out.push(`#${q.rank} ${q.domain} (score ${q.fit_score}) ranks below #${p.rank} ${p.domain} (score ${p.fit_score})`);
     else if (q.fit_score === p.fit_score && q.matched_count > p.matched_count) out.push(`#${q.rank} ${q.domain} has more matches than #${p.rank} ${p.domain} at the same score`);
   }
