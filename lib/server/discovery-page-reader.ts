@@ -62,8 +62,8 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
   let extraReads = 0;
   const llmsCache = new Map<string, string | null>(); // one llms.txt request per company per run
 
-  /** The fallback: only after the page was stopped by robots.txt or a block, and only if robots.txt allows /llms.txt. */
-  const llmsFallback = async (host: string, robots: RobotsPolicy, stopped: "ROBOTS" | "BLOCKED"): Promise<PageReadResult> => {
+  /** The fallback: only after the page was stopped by robots.txt, a block or a failed read, and only if robots.txt allows /llms.txt. */
+  const llmsFallback = async (host: string, robots: RobotsPolicy, stopped: "ROBOTS" | "BLOCKED" | "FAILED"): Promise<PageReadResult> => {
     if (!llmsCache.has(host)) {
       await limiter.acquire(host);
       llmsCache.set(host, await fetchLlmsTxt(host, { fetch: o.fetch, robots }));
@@ -114,7 +114,7 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
           if (e.code === "DOMAIN_REDIRECT") return { skipped: "BLOCKED" };
           if (e.code === "ROBOTS_DISALLOWED") return { skipped: "ROBOTS" };
         }
-        return { skipped: "FAILED" }; // nothing about the error (URL, text) is kept
+        return llmsFallback(host, robots, "FAILED"); // the page could not be read (timeout, provider error): llms.txt if robots.txt allows it. Nothing about the error is kept
       }
     },
   };

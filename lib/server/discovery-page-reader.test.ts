@@ -84,6 +84,12 @@ describe("homepage reader", () => {
     expect(s.calls.some((c) => c.url.endsWith("/llms.txt"))).toBe(false);
   });
 
+  it("a page that could not be read at all (provider error, timeout): llms.txt is tried when robots.txt allows it", async () => {
+    const llms = ["# Acme Dental", "> Dental clinics in Leeds, phone +44 113 496 0000."].join("\n");
+    expect(await reader(stub({ scrape: () => ({ status: 500 }), llms })).read("https://acme-dental.example")).toMatchObject({ via: "llms.txt" });
+    expect(await reader(stub({ scrape: () => "throw", llms }), { fetchPage: undefined }).read("https://acme-dental.example")).toMatchObject({ via: "llms.txt" });
+  });
+
   it("a normal page never asks for llms.txt, and /about and /contact are read as themselves", async () => {
     const s = stub();
     const rd = reader(s);
