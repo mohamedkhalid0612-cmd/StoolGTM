@@ -16,7 +16,7 @@ describe("discovery contract (CR-006, D-16, D-17)", () => {
   });
   it("the shortlist is capped and the daily allowance is fixed", () => {
     expect(SHORTLIST_SIZE).toBe(25);
-    expect(DISCOVERY_RUNS_PER_DAY).toBe(10);
+    expect(DISCOVERY_RUNS_PER_DAY).toBe(25);
     expect(Candidate.safeParse({ ...candidate, rank: 26 }).success).toBe(false);
     expect(DiscoveryState.safeParse({ run: null, candidates: [], runs_today: 0, runs_per_day: 4, stale: false }).success).toBe(false);
   });
