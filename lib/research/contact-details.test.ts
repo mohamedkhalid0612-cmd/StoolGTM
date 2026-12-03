@@ -41,6 +41,12 @@ describe("extractContactDetails", () => {
     expect(by(d, "contact_page")).toHaveLength(1);
   });
 
+  it("finds a contact link that wraps an image (dnb.co.in footer)", () => {
+    const md = "[![](https://www.dnb.co.in/images/mail-icon.png)Contact us](https://www.dnb.co.in/contact-us)";
+    const d = extractContactDetails(md, "www.dnb.co.in", "https://www.dnb.co.in/");
+    expect(by(d, "contact_page")[0]?.value).toBe("https://www.dnb.co.in/contact-us");
+  });
+
   it("skips contact links to other sites and returns nothing for empty text", () => {
     expect(by(extractContactDetails("[Contact](https://evil.example/contact)", "a.example", "https://a.example/"), "contact_page")).toHaveLength(0);
     expect(extractContactDetails("", "a.example", "https://a.example/")).toEqual([]);

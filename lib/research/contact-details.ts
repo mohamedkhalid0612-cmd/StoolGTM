@@ -35,6 +35,8 @@ const PLUS_PHONE_RE = /\+\d[\d\s().-]{7,}\d/g;
 const LINK_RE = /\[([^\]]{0,120})\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
 const CONTACT_TEXT = /\b(contact(?: us| sales| page)?|get in touch|reach us|talk to (?:us|sales)|enquir(?:y|ies)|book a (?:call|demo))\b/i;
 
+const IMG_RE = /!\[[^\]]*\]\([^)]*\)/g;
+
 const MAX_PER_KIND = 3;
 
 const cut = (line: string, value: string): string => {
@@ -121,8 +123,8 @@ export function extractContactDetails(markdown: string, domain: string, pageUrl:
       add({ field: "contact_phone", value: v, claim: `Company phone: ${v}`, snippet: cut(line, v) });
     }
 
-    // the contact page: a link on this site whose text says contact; /contact paths first
-    for (const m of line.matchAll(LINK_RE)) {
+    // the contact page: a link on this site whose text says contact; /contact paths first (images inside a link are dropped first: [![](logo.png)Contact us](/contact-us))
+    for (const m of line.replace(IMG_RE, "").matchAll(LINK_RE)) {
       const text = m[1] ?? "";
       if (!CONTACT_TEXT.test(text) && !/\/contact/i.test(m[2] ?? "")) continue;
       let u: URL;
