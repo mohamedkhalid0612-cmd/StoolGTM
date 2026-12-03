@@ -59,6 +59,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-049 | Scripted edits with non-raw Python strings turned backslash-n into real newlines (three times) | Discovery / process | #process #python |
 | ERR-CO-050 | Research showed "Restricted, blocked by robots.txt" for dnb.co.in: the bare name times out, only www answers | Research pipeline | #research #robots #www |
 | ERR-CO-051 | Server restarted without the real-mode settings: research stayed Queued and nothing picked it up | Process / deploy | #process #env #queue |
+| ERR-CO-053 | Run ended RESEARCHED with no findings: extraction not enabled, restart missed STOOL_ALLOW_DEV_PROVIDERS | Process / deploy | #process #env #extraction |
 | ERR-CO-052 | A merge replaced the Discover polish (summary infographic, filter tiles) with an inline rewrite; owner's UI "disappeared" | Frontend merge | #merge #ui |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
@@ -788,6 +789,18 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | `.env` has AI_PROVIDER=mock and FETCH_PROVIDER=mock, and `next start` runs with NODE_ENV=production, which selects the queue dispatcher that no local worker consumes. I restarted with only `--env-file=.env`. |
 | Fix | Restart with AI_PROVIDER=claude-code RUN_DISPATCHER=inprocess DISCOVERY_PROVIDER=firecrawl DISCOVERY_ALLOW_REAL=1 LAYA_PROVIDER=http LAYA_URL=http://127.0.0.1:8765 (saved in memory). The run already queued must be cancelled and started again. |
 | Prevention | Use the saved command after every rebuild and open a real page to check a run starts. |
+
+### ERR-CO-053: Run finished RESEARCHED with no findings: extraction not enabled (restart missing STOOL_ALLOW_DEV_PROVIDERS)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | CR-010 |
+| Reported by | Owner (company page: "Nothing researched yet", only Public sources shown) |
+| Tags | #process #env #extraction |
+| Symptom | Dnb run status RESEARCHED, pages read, but no findings, no score, no contact details. Stored run message: "Findings are not extracted yet: extraction is not enabled in this version." |
+| Root cause | Follow-up to ERR-CO-051. My second restart command set AI_PROVIDER=claude-code but not STOOL_ALLOW_DEV_PROVIDERS=1; `resolveBatchExtractor` returns null in a production build without it, so the pipeline ran with no extractor. |
+| Fix | Restart command now includes STOOL_ALLOW_DEV_PROVIDERS=1 (memory note updated). The company must be researched again. |
+| Prevention | After a restart, run one real research and confirm the run message and that an AI task appears (`npm run ai:tasks -- list`). A run that says "extraction is not enabled" is a server setting problem, never a result. |
 
 ### ERR-CO-052: A merge replaced the Discover polish with an inline rewrite
 | Field | Value |
