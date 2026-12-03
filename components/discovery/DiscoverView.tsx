@@ -17,6 +17,7 @@ import {
   discoverView,
   keptCount,
   CRITERIA_FILTERS,
+  contactSummary,
   funnelParts,
   criterionCounts,
   filterCandidates,
@@ -36,6 +37,7 @@ import {
 import { NICHE_SPECIFIC_HINT, isBroadNiche, isProgressGateMessage } from "@/lib/ui/niche";
 import { cx } from "@/lib/ui/cx";
 import { Button } from "@/components/ui/Button";
+import { ContactPanel } from "./ContactPanel";
 import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
@@ -393,9 +395,18 @@ export function DiscoverView() {
                             <b className="text-[15px]">Check who can be reached</b>
                             <span className="text-sm text-muted-aa">Looks for a contact page, email or phone on each company&apos;s own site. No new search. You can bring a company back.</span>
                             <span>
-                              <Button className="mt-1.5" disabled={reachBusy} onClick={checkReach}>
+                              <Button className="mt-1.5" disabled={reachBusy} aria-busy={reachBusy} onClick={checkReach}>
+                                {reachBusy ? <LoaderCircle aria-hidden className="size-4 animate-spin" /> : <Mail aria-hidden className="size-4" />}
                                 {reachBusy ? "Checking contact routes…" : "Check contact routes"}
                               </Button>
+                              {reachBusy ? (
+                                <span role="status" className="mt-2.5 flex flex-col gap-1.5">
+                                  <span aria-hidden className="relative block h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-line">
+                                    <span className="absolute inset-y-0 w-1/3 animate-[reach-slide_1.2s_ease-in-out_infinite] rounded-full bg-secondary" />
+                                  </span>
+                                  <span className="text-xs text-muted-aa">Reading each company&apos;s own site, one at a time. This can take a minute or two.</span>
+                                </span>
+                              ) : null}
                             </span>
                           </div>
                         </div>
@@ -420,6 +431,7 @@ export function DiscoverView() {
                     ) : null}
                   </section>
                 )}
+                {contactSummary(candidates).checked > 0 ? <ContactPanel summary={contactSummary(candidates)} total={candidates.length} /> : null}
                 <Card aria-labelledby="queries-h" className="space-y-4">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h2 id="queries-h" className="text-[17px] font-semibold">

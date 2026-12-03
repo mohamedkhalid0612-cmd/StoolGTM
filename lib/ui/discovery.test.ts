@@ -6,6 +6,7 @@ import { createHandlers } from "./mocks/handlers";
 import { createMockDb } from "./mocks/state";
 import { seedM4b } from "./mocks/discovery";
 import {
+  contactSummary,
   CAP_MESSAGE,
   confirmOutcome,
   countsLines,
@@ -257,5 +258,24 @@ describe("removalReason (CR-009)", () => {
   it("a company removed by the client, or one that had a contact route, is 'Removed by you'", () => {
     expect(removalReason({ removed: true, fit: [] })).toBe("Removed by you.");
     expect(removalReason({ removed: true, fit: [f("contact", "email", true)] })).toBe("Removed by you.");
+  });
+});
+
+describe("contactSummary (the contact panel)", () => {
+  const withContact = (id: string, value: string, matched: boolean, over: Partial<Candidate> = {}) =>
+    cand({ id, name: id, fit: [{ criterion: "contact", value, matched, via: "homepage" }, { criterion: "laya", value: "61% reachable (model estimate)", matched: true }], ...over });
+  it("lists the companies that can be contacted and counts the rest", () => {
+    const s = contactSummary([
+      withContact("a", "email, phone", true),
+      withContact("b", "contact page", true, { removed: true }),
+      withContact("c", "none found", false),
+      withContact("d", "page could not be read", false, { removed: true }),
+      cand({ id: "e" }),
+    ]);
+    expect(s).toMatchObject({ checked: 4, unconfirmed: 1, removed: 2 });
+    expect(s.reachable).toEqual([{ id: "a", name: "a", domain: "acme.example", routes: "email, phone", laya: "61% reachable (model estimate)", viaLlms: false }]);
+  });
+  it("has nothing checked when no company has a contact row", () => {
+    expect(contactSummary([cand()]).checked).toBe(0);
   });
 });

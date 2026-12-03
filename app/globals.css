@@ -93,3 +93,12 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Indeterminate progress bar of the contact check (slides across, stays still for people who prefer reduced motion) */
+@keyframes reach-slide {
+  0% { left: -35%; }
+  100% { left: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-\[reach-slide_1\.2s_ease-in-out_infinite\] { animation: none; left: 0; }
+}

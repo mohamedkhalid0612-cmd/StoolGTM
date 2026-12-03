@@ -325,3 +325,27 @@ export function pollDelayMs(attempt: number): number {
 
 /** A search that has been running this long is probably stuck; the page says so and offers to look again. */
 export const SEARCH_TAKES_LONG_MS = 3 * 60 * 1000;
+
+/** After the contact check: who can be reached, from the contact rows the server stored (code check on the company's own pages, never a guess). */
+export interface ContactSummary {
+  /** Companies that have a contact row at all (the check ran for them). */
+  checked: number;
+  reachable: Array<{ id: string; name: string; domain: string; routes: string; laya: string | null; viaLlms: boolean }>;
+  /** Checked, not removed by you or the check, but no route confirmed. */
+  unconfirmed: number;
+  removed: number;
+}
+export function contactSummary(candidates: Candidate[]): ContactSummary {
+  const out: ContactSummary = { checked: 0, reachable: [], unconfirmed: 0, removed: 0 };
+  for (const c of candidates) {
+    const contact = c.fit.find((f) => f.criterion === "contact");
+    if (!contact) continue;
+    out.checked++;
+    if (c.removed) out.removed++;
+    if (contact.matched && !c.removed) {
+      const laya = c.fit.find((f) => f.criterion === "laya");
+      out.reachable.push({ id: c.id, name: c.name, domain: c.domain, routes: contact.value, laya: laya ? laya.value : null, viaLlms: contact.via === "llms" });
+    } else if (!contact.matched && !c.removed) out.unconfirmed++;
+  }
+  return out;
+}
