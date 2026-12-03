@@ -18,6 +18,7 @@ import { useSession } from "@/components/shell/SessionProvider";
 import { ResearchPanel } from "@/components/research/ResearchPanel";
 import { PublicSourcesPanel } from "@/components/research/PublicSourcesPanel";
 import { EvidencePanel } from "@/components/evidence/EvidencePanel";
+import { CompanyContactDetails } from "@/components/evidence/CompanyContactDetails";
 import { PlainNotes } from "./PlainNotes";
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -189,6 +190,8 @@ export function CompanyDetailView({ id }: { id: string }) {
             <h2 id="contacts-heading" className="text-lg">
               Contacts
             </h2>
+            <CompanyContactDetails companyId={company.id} status={company.status} />
+            <h3 className="pt-2 text-base font-medium text-ink">From your list</h3>
             <p className="text-sm text-muted-aa">Only contacts from your own list. We do not guess or look up email addresses, and we never mark an address as verified.</p>
             {company.contacts.length === 0 ? (
               <p className="text-sm text-muted-aa">No contact was given for this company.</p>

@@ -10,7 +10,6 @@ import { Card } from "@/components/ui/Card";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
 import { useSession } from "@/components/shell/SessionProvider";
 import { ConflictResolution } from "./ConflictResolution";
-import { ContactDetailsCard } from "./ContactDetailsCard";
 import { FindingsList, InjectionBanner } from "./FindingsList";
 import { ScoreCard } from "./ScoreCard";
 
@@ -103,8 +102,6 @@ export function EvidencePanel({ company, onCompanyChanged }: { company: CompanyD
               }}
             />
           ) : null}
-
-          <ContactDetailsCard findings={allFindings} />
 
           <section aria-labelledby="findings-heading" className="space-y-3">
             <h3 id="findings-heading" className="text-base font-medium text-ink">

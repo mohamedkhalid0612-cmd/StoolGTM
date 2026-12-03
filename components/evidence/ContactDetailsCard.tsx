@@ -17,10 +17,10 @@ export function ContactDetailsCard({ findings }: { findings: readonly FindingVie
   return (
     <section aria-labelledby="contact-details-heading" className="space-y-3">
       <h3 id="contact-details-heading" className="text-base font-medium text-ink">
-        Contact details
+        From their website
       </h3>
       {rows.length === 0 ? (
-        <p className="text-sm text-muted-aa">No public contact details were found on the pages we read. That is a result, not an error.</p>
+        <p className="text-sm text-muted-aa">No company contact details from their website yet. They appear after the company is researched, if the site publishes any.</p>
       ) : (
         <ul className="grid gap-2.5 sm:grid-cols-2">
           {rows.map((r) => (
