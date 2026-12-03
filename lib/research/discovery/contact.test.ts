@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ctx } from "./test-helpers";
-import { detectContact, redactForModel } from "./contact";
+import { checkReachability, detectContact, redactForModel } from "./contact";
 import { runDiscovery as runDiscoveryFilled } from "./run";
 import type { PageReader } from "./homepage";
 /** The strict rules under test (the 3-criteria mechanic stays in the code, the contract minimum is now 1): these tests pass fillShortlist: false and minMatchedCriteria: 3; the fill to 25 has its own tests (fill.test.ts). */
@@ -52,5 +52,20 @@ describe("runDiscovery: contact route and Laya estimate", () => {
     const laya = o.candidates.flatMap((c) => c.fit.filter((f) => f.criterion === "laya"));
     expect(laya).toHaveLength(1);
     expect(laya[0]).toMatchObject({ matched: false, value: "20% reachable (model estimate)" });
+  });
+});
+
+describe("checkReachability reads the whole homepage (footer) before /contact", () => {
+  it("finds a footer email that the main-content read dropped, and reads /contact only if the footer shows nothing", async () => {
+    const calls: string[] = [];
+    const reader = {
+      read: async (u: string) => (calls.push(`read ${u}`), { text: "Welcome to our company. We make printers." }),
+      readFull: async (u: string) => (calls.push(`full ${u}`), { text: "Welcome. Footer: sales@printers.example" }),
+    };
+    const r = await checkReachability("https://printers.example/", reader);
+    expect(r.contact).toEqual(["email"]);
+    expect(calls).toEqual(["read https://printers.example/", "full https://printers.example/"]); // /contact not needed
+    const none = { read: async () => ({ text: "Welcome." }), readFull: async () => ({ text: "Welcome." }) };
+    expect((await checkReachability("https://printers.example/", none)).contact).toEqual([]);
   });
 });

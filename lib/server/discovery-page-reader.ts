@@ -29,10 +29,12 @@ export type PageReadResult = { text: string; via?: "llms.txt" } | { skipped: "RO
 
 export interface PageReader {
   read(url: string): Promise<PageReadResult>;
+  /** Same page, but with header and footer (the main-content read drops them and most contact details sit there). Used by the contact check only. */
+  readFull?(url: string): Promise<PageReadResult>;
 }
 
 /** /about and /contact reads one reader may make (the run asks for at most 15 + 15). */
-export const MAX_FOLLOW_UP_READS = 30;
+export const MAX_FOLLOW_UP_READS = 60;
 
 /** The most characters of one page the logic ever sees. */
 export const PAGE_TEXT_MAX = 20_000;
@@ -50,6 +52,8 @@ export interface DiscoveryPageReaderOptions {
   assertPublic?: (host: string) => Promise<void>;
   /** Replaces the Firecrawl fetcher (tests). */
   fetchPage?: PageFetcher;
+  /** Replaces the full-page Firecrawl fetcher (tests). */
+  fetchFullPage?: PageFetcher;
   /** The plan's Firecrawl allowance, scrapes per rolling minute (the real account allows 10: with more, every extra call is a 429). Default: no limit (tests). */
   scrapesPerMinute?: number;
 }
@@ -72,6 +76,7 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
     }
     sent.push(clock.now());
   };
+  const fetchFull = o.fetchFullPage ?? (o.fetchPage ? o.fetchPage : createFirecrawlFetcher({ apiKey: o.apiKey, fetch: o.fetch, fullPage: true, ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}) }));
   let reads = 0;
   let extraReads = 0;
   const preferred = new Map<string, string>(); // host that did not answer -> its www / bare twin that did
@@ -87,8 +92,7 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
     return text ? { text: text.slice(0, PAGE_TEXT_MAX), via: "llms.txt" } : { skipped: stopped };
   };
 
-  return {
-    async read(url: string): Promise<PageReadResult> {
+  const doRead = async (url: string, full: boolean): Promise<PageReadResult> => {
       let host = hostOf(url);
       if (!host || !getRegistrableDomain(host)) return { skipped: "FAILED" };
       host = preferred.get(host) ?? host;
@@ -126,7 +130,7 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
       if (robots.disallowAll || !robots.isAllowed(homepageAt)) return llmsFallback(host, robots, "ROBOTS");
 
       // cost caps: no request beyond the allowed pages (homepages and the two follow-up reads are counted apart)
-      if (followUp) {
+      if (followUp || full) {
         if (extraReads >= MAX_FOLLOW_UP_READS) return { skipped: "FAILED" };
         extraReads++;
       } else {
@@ -138,16 +142,19 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
         await waitForAllowance();
         let page;
         try {
-          page = await fetchPage(homepageAt);
+          page = await (full ? fetchFull : fetchPage)(homepageAt);
         } catch (e) {
           // 429 = the plan's per-minute allowance is used up (our own pacing was not enough, e.g. another run shares the account): wait once, then try again
           if (e instanceof ResearchFetchError && e.code === "FETCH_FAILED" && (e.details as { status?: number } | undefined)?.status === 429) {
             await clock.sleep(30_000);
             await waitForAllowance();
-            page = await fetchPage(homepageAt);
+            page = await (full ? fetchFull : fetchPage)(homepageAt);
           } else throw e;
         }
-        return { text: page.markdown.slice(0, PAGE_TEXT_MAX) };
+        // a full page keeps its END too: the footer, where the contact details usually are, would be cut off by a plain head cut
+        const md = page.markdown;
+        return { text: full && md.length > PAGE_TEXT_MAX ? `${md.slice(0, PAGE_TEXT_MAX / 2)}
+${md.slice(-(PAGE_TEXT_MAX / 2 - 1))}` : md.slice(0, PAGE_TEXT_MAX) };
       } catch (e) {
         if (e instanceof ResearchFetchError) {
           if (e.code === "RESTRICTED") return llmsFallback(host, robots, "BLOCKED"); // a block of automated reading: llms.txt if robots.txt allows it
@@ -156,6 +163,6 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
         }
         return llmsFallback(host, robots, "FAILED"); // the page could not be read (timeout, provider error): llms.txt if robots.txt allows it. Nothing about the error is kept
       }
-    },
   };
+  return { read: (u) => doRead(u, false), readFull: (u) => doRead(u, true) };
 }

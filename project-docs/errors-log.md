@@ -1359,3 +1359,9 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 - Cause: the Firecrawl plan allows 10 scrapes per minute (429 body: "Consumed (req/min): 11, Remaining 0", Retry-After about 45 s). The reader paced 1 request per second, so every read after the 10th in a minute failed; 429 is never retried by the fetcher by design.
 - Fix: the discovery reader keeps a rolling-minute allowance (FIRECRAWL_SCRAPES_PER_MINUTE, default 10), waits once after a 429; homepage budget 240 s, contact check budget 300 s.
 - Prevent: read the plan's rate limit before choosing a request pace; treat 429 as "slow down", not "site failed".
+
+### ERR-CO-0xx: Contact check said "none found" for sites with contact details in the footer (in.sharp), found 2026-12-03
+- Symptom: in.sharp (email and phone in its footer, a contact page at /b2b/contact-us/) was removed by the contact check.
+- Cause: the scrape asks Firecrawl for the main content only (`onlyMainContent: true`), which drops header and footer; /contact does not exist on every site; the 20,000-character head cut also dropped long pages' footers.
+- Fix: the contact check reads the whole homepage (`readFull`, header and footer, head and tail kept) before /contact. Only the contact check does this; discovery matching still uses the main content.
+- Prevent: when a check says "none found", look at the raw page once before trusting it.

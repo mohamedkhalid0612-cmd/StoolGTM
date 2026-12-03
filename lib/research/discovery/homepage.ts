@@ -30,6 +30,8 @@ export type PageReadResult = { text: string; via?: "llms.txt" } | { skipped: Pag
  */
 export interface PageReader {
   read(url: string): Promise<PageReadResult>;
+  /** The same page with its header and footer, where most contact details are. Optional: a reader without it is used as before. */
+  readFull?(url: string): Promise<PageReadResult>;
 }
 
 /** Words that name the people of a country, for the countries search is most likely to run in. */

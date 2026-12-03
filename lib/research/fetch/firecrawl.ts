@@ -56,8 +56,9 @@ export interface ScrapeRequestBody {
   proxy: typeof FIRECRAWL_PROXY;
 }
 
-export function buildScrapeRequest(url: string, timeoutMs: number): ScrapeRequestBody {
-  return { url, formats: ["markdown"], onlyMainContent: true, timeout: timeoutMs, proxy: FIRECRAWL_PROXY };
+/** `fullPage`: also the page's header and footer (where contact details usually are). Only the contact check asks for it. */
+export function buildScrapeRequest(url: string, timeoutMs: number, fullPage = false): ScrapeRequestBody {
+  return { url, formats: ["markdown"], onlyMainContent: !fullPage, timeout: timeoutMs, proxy: FIRECRAWL_PROXY };
 }
 
 /** Configuration test hook (FR-RES-3): throws unless the request uses the basic proxy and the scrape endpoint. */
@@ -94,6 +95,8 @@ export interface FirecrawlOptions {
   isCancelled?: () => boolean | Promise<boolean>;
   sleep?: (ms: number) => Promise<void>;
   retryDelayMs?: number;
+  /** Read the whole page including header and footer (contact check). Default: the main content only. */
+  fullPage?: boolean;
 }
 
 interface RawScrape {
@@ -111,7 +114,7 @@ export function createFirecrawlFetcher(opts: FirecrawlOptions): PageFetcher {
   async function attempt(url: string): Promise<Attempt> {
     if (opts.isCancelled && (await opts.isCancelled())) return { kind: "stop", error: new ResearchFetchError("CANCELLED", "Run cancelled before fetch", { url }) };
 
-    const body = buildScrapeRequest(url, timeoutMs);
+    const body = buildScrapeRequest(url, timeoutMs, opts.fullPage === true);
     assertBasicProxy(FIRECRAWL_SCRAPE_URL, body);
 
     const controller = new AbortController();

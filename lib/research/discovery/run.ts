@@ -336,22 +336,31 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       const home = homepageUrlOf(entry.source_url);
       if (!home) continue;
       reads++;
+      // the main-content read of the homepage drops header and footer, where most contact details sit: read the whole homepage first, then /contact
+      const tries = [opts.pageReader.readFull ? () => opts.pageReader!.readFull!(home) : null, () => opts.pageReader!.read(new URL("/contact", home).toString())];
       let text: string | null = null;
-      try {
-        const res = await opts.pageReader.read(new URL("/contact", home).toString());
-        if ("text" in res && typeof res.text === "string") {
-          text = res.text.slice(0, PAGE_TEXT_MAX);
-          if (res.via === "llms.txt") viaLlms.add(entry);
+      let found: ReturnType<typeof detectContact> = [];
+      for (const attempt of tries) {
+        if (!attempt) continue;
+        try {
+          const res = await attempt();
+          if ("text" in res && typeof res.text === "string") {
+            const t = res.text.slice(0, PAGE_TEXT_MAX);
+            text = t;
+            found = detectContact(t);
+            if (found.length > 0 && res.via === "llms.txt") viaLlms.add(entry);
+          }
+        } catch {
+          // this page could not be read
         }
-      } catch {
-        text = null;
+        if (found.length > 0) break;
       }
       if (text === null) {
         failures++;
         continue;
       }
       failures = 0;
-      contactBy.set(entry, detectContact(text));
+      contactBy.set(entry, found);
     }
   }
 

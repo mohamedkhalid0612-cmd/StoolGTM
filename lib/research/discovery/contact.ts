@@ -52,13 +52,16 @@ export interface ReachabilityCheck {
  */
 export async function checkReachability(
   homeUrl: string,
-  reader: { read(url: string): Promise<{ text?: string; via?: string; skipped?: string } | { skipped: string }> },
+  reader: {
+    read(url: string): Promise<{ text?: string; via?: string; skipped?: string } | { skipped: string }>;
+    readFull?(url: string): Promise<{ text?: string; via?: string; skipped?: string } | { skipped: string }>;
+  },
   estimator?: ReachabilityEstimator,
 ): Promise<ReachabilityCheck> {
   let viaLlms = false;
-  const get = async (url: string): Promise<string | null> => {
+  const get = async (url: string, full = false): Promise<string | null> => {
     try {
-      const res = (await reader.read(url)) as { text?: unknown; via?: unknown };
+      const res = (await (full && reader.readFull ? reader.readFull(url) : reader.read(url))) as { text?: unknown; via?: unknown };
       if (typeof res.text === "string" && res.via === "llms.txt") viaLlms = true;
       return typeof res.text === "string" ? res.text.slice(0, 20_000) : null;
     } catch {
@@ -68,6 +71,11 @@ export async function checkReachability(
   const home = await get(homeUrl);
   if (home === null) return { read: false, contact: [], laya: null };
   let contact = detectContact(home);
+  if (contact.length === 0 && reader.readFull) {
+    // the main-content read drops header and footer, and most contact details sit there: read the whole homepage once
+    const full = await get(homeUrl, true);
+    if (full !== null) contact = detectContact(full);
+  }
   if (contact.length === 0) {
     const page = await get(new URL("/contact", homeUrl).toString());
     if (page !== null) contact = detectContact(page);

@@ -133,6 +133,14 @@ describe("homepage reader", () => {
     expect(t - before).toBeGreaterThanOrEqual(30_000);
   });
 
+  it("readFull asks Firecrawl for the whole page (header and footer); read keeps the main content only", async () => {
+    const s = stub();
+    const rd = createDiscoveryPageReader({ apiKey: "k", fetch: s.fetchLike, clock: instant, assertPublic: async () => undefined });
+    await rd.read("https://acme-dental.example");
+    await rd.readFull!("https://acme-dental.example");
+    expect(s.scrapes().map((c) => c.body!.onlyMainContent)).toEqual([true, false]);
+  });
+
   it("a normal page never asks for llms.txt, and /about and /contact are read as themselves", async () => {
     const s = stub();
     const rd = reader(s);
