@@ -74,7 +74,7 @@ export const FitItem = z.object({
   value: z.string().max(100),
   matched: z.boolean(),
   /** Where the match was seen: the search snippet or the company's own homepage (read once, never stored). Absent on older shortlists. */
-  via: z.enum(["snippet", "homepage"]).optional(),
+  via: z.enum(["snippet", "homepage", "llms"]).optional(),
 });
 export type FitItem = z.infer<typeof FitItem>;
 

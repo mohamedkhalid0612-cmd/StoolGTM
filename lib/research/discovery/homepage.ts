@@ -20,7 +20,8 @@ import { BROAD_HEADS, cleanText, hasPhrase, industryMatcher, industryWords, matc
 export const PAGE_TEXT_MAX = 20000;
 
 export type PageSkipReason = "ROBOTS" | "BLOCKED" | "FAILED";
-export type PageReadResult = { text: string } | { skipped: PageSkipReason };
+/** `via: "llms.txt"`: the page was stopped (robots.txt or a block) and the text is the site's own llms.txt, which its robots.txt allows. */
+export type PageReadResult = { text: string; via?: "llms.txt" } | { skipped: PageSkipReason };
 
 /**
  * Reads the homepage of a company once. `url` is the company's homepage (origin and "/"). The text is the page as markdown, at most PAGE_TEXT_MAX

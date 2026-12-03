@@ -91,7 +91,7 @@ export function fitChips(c: Pick<Candidate, "fit">): FitChip[] {
     // the contact check and the Laya estimate say what they found instead of "matched" (they are not counted criteria)
     label: f.criterion === "contact" || f.criterion === "laya" ? `${CRITERION_LABEL[f.criterion]}: ${f.value}` : `${CRITERION_LABEL[f.criterion]} ${f.matched ? "matched" : "not matched"}`,
     matched: f.matched,
-    seen: f.matched ? (f.via === "homepage" ? "seen on their homepage" : "seen in the search result") : null,
+    seen: f.matched ? (f.via === "homepage" ? "seen on their homepage" : f.via === "llms" ? "seen in their llms.txt file" : "seen in the search result") : null,
     value: f.value,
   }));
 }

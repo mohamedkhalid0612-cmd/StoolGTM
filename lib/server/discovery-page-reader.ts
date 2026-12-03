@@ -3,7 +3,8 @@
  * HOMEPAGE_CHECKS_PER_RUN candidates get their own homepage read). Built from the existing research fetch layer, nothing new on the wire:
  *
  *   1. the host must be a public internet host (our own robots.txt request must not be turned against a private network);
- *   2. robots.txt FIRST: a disallow, a block or an unreadable policy means { skipped: "ROBOTS" } and NO page request;
+ *   2. robots.txt FIRST: a disallow, a block or an unreadable policy means { skipped: "ROBOTS" } and NO page request (the only other thing then asked for is
+ *      the site's own /llms.txt, and only if its robots.txt allows that exact URL: see lib/research/llms.ts);
  *   3. ONE Firecrawl /scrape of the homepage, basic proxy only (`createFirecrawlFetcher` builds and asserts the request), at most one request per
  *      second, the same timeout, block detection (login wall, captcha, 401/403/429 => BLOCKED) and the same-domain redirect rule (=> BLOCKED);
  *   4. any other failure => FAILED. Nothing is thrown: the discovery logic falls back to the snippet for that company.
@@ -19,14 +20,19 @@ import { HOMEPAGE_CHECKS_PER_RUN } from "@/lib/contracts";
 import { getRegistrableDomain, hostOf } from "@/lib/research/domain";
 import { createFirecrawlFetcher, FIRECRAWL_SCRAPE_URL, ResearchFetchError, type PageFetcher } from "@/lib/research/fetch/firecrawl";
 import { DomainRateLimiter, systemClock, type Clock } from "@/lib/research/rate-limit";
-import { fetchRobotsPolicy, type FetchLike } from "@/lib/research/robots";
+import { fetchLlmsTxt } from "@/lib/research/llms";
+import { fetchRobotsPolicy, type FetchLike, type RobotsPolicy } from "@/lib/research/robots";
 import { assertPublicHost } from "./net-guard";
 
-export type PageReadResult = { text: string } | { skipped: "ROBOTS" | "BLOCKED" | "FAILED" };
+/** `via: "llms.txt"` = the page itself could not be read, the text is the site's own llms.txt (allowed by its robots.txt). */
+export type PageReadResult = { text: string; via?: "llms.txt" } | { skipped: "ROBOTS" | "BLOCKED" | "FAILED" };
 
 export interface PageReader {
   read(url: string): Promise<PageReadResult>;
 }
+
+/** /about and /contact reads one reader may make (the run asks for at most 15 + 15). */
+export const MAX_FOLLOW_UP_READS = 30;
 
 /** The most characters of one page the logic ever sees. */
 export const PAGE_TEXT_MAX = 20_000;
@@ -53,12 +59,33 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
   const assertPublic = o.assertPublic ?? assertPublicHost;
   const fetchPage = o.fetchPage ?? createFirecrawlFetcher({ apiKey: o.apiKey, fetch: o.fetch, ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}) });
   let reads = 0;
+  let extraReads = 0;
+  const llmsCache = new Map<string, string | null>(); // one llms.txt request per company per run
+
+  /** The fallback: only after the page was stopped by robots.txt or a block, and only if robots.txt allows /llms.txt. */
+  const llmsFallback = async (host: string, robots: RobotsPolicy, stopped: "ROBOTS" | "BLOCKED"): Promise<PageReadResult> => {
+    if (!llmsCache.has(host)) {
+      await limiter.acquire(host);
+      llmsCache.set(host, await fetchLlmsTxt(host, { fetch: o.fetch, robots }));
+    }
+    const text = llmsCache.get(host);
+    return text ? { text: text.slice(0, PAGE_TEXT_MAX), via: "llms.txt" } : { skipped: stopped };
+  };
 
   return {
     async read(url: string): Promise<PageReadResult> {
       const host = hostOf(url);
       if (!host || !getRegistrableDomain(host)) return { skipped: "FAILED" };
-      const homepage = `https://${host}/`; // the homepage only, whatever deep link the search showed
+      // The page asked for: the homepage (whatever deep link the search showed), or exactly /about or /contact of the same host (the two follow-up
+      // reads of runDiscovery, which used to be turned into a second homepage read). No query string, no other path.
+      let followUp: string | null = null;
+      try {
+        const p = new URL(url).pathname.replace(/\/+$/, "").toLowerCase();
+        followUp = p === "/about" || p === "/contact" ? p : null;
+      } catch {
+        return { skipped: "FAILED" };
+      }
+      const homepage = `https://${host}${followUp ?? "/"}`;
       try {
         await assertPublic(host);
       } catch {
@@ -67,17 +94,24 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
 
       // robots.txt FIRST. Disallow, block and "could not be read" all stop here: no page request is made.
       const robots = await fetchRobotsPolicy(host, { fetch: o.fetch });
-      if (robots.disallowAll || !robots.isAllowed(homepage)) return { skipped: "ROBOTS" };
+      if (robots.disallowAll || !robots.isAllowed(homepage)) return llmsFallback(host, robots, "ROBOTS");
 
-      if (reads >= max) return { skipped: "FAILED" }; // cost cap: no request beyond the allowed pages
-      reads++;
+      // cost caps: no request beyond the allowed pages (homepages and the two follow-up reads are counted apart)
+      if (followUp) {
+        if (extraReads >= MAX_FOLLOW_UP_READS) return { skipped: "FAILED" };
+        extraReads++;
+      } else {
+        if (reads >= max) return { skipped: "FAILED" };
+        reads++;
+      }
       await limiter.acquire(new URL(FIRECRAWL_SCRAPE_URL).host);
       try {
         const page = await fetchPage(homepage);
         return { text: page.markdown.slice(0, PAGE_TEXT_MAX) };
       } catch (e) {
         if (e instanceof ResearchFetchError) {
-          if (e.code === "RESTRICTED" || e.code === "DOMAIN_REDIRECT") return { skipped: "BLOCKED" };
+          if (e.code === "RESTRICTED") return llmsFallback(host, robots, "BLOCKED"); // a block of automated reading: llms.txt if robots.txt allows it
+          if (e.code === "DOMAIN_REDIRECT") return { skipped: "BLOCKED" };
           if (e.code === "ROBOTS_DISALLOWED") return { skipped: "ROBOTS" };
         }
         return { skipped: "FAILED" }; // nothing about the error (URL, text) is kept

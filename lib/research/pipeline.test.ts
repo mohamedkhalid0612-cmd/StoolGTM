@@ -164,6 +164,36 @@ describe("robots.txt and blocked companies: zero page fetches", () => {
     expect(retryable).toBe(false);
   });
 
+  it("llms.txt fallback: robots.txt forbids every page but allows /llms.txt: the page is never requested, llms.txt is read and ends RESEARCHED", async () => {
+    const robotsTxt = ["User-agent: *", "Disallow: /", "Allow: /llms.txt"].join("\n");
+    const site: FixtureSite = { domain: "llmsfriendly.example", robots: robotsTxt, pages: { "/": { markdown: "# x" } } };
+    const r = rig([site]);
+    const asked: string[] = [];
+    r.deps.fetchRobots = (async (u: string) => {
+      asked.push(u);
+      if (u.endsWith("/llms.txt")) return new Response(["# Llms Friendly", "> We make dental software for clinics in Leeds."].join("\n"), { status: 200, headers: { "content-type": "text/plain" } });
+      return new Response(robotsTxt, { status: 200 });
+    }) as typeof r.deps.fetchRobots;
+    const { output, log } = await run(r, site, { skipExtraction: true });
+    expect(output.status).toBe("RESEARCHED");
+    expect(r.scrape.calls).toHaveLength(0); // the forbidden page itself is never requested
+    expect(asked).toEqual(["https://llmsfriendly.example/robots.txt", "https://llmsfriendly.example/llms.txt"]);
+    expect(log.some((e) => e.code === "LLMS_TXT_FALLBACK")).toBe(true);
+  });
+
+  it("llms.txt fallback: when robots.txt also forbids /llms.txt (Disallow: /) it is not requested and the company stays RESTRICTED", async () => {
+    const r = rig([NO_CRAWL]);
+    const asked: string[] = [];
+    const inner = r.deps.fetchRobots;
+    r.deps.fetchRobots = (async (u: string, init?: never) => {
+      asked.push(u);
+      return inner(u, init);
+    }) as typeof inner;
+    const { output } = await run(r, NO_CRAWL);
+    expect(output.status).toBe("RESTRICTED");
+    expect(asked.some((u) => u.endsWith("/llms.txt"))).toBe(false);
+  });
+
   it("robots.txt that cannot be requested at network level (DNS, connection) is UNREACHABLE and retryable, never RESTRICTED (AC14)", async () => {
     const site: FixtureSite = { domain: "stern.example", robots: "error", pages: { "/": { markdown: "# x" } } };
     const r = rig([site]);

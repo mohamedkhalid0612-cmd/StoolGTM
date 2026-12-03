@@ -237,6 +237,7 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
   const evidenceBy = new Map<(typeof kept)[number], ReturnType<typeof evaluateHomepage>>();
   const contactBy = new Map<(typeof kept)[number], ContactKind[]>();
   const layaBy = new Map<(typeof kept)[number], number>();
+  const viaLlms = new Set<(typeof kept)[number]>(); // companies whose text came from llms.txt (the page itself was stopped)
   const quoteBy = new Map<(typeof kept)[number], string>(); // one sentence per company, only when its snippet showed nothing
   if (opts.pageReader) {
     let failuresInARow = 0;
@@ -252,8 +253,10 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       if (url) {
         try {
           const res = await opts.pageReader.read(url);
-          if ("text" in res && typeof res.text === "string") text = res.text.slice(0, PAGE_TEXT_MAX);
-          else if ("skipped" in res && res.skipped === "ROBOTS") robots = true;
+          if ("text" in res && typeof res.text === "string") {
+            text = res.text.slice(0, PAGE_TEXT_MAX);
+            if (res.via === "llms.txt") viaLlms.add(entry);
+          } else if ("skipped" in res && res.skipped === "ROBOTS") robots = true;
         } catch {
           text = null; // a reader that throws is a failed read
         }
@@ -336,7 +339,10 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       let text: string | null = null;
       try {
         const res = await opts.pageReader.read(new URL("/contact", home).toString());
-        if ("text" in res && typeof res.text === "string") text = res.text.slice(0, PAGE_TEXT_MAX);
+        if ("text" in res && typeof res.text === "string") {
+          text = res.text.slice(0, PAGE_TEXT_MAX);
+          if (res.via === "llms.txt") viaLlms.add(entry);
+        }
       } catch {
         text = null;
       }
@@ -390,6 +396,7 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
       if (p !== undefined) extra.push({ criterion: "laya", value: `${Math.round(p * 100)}% reachable (model estimate)`, matched: p >= LAYA_DISPLAY_CUTOFF, via: "homepage" });
       fit = [...fit, ...extra];
     }
+    if (viaLlms.has(entry)) fit = fit.map((i) => (i.via === "homepage" ? { ...i, via: "llms" as const } : i));
     (strong ? survivors : fillers).push({ ...entry, quote, fit, fit_score: merged.fit_score, matched_count: merged.matched_count, checked_count: merged.checked_count, niche_level: merged.niche_level, signal_matches: merged.signal_matches, country: entry.country ?? merged.country });
   }
   const strongRanked = rankCandidates(survivors, SHORTLIST_SIZE);

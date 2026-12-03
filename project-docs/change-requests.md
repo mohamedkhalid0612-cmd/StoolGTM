@@ -177,3 +177,13 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | Dependencies | Region hold for India, UAE and Malaysia (REGION_RULES_UNKNOWN) must be decided first: research does not start for held companies. Owner decision pending |
 | Approval status | **PHASE 1 APPROVED** by the owner on 2026-12-01 (P-39). Phase 2 and Phase 3 are not approved; Phase 3 is not offered without a written risk acceptance |
 
+
+### CR-010: llms.txt fallback when automated reading of a page is stopped
+| Field | Value |
+|-------|-------|
+| Raised by / date | Owner instruction, 2026-12-03: when robots.txt or another block stops automated reading of a company site, use its llms.txt to research the company and to check that it can be contacted. Only in that case. |
+| Original requirement | PRD hard rules: robots.txt first; a disallow means zero pages are read (AC12); a block (403/429/401, captcha, login wall) stops the company (AC11). |
+| Conflict | Reading something after a robots.txt disallow could look like evasion (prohibited action P4). llms.txt is a file the site publishes on purpose for AI readers, so asking for it is not a workaround, but robots.txt must still be honoured for that exact URL. |
+| Change made | New `lib/research/llms.ts`. llms.txt is requested only after the page read was stopped (robots.txt forbids it, or the site blocks automated reading) AND the site's own robots.txt allows the exact URL `/llms.txt`. One plain request with our honest user agent, no redirect followed, text only, 20,000 characters. Not asked when robots.txt disallows everything (`Disallow: /` without an `Allow: /llms.txt`), answers 401/403/5xx, cannot be reached, or after a redirect to another site. Used by the discovery page reader (company search and the contact check) and by the research pipeline (company research). Evidence from it is labelled "seen in their llms.txt file". |
+| Effect | Sites that block only some paths or bots, or that publish `Allow: /llms.txt`, now give usable text. Sites with `Disallow: /` for everyone still stay unreadable, on purpose. |
+| Approval status | Implemented on the owner's instruction 2026-12-03 inside the robots.txt rule. A request to read a site that disallows /llms.txt as well needs a new CR and a legal view. |

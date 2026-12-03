@@ -9,7 +9,7 @@ const instant: Clock = { now: () => 0, sleep: async () => undefined };
 type Call = { url: string; body?: Record<string, unknown> };
 type Scrape = { status?: number; markdown?: string; finalUrl?: string; statusCode?: number };
 
-function stub(opts: { robots?: string | number; scrape?: (url: string) => Scrape | "throw" } = {}) {
+function stub(opts: { robots?: string | number; scrape?: (url: string) => Scrape | "throw"; llms?: string | number } = {}) {
   const calls: Call[] = [];
   const fetchLike: FetchLike = async (input, init) => {
     const raw = (init as { body?: unknown } | undefined)?.body;
@@ -18,6 +18,10 @@ function stub(opts: { robots?: string | number; scrape?: (url: string) => Scrape
     if (input.endsWith("/robots.txt")) {
       const r = opts.robots ?? 404;
       return typeof r === "number" ? new Response("", { status: r }) : new Response(r, { status: 200 });
+    }
+    if (input.endsWith("/llms.txt")) {
+      const l = opts.llms ?? 404;
+      return typeof l === "number" ? new Response("", { status: l }) : new Response(l, { status: 200, headers: { "content-type": "text/plain" } });
     }
     if (input === FIRECRAWL_SCRAPE_URL) {
       const target = String(body?.url);
@@ -49,6 +53,44 @@ describe("homepage reader", () => {
       expect(s.scrapes()).toHaveLength(0);
       expect(s.calls[0]!.url).toBe("https://acme-dental.example/robots.txt");
     }
+  });
+
+  it("robots.txt forbids the page: llms.txt is read ONLY when robots.txt allows /llms.txt itself, and the text is marked as llms.txt", async () => {
+    const llms = "# Acme Dental\n> Dental clinics in Leeds. Contact: hello@acme-dental.example\n";
+    const s = stub({ robots: "User-agent: *\nDisallow: /\nAllow: /llms.txt", llms });
+    expect(await reader(s).read("https://acme-dental.example")).toEqual({ text: llms.trim(), via: "llms.txt" });
+    expect(s.scrapes()).toHaveLength(0); // the page itself is still never requested
+    expect(s.calls.map((c) => c.url)).toEqual(["https://acme-dental.example/robots.txt", "https://acme-dental.example/llms.txt"]);
+  });
+
+  it("robots.txt forbids everything including /llms.txt, or blocks us (403) or is unreachable: llms.txt is NOT requested", async () => {
+    for (const robots of ["User-agent: *\nDisallow: /", 403, 500]) {
+      const s = stub({ robots, llms: "# Acme Dental\n> Dental clinics in Leeds and Bradford, call us any time.\n" });
+      expect(await reader(s).read("https://acme-dental.example")).toEqual({ skipped: "ROBOTS" });
+      expect(s.calls.some((c) => c.url.endsWith("/llms.txt"))).toBe(false);
+    }
+  });
+
+  it("a bot wall or 403 on the page: llms.txt is tried (robots.txt allows it); an HTML or missing llms.txt keeps BLOCKED", async () => {
+    const wall = () => ({ statusCode: 403 });
+    const ok = await reader(stub({ scrape: wall, llms: "# Acme Dental\n> Dental clinics in Leeds, phone +44 113 496 0000.\n" })).read("https://acme-dental.example");
+    expect(ok).toMatchObject({ via: "llms.txt" });
+    for (const llms of [404, "<!doctype html><html><body>Not found, sorry about that, really</body></html>", "tiny"]) {
+      expect(await reader(stub({ scrape: wall, llms })).read("https://acme-dental.example")).toEqual({ skipped: "BLOCKED" });
+    }
+    // a redirect to another site is not a block of reading: no llms.txt
+    const s = stub({ scrape: () => ({ finalUrl: "https://elsewhere.example/" }), llms: "# Acme Dental\n> Dental clinics in Leeds, phone +44 113 496 0000.\n" });
+    expect(await reader(s).read("https://acme-dental.example")).toEqual({ skipped: "BLOCKED" });
+    expect(s.calls.some((c) => c.url.endsWith("/llms.txt"))).toBe(false);
+  });
+
+  it("a normal page never asks for llms.txt, and /about and /contact are read as themselves", async () => {
+    const s = stub();
+    const rd = reader(s);
+    await rd.read("https://acme-dental.example");
+    await rd.read("https://acme-dental.example/contact");
+    expect(s.calls.some((c) => c.url.endsWith("/llms.txt"))).toBe(false);
+    expect(s.scrapes().map((c) => c.body!.url)).toEqual(["https://acme-dental.example/", "https://acme-dental.example/contact"]);
   });
 
   it("a homepage that robots.txt allows is read even when other paths are disallowed", async () => {

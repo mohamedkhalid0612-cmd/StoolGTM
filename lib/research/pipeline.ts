@@ -34,6 +34,7 @@ import { createPoliteFetcher } from "./fetch/polite";
 import { injectionWarning, type ResearchWarning } from "./injection";
 import { selectCandidatePages } from "./pages";
 import { DomainRateLimiter, PageBudget, MAX_PAGES_PER_COMPANY, type Clock } from "./rate-limit";
+import { fetchLlmsTxt, llmsTxtUrl } from "./llms";
 import { fetchRobotsPolicy, type FetchLike } from "./robots";
 import { markNameConflict } from "./names";
 import { markConflicts } from "./verify";
@@ -236,10 +237,13 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
     let queue = selectCandidatePages(host, undefined, budget.max);
     emit({ step: "page_choice", outcome: "ok", count: queue.length });
     // `Disallow: /` is a rule set, not a disallow-all policy: if robots forbids every candidate page, stop before any request.
+    // The only thing that can still be read then is the site's own llms.txt, and only if robots.txt allows that exact URL (see ./llms).
+    let allDisallowed = false;
     if (queue.length > 0 && queue.every((u) => !robots.isAllowed(u))) {
       emit({ step: "robots", outcome: "stopped", code: "ALL_PAGES_DISALLOWED", event: "ROBOTS_DISALLOWED" });
       addWarning({ code: "ROBOTS_DISALLOWED" });
-      return finish("RESTRICTED", false, ids);
+      allDisallowed = true;
+      queue = [];
     }
     let homeRefined = false;
     let fetchFailures = 0;
@@ -258,6 +262,40 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
       emit({ step: "extract", outcome: "error", ...(label ? { page: label } : {}), code: e.code });
       stop = e.code === "SCHEMA_FAILED" ? { status: "NEEDS_RESOLUTION", retryable: false } : e.code === "CANCELLED" ? { status: "CANCELLED", retryable: false } : { status: "FAILED", retryable: true };
     };
+
+    // Steps 6-8 for one page of text (a page read the normal way, or llms.txt).
+    const processText = async (url: string, label: string, finalUrl: string, markdown: string): Promise<void> => {
+      // 6. Injection scan: flag only, text stays data.
+      const flag = injectionWarning(finalUrl, markdown);
+      emit({ step: "scan", outcome: flag ? "stopped" : "ok", page: label, code: flag ? "INJECTION_TEXT_DETECTED" : undefined });
+      if (flag) addWarning({ code: "INJECTION_TEXT_DETECTED", url });
+
+      // 7-8. Extraction and code verification (inside extractPage). Skipped in M3.
+      if (options.skipExtraction) {
+        emit({ step: "extract", outcome: "skipped", page: label, code: "EXTRACTION_NOT_ENABLED" });
+        return;
+      }
+      if (deps.batchExtractor) {
+        batchPages.push({ url, label, markdown, retrievedAt: new Date(deps.clock.now()).toISOString() });
+        return;
+      }
+      if (!deps.extractor || !ai) throw new Error("NO_EXTRACTOR");
+      const now = new Date(deps.clock.now());
+      try {
+        const r = await ai.extractPage({
+          extractor: deps.extractor,
+          page: { url, markdown, retrievedAt: now.toISOString() },
+          company: { name: input.company.name },
+          icp: { criteria: input.icp.criteria, freshness_months: input.icp.freshness_months },
+          now,
+          newId: deps.newId,
+        });
+        noteExtraction(label, r, url);
+      } catch (e) {
+        extractionFailed(label, e);
+      }
+    };
+    let blockedCode = "";
 
     for (let i = 0; i < queue.length && !stop; i++) {
       const url = queue[i];
@@ -283,6 +321,7 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
           case "RESTRICTED":
             emit({ step: "fetch", outcome: "stopped", ...base, code: "RESTRICTED", event: "SITE_INACCESSIBLE", httpStatus: e.details.status, ms: took(), retries: e.details.retries ?? 0 });
             addWarning({ code: "SITE_INACCESSIBLE", url });
+            blockedCode = "RESTRICTED";
             stop = { status: "RESTRICTED", retryable: false };
             break;
           case "DOMAIN_REDIRECT":
@@ -334,34 +373,22 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
         i = 0;
       }
 
-      // 6. Injection scan: flag only, text stays data.
-      const flag = injectionWarning(page.finalUrl || url, page.markdown);
-      emit({ step: "scan", outcome: flag ? "stopped" : "ok", page: label, code: flag ? "INJECTION_TEXT_DETECTED" : undefined });
-      if (flag) addWarning({ code: "INJECTION_TEXT_DETECTED", url });
+      await processText(url, label, page.finalUrl || url, page.markdown);
+    }
 
-      // 7-8. Extraction and code verification (inside extractPage). Skipped in M3.
-      if (options.skipExtraction) {
-        emit({ step: "extract", outcome: "skipped", page: label, code: "EXTRACTION_NOT_ENABLED" });
-        continue;
-      }
-      if (deps.batchExtractor) {
-        batchPages.push({ url, label, markdown: page.markdown, retrievedAt: new Date(deps.clock.now()).toISOString() });
-        continue;
-      }
-      if (!deps.extractor || !ai) throw new Error("NO_EXTRACTOR");
-      const now = new Date(deps.clock.now());
-      try {
-        const r = await ai.extractPage({
-          extractor: deps.extractor,
-          page: { url, markdown: page.markdown, retrievedAt: now.toISOString() },
-          company: { name: input.company.name },
-          icp: { criteria: input.icp.criteria, freshness_months: input.icp.freshness_months },
-          now,
-          newId: deps.newId,
-        });
-        noteExtraction(label, r, url);
-      } catch (e) {
-        extractionFailed(label, e);
+    // 7b. llms.txt fallback (owner request 2026-12-03): only when NOTHING could be read because robots.txt forbids every page or the site blocks
+    // automated reading (403/429/401, captcha, login wall). Never after a redirect to another site. robots.txt must allow /llms.txt itself.
+    const blockedByRobots = allDisallowed && pagesRead === 0;
+    const blockedBySite = pagesRead === 0 && stop !== null && stop.status === "RESTRICTED" && blockedCode === "RESTRICTED";
+    if (blockedByRobots || blockedBySite) {
+      const text = await fetchLlmsTxt(host, { fetch: deps.fetchRobots, robots });
+      if (text !== null) {
+        pagesRead += 1;
+        stop = null;
+        emit({ step: "fetch", outcome: "ok", page: `${host}/llms.txt`, url: llmsTxtUrl(host), code: "LLMS_TXT_FALLBACK", httpStatus: 200 });
+        await processText(llmsTxtUrl(host), `${host}/llms.txt`, llmsTxtUrl(host), text);
+      } else if (blockedByRobots) {
+        return finish("RESTRICTED", false, ids);
       }
     }
 

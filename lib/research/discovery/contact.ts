@@ -39,6 +39,8 @@ export const LAYA_DISPLAY_CUTOFF = 0.5;
 export interface ReachabilityCheck {
   /** The homepage could be read. False = robots, bot wall or error: nothing was checked. */
   read: boolean;
+  /** The text came from the site's llms.txt (the page itself was stopped). */
+  viaLlms?: boolean;
   contact: ContactKind[];
   /** Laya's probability, or null (no estimator or it failed). */
   laya: number | null;
@@ -50,12 +52,14 @@ export interface ReachabilityCheck {
  */
 export async function checkReachability(
   homeUrl: string,
-  reader: { read(url: string): Promise<{ text?: string; skipped?: string } | { skipped: string }> },
+  reader: { read(url: string): Promise<{ text?: string; via?: string; skipped?: string } | { skipped: string }> },
   estimator?: ReachabilityEstimator,
 ): Promise<ReachabilityCheck> {
+  let viaLlms = false;
   const get = async (url: string): Promise<string | null> => {
     try {
-      const res = (await reader.read(url)) as { text?: unknown };
+      const res = (await reader.read(url)) as { text?: unknown; via?: unknown };
+      if (typeof res.text === "string" && res.via === "llms.txt") viaLlms = true;
       return typeof res.text === "string" ? res.text.slice(0, 20_000) : null;
     } catch {
       return null;
@@ -77,5 +81,5 @@ export async function checkReachability(
       laya = null;
     }
   }
-  return { read: true, contact, laya };
+  return { read: true, ...(viaLlms ? { viaLlms } : {}), contact, laya };
 }
