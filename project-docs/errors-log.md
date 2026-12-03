@@ -57,6 +57,9 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-047 | Discover polish built twice and a merge conflict with the frontend branch | Discovery / process | #process #merge |
 | ERR-CO-048 | Told the owner a negative result was genuine without checking the raw page | Discovery / process | #process #verification |
 | ERR-CO-049 | Scripted edits with non-raw Python strings turned backslash-n into real newlines (three times) | Discovery / process | #process #python |
+| ERR-CO-050 | Research showed "Restricted, blocked by robots.txt" for dnb.co.in: the bare name times out, only www answers | Research pipeline | #research #robots #www |
+| ERR-CO-051 | Server restarted without the real-mode settings: research stayed Queued and nothing picked it up | Process / deploy | #process #env #queue |
+| ERR-CO-052 | A merge replaced the Discover polish (summary infographic, filter tiles) with an inline rewrite; owner's UI "disappeared" | Frontend merge | #merge #ui |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -761,6 +764,42 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | Repeat of ERR-CO-018, ERR-CO-019 and ERR-CO-035: backslash escapes inside normal Python strings and quotes inside shell heredocs. |
 | Fix | Inserted the blocks again from a file or with chr(92); this entry was written from a script file made with the Write tool. |
 | Prevention | Write test code and scripts with the Write or Edit tool, never a shell heredoc; run lint right after a scripted edit. |
+
+### ERR-CO-050: Research showed "Restricted, blocked by robots.txt" for dnb.co.in (bare name times out, www answers)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | CR-010 |
+| Reported by | Owner (screenshot of the company page) |
+| Tags | #research #robots #www #false-negative |
+| Symptom | Company page: status Restricted, "The website does not allow automated reading ... Blocked by robots.txt", no pages read, llms.txt never tried. |
+| Root cause | The research used the stored bare name `dnb.co.in`. That name times out; `www.dnb.co.in` answers and its robots.txt allows the pages and an llms.txt exists. `fetchRobotsPolicy` turns a timeout or 5xx into a deny-all policy (outcome UNREACHABLE), which the pipeline reported as a robots block. The discovery reader already retried the twin name (ERR-CO-045) but the research pipeline never got that fix. |
+| Fix | `lib/research/pipeline.ts`: when robots.txt is UNREACHABLE on one name, try the other name (www or bare) once and use it for the whole run (run-log code TWIN_HOST). Test in `pipeline.test.ts`; live regression `lib/research/dnb-live.test.ts` (CONTACT_LIVE=1) ends RESEARCHED. Owner asked to always use www: not done on purpose, because many sites answer only on the bare name; the retry works in both directions. |
+| Prevention | A timeout is never a robots decision. Any reader of a company site must try both names. Still open: a slow site with no working twin is shown as Restricted with a robots message; it should say "could not be reached". |
+
+### ERR-CO-051: Server restarted without the real-mode settings, research stayed Queued
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | CR-010 |
+| Reported by | Owner (screenshot: Queued, waiting for a worker, 0 log lines) |
+| Tags | #process #env #queue |
+| Symptom | After a rebuild the company page stayed at "Queued, waiting for a worker" for a long time. |
+| Root cause | `.env` has AI_PROVIDER=mock and FETCH_PROVIDER=mock, and `next start` runs with NODE_ENV=production, which selects the queue dispatcher that no local worker consumes. I restarted with only `--env-file=.env`. |
+| Fix | Restart with AI_PROVIDER=claude-code RUN_DISPATCHER=inprocess DISCOVERY_PROVIDER=firecrawl DISCOVERY_ALLOW_REAL=1 LAYA_PROVIDER=http LAYA_URL=http://127.0.0.1:8765 (saved in memory). The run already queued must be cancelled and started again. |
+| Prevention | Use the saved command after every rebuild and open a real page to check a run starts. |
+
+### ERR-CO-052: A merge replaced the Discover polish with an inline rewrite
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | CR-009 / CR-010 |
+| Reported by | Owner |
+| Tags | #merge #ui |
+| Symptom | The Discover page lost the SearchSummary infographic, the criteria filter tiles and the card layout the owner had approved. |
+| Root cause | Commit 97818d7 (pacing change) deleted `SearchSummary.tsx` and `CriteriaFilter.tsx` and rewrote `DiscoverView.tsx` inline while resolving an earlier merge; nothing compared the result with the FE branch. |
+| Fix | Restored the FE branch files and re-applied the contact panel, spinner and llms label on top; the infographic and contact panel also show on the confirmed page. |
+| Prevention | After merging an FE branch, diff `components/` and `lib/ui/` against the FE branch tip; only the intended additions may differ. |
 
 ## Frontend (ERR-FE-xxx)
 
