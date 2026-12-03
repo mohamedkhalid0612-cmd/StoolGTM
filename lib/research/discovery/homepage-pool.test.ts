@@ -110,12 +110,12 @@ describe("the pool: a company whose snippet shows nothing still gets its homepag
 });
 
 describe("the overall budget of the homepage phase", () => {
-  it("default 90 seconds; past it no more pages are read and the rest are not counted as read or failed", async () => {
-    expect(HOMEPAGE_BUDGET_MS).toBe(90_000);
+  it("default 150 seconds; past it no more pages are read and the rest are not counted as read or failed", async () => {
+    expect(HOMEPAGE_BUDGET_MS).toBe(150_000);
     let t = 0;
-    const r = reader(() => { t += 40_000; return { text: STRONG }; }); // each read takes 40 s
+    const r = reader(() => { t += 60_000; return { text: STRONG }; }); // each read takes 60 s
     const o = await runDiscovery(softwareCtx(), search(thin(10)), { pageReader: r, now: () => t });
-    expect(r.calls).toHaveLength(3); // started at 0, 40 and 80 seconds; at 120 the budget is gone
+    expect(r.calls).toHaveLength(3); // started at 0, 60 and 120 seconds; at 180 the budget is gone
     expect(o.counts).toMatchObject({ pages_read: 3, pages_failed: 0, shortlisted: 3, no_quote: 7 });
   });
   it("a custom budget; zero means no page is read", async () => {
@@ -127,11 +127,11 @@ describe("the overall budget of the homepage phase", () => {
     const none = await runDiscovery(softwareCtx(), search(thin(3)), { pageReader: reader(() => ({ text: STRONG })), homepageBudgetMs: 0 });
     expect(none.counts.pages_read).toBe(0);
   });
-  it("the early stop after 3 failures in a row still works with the larger pool", async () => {
+  it("the early stop after 5 failures in a row still works with the larger pool", async () => {
     const r = reader(() => ({ skipped: "FAILED" }));
     const o = await runDiscovery(softwareCtx(), search(thin(20)), { pageReader: r });
-    expect(r.calls).toHaveLength(3);
-    expect(o.counts).toMatchObject({ pages_failed: 3, no_quote: 20 });
+    expect(r.calls).toHaveLength(5);
+    expect(o.counts).toMatchObject({ pages_failed: 5, no_quote: 20 });
   });
 });
 

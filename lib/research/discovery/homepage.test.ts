@@ -17,7 +17,7 @@ describe("constants", () => {
     expect(MIN_MATCHED_CRITERIA).toBe(1); // owner request 2026-12-03: the 3-criteria rule is removed
     expect(HOMEPAGE_CHECKS_PER_RUN).toBe(25);
     expect(PAGE_TEXT_MAX).toBe(20000);
-    expect(MAX_CONSECUTIVE_PAGE_FAILURES).toBe(3);
+    expect(MAX_CONSECUTIVE_PAGE_FAILURES).toBe(5);
   });
 });
 
@@ -373,11 +373,11 @@ describe("runDiscovery: failures, caps, early stops", () => {
     expect(o.counts.weak_match).toBe(59);
     expect(o.candidates.map((c) => c.domain)).toEqual(["co-de-19.example"]);
   });
-  it("stops after 3 failures in a row; a success in between resets the count", async () => {
+  it("stops after 5 failures in a row; a success in between resets the count", async () => {
     const r1 = reader(() => ({ skipped: "FAILED" }));
     const o1 = await runDiscovery(nicheCtx(), search(results(10)), { pageReader: r1 });
-    expect(r1.calls).toHaveLength(3);
-    expect(o1.counts).toMatchObject({ pages_failed: 3, pages_read: 0 });
+    expect(r1.calls).toHaveLength(5);
+    expect(o1.counts).toMatchObject({ pages_failed: 5, pages_read: 0 });
     let n = 0;
     const r2 = reader(() => (++n % 3 === 0 ? { text: "Welcome." } : { skipped: "FAILED" })); // fail, fail, ok, fail, fail, ok ...
     const o2 = await runDiscovery(nicheCtx(), search(results(10)), { pageReader: r2 });
