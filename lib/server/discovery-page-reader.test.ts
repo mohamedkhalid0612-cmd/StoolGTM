@@ -90,6 +90,19 @@ describe("homepage reader", () => {
     expect(await reader(stub({ scrape: () => "throw", llms }), { fetchPage: undefined }).read("https://acme-dental.example")).toMatchObject({ via: "llms.txt" });
   });
 
+  it("a host that does not answer (robots.txt unreachable) is retried once as its www or bare twin, and the twin is used for the page", async () => {
+    const s = stub();
+    const base = s.fetchLike;
+    const fetchLike: FetchLike = async (input, init) => {
+      if (input === "https://dnb-india.example/robots.txt") throw new Error("timeout");
+      return base(input, init);
+    };
+    const rd = createDiscoveryPageReader({ apiKey: "k", fetch: fetchLike, clock: instant, assertPublic: async () => undefined });
+    const r = await rd.read("https://dnb-india.example/");
+    expect("text" in r).toBe(true);
+    expect(s.scrapes()[0]!.body).toMatchObject({ url: "https://www.dnb-india.example/" });
+  });
+
   it("a normal page never asks for llms.txt, and /about and /contact are read as themselves", async () => {
     const s = stub();
     const rd = reader(s);

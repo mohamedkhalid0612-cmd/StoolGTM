@@ -5,6 +5,7 @@
  * Search results (titles, snippets, URLs) are untrusted data: this file never reads them as instructions, never sends them anywhere, and never
  * writes them to the audit log or to logs. The audit carries ids and counts only. Nothing is created or researched before the confirmation.
  */
+import { homepageUrlOf } from "@/lib/research/discovery/run";
 import {
   ConfirmShortlistResponse,
   DISCOVERY_RUNS_PER_DAY,
@@ -164,7 +165,8 @@ export async function checkShortlistReachability(ctx: SessionContext, runId: str
   for (const c of await store.listCandidates(ctx.org.id, run.id)) {
     if (c.removed) continue;
     if (Date.now() - startedAt > REACHABILITY_BUDGET_MS) break;
-    const r = await checkReachability(`https://${c.domain}/`, reader, estimator);
+    // the host the search result showed (often www.), not the bare domain: some sites do not answer on the bare one
+    const r = await checkReachability(homepageUrlOf(c.source_url) ?? `https://${c.domain}/`, reader, estimator);
     const rows: FitItem[] = [{ criterion: "contact", value: r.contact.join(", ") || (r.read ? "none found" : "page could not be read"), matched: r.contact.length > 0, via: r.viaLlms ? "llms" : "homepage" }];
     if (r.laya !== null) rows.push({ criterion: "laya", value: `${Math.round(r.laya * 100)}% reachable (model estimate)`, matched: r.laya >= LAYA_DISPLAY_CUTOFF, via: r.viaLlms ? "llms" : "homepage" });
     const fit = [...c.fit.filter((f) => f.criterion !== "contact" && f.criterion !== "laya"), ...rows];

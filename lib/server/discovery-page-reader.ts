@@ -60,6 +60,7 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
   const fetchPage = o.fetchPage ?? createFirecrawlFetcher({ apiKey: o.apiKey, fetch: o.fetch, ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}) });
   let reads = 0;
   let extraReads = 0;
+  const preferred = new Map<string, string>(); // host that did not answer -> its www / bare twin that did
   const llmsCache = new Map<string, string | null>(); // one llms.txt request per company per run
 
   /** The fallback: only after the page was stopped by robots.txt, a block or a failed read, and only if robots.txt allows /llms.txt. */
@@ -74,8 +75,9 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
 
   return {
     async read(url: string): Promise<PageReadResult> {
-      const host = hostOf(url);
+      let host = hostOf(url);
       if (!host || !getRegistrableDomain(host)) return { skipped: "FAILED" };
+      host = preferred.get(host) ?? host;
       // The page asked for: the homepage (whatever deep link the search showed), or exactly /about or /contact of the same host (the two follow-up
       // reads of runDiscovery, which used to be turned into a second homepage read). No query string, no other path.
       let followUp: string | null = null;
@@ -85,7 +87,6 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
       } catch {
         return { skipped: "FAILED" };
       }
-      const homepage = `https://${host}${followUp ?? "/"}`;
       try {
         await assertPublic(host);
       } catch {
@@ -93,8 +94,22 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
       }
 
       // robots.txt FIRST. Disallow, block and "could not be read" all stop here: no page request is made.
-      const robots = await fetchRobotsPolicy(host, { fetch: o.fetch });
-      if (robots.disallowAll || !robots.isAllowed(homepage)) return llmsFallback(host, robots, "ROBOTS");
+      let robots = await fetchRobotsPolicy(host, { fetch: o.fetch });
+      if (robots.outcome === "UNREACHABLE") {
+        // Some sites answer on www.example.com only (or only without www). Try the twin of the same registrable domain once.
+        const twin = host.startsWith("www.") ? host.slice(4) : `www.${host}`;
+        const ok = await assertPublic(twin).then(() => true, () => false);
+        if (ok) {
+          const second = await fetchRobotsPolicy(twin, { fetch: o.fetch });
+          if (second.outcome !== "UNREACHABLE") {
+            preferred.set(host, twin);
+            host = twin;
+            robots = second;
+          }
+        }
+      }
+      const homepageAt = `https://${host}${followUp ?? "/"}`;
+      if (robots.disallowAll || !robots.isAllowed(homepageAt)) return llmsFallback(host, robots, "ROBOTS");
 
       // cost caps: no request beyond the allowed pages (homepages and the two follow-up reads are counted apart)
       if (followUp) {
@@ -106,7 +121,7 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
       }
       await limiter.acquire(new URL(FIRECRAWL_SCRAPE_URL).host);
       try {
-        const page = await fetchPage(homepage);
+        const page = await fetchPage(homepageAt);
         return { text: page.markdown.slice(0, PAGE_TEXT_MAX) };
       } catch (e) {
         if (e instanceof ResearchFetchError) {
