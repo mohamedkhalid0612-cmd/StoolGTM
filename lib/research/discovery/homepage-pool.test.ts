@@ -127,11 +127,11 @@ describe("the overall budget of the homepage phase", () => {
     const none = await runDiscovery(softwareCtx(), search(thin(3)), { pageReader: reader(() => ({ text: STRONG })), homepageBudgetMs: 0 });
     expect(none.counts.pages_read).toBe(0);
   });
-  it("the early stop after 5 failures in a row still works with the larger pool", async () => {
+  it("the early stop after 8 failures in a row still works with the larger pool", async () => {
     const r = reader(() => ({ skipped: "FAILED" }));
     const o = await runDiscovery(softwareCtx(), search(thin(20)), { pageReader: r });
-    expect(r.calls).toHaveLength(5);
-    expect(o.counts).toMatchObject({ pages_failed: 5, no_quote: 20 });
+    expect(r.calls).toHaveLength(8);
+    expect(o.counts).toMatchObject({ pages_failed: 8, no_quote: 20 });
   });
 });
 

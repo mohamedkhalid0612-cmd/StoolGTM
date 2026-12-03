@@ -72,7 +72,7 @@ export interface RunDiscoveryOptions {
 export const HOMEPAGE_BUDGET_MS = 150_000; // raised from 90 s on 2026-12-03: a real run read only 13 of 25 pages before the time ran out (each read takes about 7 s)
 
 /** Homepage reads stop after this many failures in a row (a site that blocks us, a network that is down). */
-export const MAX_CONSECUTIVE_PAGE_FAILURES = 5; // raised from 3 on 2026-12-03
+export const MAX_CONSECUTIVE_PAGE_FAILURES = 8; // raised from 3 to 5 and to 8 on 2026-12-03 (a real run stopped after 10 of 25 reads); robots and bot walls do not count
 /** Extra /about reads per run, only for companies that show enough criteria but no size on the homepage. */
 export const ABOUT_CHECKS_PER_RUN = 15;
 /** Extra /contact reads per run, only for companies that show enough criteria but no contact route on the homepage (the homepage text is the main content only). */
@@ -256,14 +256,14 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
           if ("text" in res && typeof res.text === "string") {
             text = res.text.slice(0, PAGE_TEXT_MAX);
             if (res.via === "llms.txt") viaLlms.add(entry);
-          } else if ("skipped" in res && res.skipped === "ROBOTS") robots = true;
+          } else if ("skipped" in res && (res.skipped === "ROBOTS" || res.skipped === "BLOCKED")) robots = true;
         } catch {
           text = null; // a reader that throws is a failed read
         }
       }
       if (text === null) {
         counts.pages_failed++;
-        // a site that forbids reading (robots.txt) is a normal answer, not a sign that the reader is down: it does not count toward the early stop
+        // a site that forbids or blocks reading (robots.txt, bot wall) is a normal answer, not a sign that the reader is down: it does not count toward the early stop
         if (!robots && ++failuresInARow >= MAX_CONSECUTIVE_PAGE_FAILURES) break;
         continue;
       }
