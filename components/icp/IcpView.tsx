@@ -15,8 +15,9 @@ import { GenerateIcpPanel, ReadingProgress, WaitingForAi } from "./IcpAuto";
 import { IcpHistory } from "./IcpHistory";
 import { NicheCard } from "./NicheCard";
 import { offersBlockedReason } from "@/lib/ui/niche";
-import { RequiredChecklist, ConfidenceCard, MissingCard, QualificationCard, ValidationCard } from "./IcpReview";
+import { askedMissing, RequiredChecklist, ConfidenceCard, MissingCard, QualificationCard, ValidationCard } from "./IcpReview";
 import { IcpSectionCard } from "./IcpSectionCard";
+import { IcpSummary } from "./IcpSummary";
 import { IcpStepper, type IcpStep } from "./IcpStepper";
 
 /**
@@ -113,7 +114,7 @@ export function IcpView() {
       ) : (
         <>
           <IcpStepper step={step} onStep={go} reviewEnabled={view !== null} missing={view ? offersBlockedReason(view.criteria) : undefined} />
-          <div className="space-y-6">
+          <div className="space-y-4">
             {notice ? (
               <Alert tone={view && isIcpComplete(view) ? "success" : "warning"} title={notice.title}>
                 {notice.lines.map((l) => (
@@ -196,20 +197,23 @@ export function IcpView() {
                         {regenError}
                       </Alert>
                     ) : null}
-                        <NicheCard version={view} canEdit={canEdit} onSaved={(v) => void adopt(v, `Niche saved as version ${v.version}`, ["Offers have to be made again for this version."])} />
-                    <div className="grid items-start gap-4 lg:grid-cols-2">
+                    <IcpSummary version={view} />
+                    <NicheCard version={view} canEdit={canEdit} onSaved={(v) => void adopt(v, `Niche saved as version ${v.version}`, ["Offers have to be made again for this version."])} />
+                    {/* Two columns that fill from the top, so a short card never leaves a hole beside a tall one (owner feedback 2026-12-03). */}
+                    <div className="gap-4 lg:columns-2">
                       {sectionsFor(view).map((s) => (
-                        <IcpSectionCard
-                          key={`${view.version}-${s}`}
-                          version={view}
-                          section={s}
-                          canEdit={canEdit}
-                          question={missingBySection.get(s)}
-                          regenerating={regen?.section === s}
-                          regenerateDisabled={regen !== null}
-                          onRegenerate={(sec) => void regenerate(sec)}
-                          onSaved={(v) => void adopt(v, `Saved as version ${v.version}`)}
-                        />
+                        <div key={`${view.version}-${s}`} className="mb-4 break-inside-avoid">
+                          <IcpSectionCard
+                            version={view}
+                            section={s}
+                            canEdit={canEdit}
+                            question={missingBySection.get(s)}
+                            regenerating={regen?.section === s}
+                            regenerateDisabled={regen !== null}
+                            onRegenerate={(sec) => void regenerate(sec)}
+                            onSaved={(v) => void adopt(v, `Saved as version ${v.version}`)}
+                          />
+                        </div>
                       ))}
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-4 rounded-panel bg-tint px-5 py-4">
@@ -226,16 +230,18 @@ export function IcpView() {
                 <h2 ref={heading} tabIndex={-1} className="text-[1.375rem] font-semibold tracking-[-0.02em] outline-none">
                   Review
                 </h2>
-                <RequiredChecklist criteria={view.criteria} />
+                {analysis ? <ConfidenceCard analysis={analysis} /> : null}
+                <RequiredChecklist criteria={view.criteria} nothingMissing={analysis ? askedMissing(analysis).length === 0 : false} />
                 {analysis ? (
-                  <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-                    <ConfidenceCard analysis={analysis} />
-                    <div className="space-y-4">
+                  <>
+                    {askedMissing(analysis).length > 0 ? (
                       <MissingCard version={view} analysis={analysis} canEdit={canEdit} onSaved={(v) => void adopt(v, `Saved as version ${v.version}`)} />
+                    ) : null}
+                    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-start">
+                      <QualificationCard analysis={analysis} missing={offersBlockedReason(view.criteria)} />
+                      <ValidationCard analysis={analysis} />
                     </div>
-                    <QualificationCard analysis={analysis} missing={offersBlockedReason(view.criteria)} />
-                    <ValidationCard analysis={analysis} />
-                  </div>
+                  </>
                 ) : (
                   <Alert tone="info" title="This version has no review yet">
                     It was saved before the deeper ICP existed. Edit any section and save, or read your website again, to see the confidence, the missing information and the rules.

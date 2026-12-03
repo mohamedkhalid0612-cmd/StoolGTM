@@ -162,6 +162,35 @@ export function badgeFor(items: DisplayItem[]): SectionBadge {
 /** True when some value in the section was saved by an earlier version of the method as an AI guess. */
 export const hasEarlier = (items: DisplayItem[]): boolean => items.some((i) => i.label === "EARLIER_VERSION");
 
+/** Where the values on the ICP step come from, for the summary bar: items by label, and sections with nothing in them. */
+export function icpSourceCounts(version: IcpVersion): { verified: number; fromYou: number; earlier: number; notKnown: number } {
+  const out = { verified: 0, fromYou: 0, earlier: 0, notKnown: 0 };
+  for (const s of sectionsFor(version)) {
+    const items = sectionItems(version, s);
+    if (items.length === 0) out.notKnown++;
+    for (const i of items) {
+      if (i.label === "VERIFIED_ON_SITE") out.verified++;
+      else if (i.label === "EARLIER_VERSION") out.earlier++;
+      else out.fromYou++;
+    }
+  }
+  return out;
+}
+
+/**
+ * Values that share the same quote and link (e.g. three countries from one sentence) are shown together with the quote once.
+ * Order is kept; items without a quote are each their own group.
+ */
+export function groupByQuote(items: readonly DisplayItem[]): { items: DisplayItem[]; snippet?: string; source_url?: string }[] {
+  const groups: { items: DisplayItem[]; snippet?: string; source_url?: string }[] = [];
+  for (const i of items) {
+    const g = i.snippet ? groups.find((x) => x.snippet === i.snippet && x.source_url === i.source_url) : undefined;
+    if (g) g.items.push(i);
+    else groups.push({ items: [i], snippet: i.snippet, source_url: i.source_url });
+  }
+  return groups;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Editing one section
 // ---------------------------------------------------------------------------------------------------------------------

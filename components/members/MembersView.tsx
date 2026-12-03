@@ -8,6 +8,7 @@ import { api, ApiClientError } from "@/lib/ui/api";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
+import { SummaryCard } from "@/components/ui/Stats";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CheckboxGroup, TextField } from "@/components/ui/Field";
 import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
@@ -227,7 +228,7 @@ export function MembersView() {
         title="Members and roles"
         description="Invite teammates and decide what each person can do. Role changes are recorded, and removing someone ends their access immediately."
       />
-      <div className="space-y-6">
+      <div className="space-y-4">
         <InviteForm onInvited={(m) => setMembers((list) => [...(list ?? []), m])} />
         {removeError ? <Alert tone="danger" title="Member not removed">{removeError}</Alert> : null}
         {error ? (
@@ -246,6 +247,15 @@ export function MembersView() {
             <h2 id="members-heading" className="mb-3 text-lg">
               Members ({members.length})
             </h2>
+            <SummaryCard
+              className="mb-3"
+              title="Your team"
+              parts={[
+                { key: "active", label: "active", count: members.filter((m) => m.status === "active").length, highlight: true },
+                { key: "invited", label: "invited, not joined yet", count: members.filter((m) => m.status === "invited").length },
+                ...(["admin", "researcher", "reviewer"] as const).map((r) => ({ key: r, label: `${r}s`, count: members.filter((m) => m.roles.includes(r)).length })),
+              ]}
+            />
             <ul className="space-y-3">
               {members.map((m) => (
                 <MemberRow

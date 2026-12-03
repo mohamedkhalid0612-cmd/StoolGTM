@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { setupServer } from "msw/node";
 import { api, setApiBaseUrl } from "./api";
 import { generateIcpAndWait } from "./icp-generate";
-import { badgeFor, hasEarlier, buildSectionSave, checkDocument, initialEditor, sectionItems, sectionsFor, splitLines, toBusinessInfo, EMPTY_BUSINESS_INFO } from "./icp-sections";
+import { badgeFor, groupByQuote, hasEarlier, icpSourceCounts, buildSectionSave, checkDocument, initialEditor, sectionItems, sectionsFor, splitLines, toBusinessInfo, EMPTY_BUSINESS_INFO } from "./icp-sections";
 import { createHandlers } from "./mocks/handlers";
 import { createMockDb } from "./mocks/state";
 
@@ -110,6 +110,30 @@ describe("sections and badges (verified-only)", () => {
   it("the old POST body still works", async () => {
     const v = await api.saveIcp({ industries: ["Logistics"], countries: ["GB"], signals: [], exclusions: [], freshness_months: 12 });
     expect(v.version).toBe(1);
+  });
+});
+
+describe("summary counts and shared quotes (pages polish 2026-12-03)", () => {
+  it("counts every shown item by where it came from, and empty shown sections as not known", async () => {
+    const { icp } = await generateIcpAndWait({ website_url: "brightpath.example" });
+    const c = icpSourceCounts(icp);
+    const shown = sectionsFor(icp);
+    const items = shown.flatMap((s) => sectionItems(icp, s));
+    expect(c.verified + c.fromYou + c.earlier).toBe(items.length);
+    expect(c.verified).toBe(items.filter((i) => i.label === "VERIFIED_ON_SITE").length);
+    expect(c.notKnown).toBe(shown.filter((s) => sectionItems(icp, s).length === 0).length);
+  });
+
+  it("shows a quote once for the values that share it, keeps order, and never groups values without a quote", () => {
+    const q = { snippet: "We work in India, UAE and Malaysia.", source_url: "https://x.example/about" };
+    const groups = groupByQuote([
+      { text: "India", label: "VERIFIED_ON_SITE", ...q },
+      { text: "50 to 100", label: "FROM_YOU" },
+      { text: "UAE", label: "VERIFIED_ON_SITE", ...q },
+      { text: "Other", label: "FROM_YOU" },
+    ]);
+    expect(groups.map((g) => g.items.map((i) => i.text))).toEqual([["India", "UAE"], ["50 to 100"], ["Other"]]);
+    expect(groups[0].snippet).toBe(q.snippet);
   });
 });
 

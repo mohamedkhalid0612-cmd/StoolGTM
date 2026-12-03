@@ -11,6 +11,7 @@ import { generateOffersAndWait, pendingOffersTask, resumeOffersTask } from "@/li
 import { orderedOffers, type OfferDraft } from "@/lib/ui/offers";
 import { Button } from "@/components/ui/Button";
 import { FadeIn, PageHeader } from "@/components/ui/Card";
+import { SummaryCard } from "@/components/ui/Stats";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
 import { useSession } from "@/components/shell/SessionProvider";
@@ -181,7 +182,7 @@ export function OffersView() {
       ) : (
         <>
           <IcpStepper step="offers" reviewEnabled={hasIcp} missing={missing} offersDone={selectedIds.length > 0 && !state.stale} />
-          <div className="space-y-6">
+          <div className="space-y-4">
             {!isAdmin ? (
               <Alert tone="info" title="View only">
                 Only an admin can make, edit or choose offers.
@@ -280,6 +281,15 @@ export function OffersView() {
                     </Link>
                   </Alert>
                 ) : null}
+
+                <SummaryCard
+                  title="Your offers"
+                  parts={[
+                    { key: "made", label: "offers ready to compare", count: offers.length, display: `${offers.length}/${OFFER_KINDS.length}` },
+                    { key: "selected", label: "selected (up to 2)", count: selectedOffers.length, highlight: selectedOffers.length > 0 && !state.stale },
+                    { key: "version", label: state.stale ? "ICP version they were made for (out of date)" : "made for ICP version", count: state.icp_version ?? 0, display: state.icp_version ?? "None", tone: state.stale ? "warning" : undefined },
+                  ]}
+                />
 
                 <OfferCompare offers={offers} />
 

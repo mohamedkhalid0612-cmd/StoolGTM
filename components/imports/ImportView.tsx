@@ -9,6 +9,7 @@ import { api, ApiClientError } from "@/lib/ui/api";
 import { formatBytes, inspectCsv, type CsvInspection } from "@/lib/ui/intake";
 import { Button } from "@/components/ui/Button";
 import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
+import { SummaryCard, type StatPart } from "@/components/ui/Stats";
 import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
 import { useSession } from "@/components/shell/SessionProvider";
 import { Attestation } from "./Attestation";
@@ -199,6 +200,26 @@ function RecentImports({ imports }: { imports: ImportSummary[] }) {
   );
 }
 
+/** Every row from every import so far, by what the checks did (pages polish 2026-12-03). Sums of the server's counts only. */
+function ImportTotals({ imports }: { imports: readonly ImportSummary[] }) {
+  const sum = (k: keyof ImportSummary["counts"]) => imports.reduce((n, i) => n + i.counts[k], 0);
+  const parts: StatPart[] = [
+    { key: "accepted", label: "added", count: sum("accepted"), swatch: "bg-accent", highlight: true },
+    { key: "on_hold", label: "on hold", count: sum("on_hold"), swatch: "bg-[#f3d9a4]" },
+    { key: "duplicate", label: "duplicates", count: sum("duplicate"), swatch: "bg-[#93aa9d]" },
+    { key: "blocked", label: "do-not-contact or existing client", count: sum("suppressed") + sum("blocked_existing_client"), swatch: "bg-muted-aa" },
+    { key: "invalid", label: "rows with missing or wrong data", count: sum("rejected_invalid"), swatch: "bg-[#c9d6cd]" },
+  ];
+  return (
+    <SummaryCard
+      title={`${sum("total").toLocaleString("en-GB")} rows from ${imports.length} ${imports.length === 1 ? "import" : "imports"}`}
+      parts={parts}
+      bar
+      barLabel="Rows by result"
+    />
+  );
+}
+
 /** Import page: attestation, file picker with limits, summary, earlier imports (FR-IMP-1, 4, 5, 6). */
 export function ImportView() {
   const { me } = useSession();
@@ -243,7 +264,8 @@ export function ImportView() {
           ) : undefined
         }
       />
-      <div className="space-y-6">
+      <div className="space-y-4">
+        {imports && imports.length > 0 ? <ImportTotals imports={imports} /> : null}
         {canImport ? (
           <UploadCard
             onImported={(d) => {
