@@ -43,6 +43,20 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-033 | `lib/ai/dev-queue-fs.ts imports node:fs` (security static review) | Two briefs collided | #security-review |
 | ERR-CO-034 | `Intl.DisplayNames` returned "UK" and "ZZ"; broad service words outranked core services | CR-005 narrowing | #intl #ranking |
 | ERR-CO-035 | A guard rule never fired after a Python edit (backspace character in a regex) | `\b` in a non-raw Python string | #process #python #regex |
+| ERR-CO-036 | A robots-blocked or oversized company was shortlisted (Zoho) | Discovery / process | #discovery #robots |
+| ERR-CO-037 | "No companies found" after two rule changes (confirmed-size rule, robots refusals) | Discovery / process | #discovery #early-stop |
+| ERR-CO-038 | Pushed to main with failing checks twice (lint apostrophe; QA oracle self-test) | Discovery / process | #process #ci |
+| ERR-CO-039 | Live acceptance suites failed with AI_NOT_CONFIGURED on the mock server | Discovery / process | #testing #env |
+| ERR-CO-040 | Only 15 companies on the shortlist (time budget, early stop, later the rate limit) | Discovery / process | #discovery #early-stop #firecrawl |
+| ERR-CO-041 | Owner could not see the new UI and reachability information | Discovery / process | #deploy #cache |
+| ERR-CO-042 | /about and /contact lookups of company search read the homepage again | Discovery / process | #discovery #reader |
+| ERR-CO-043 | Firecrawl 429 after the 10th read of a minute: pages "could not be read" | Discovery / process | #firecrawl #rate-limit |
+| ERR-CO-044 | Contact check said "none found" for sites with details in the footer (in.sharp) | Discovery / process | #discovery #contact #firecrawl |
+| ERR-CO-045 | Contact check used the bare domain, which does not answer (dnb.co.in) | Discovery / process | #discovery #contact #dns |
+| ERR-CO-046 | Companies removed by an earlier contact check were never checked again | Discovery / process | #discovery #contact |
+| ERR-CO-047 | Discover polish built twice and a merge conflict with the frontend branch | Discovery / process | #process #merge |
+| ERR-CO-048 | Told the owner a negative result was genuine without checking the raw page | Discovery / process | #process #verification |
+| ERR-CO-049 | Scripted edits with non-raw Python strings turned backslash-n into real newlines (three times) | Discovery / process | #process #python |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -579,6 +593,174 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | In a non-raw Python string, `\b` is the BACKSPACE character (0x08), not a regex word boundary, so the written regex required a backspace character after the match. The earlier ERR-CO-019 (escaped Python strings) in another form. |
 | Fix | Replaced the control character by a real backslash-b; found by printing the function's `negatedAt` inputs and the raw bytes of the line (`od -c`). |
 | Prevention | Write regexes with the Write or Edit tool, or in a raw Python string (r"...") or with chr(92); after a scripted edit, search the file for control characters (`s.count(chr(8))`) and always add a test for the new rule. |
+
+### ERR-CO-036: A robots-blocked or oversized company was shortlisted (Zoho)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #discovery #robots |
+| Symptom | Zoho appeared on the shortlist although its site refuses automated reading and it is far larger than the ICP's size range. |
+| Root cause | The shortlist logic accepted a company on its search snippet alone; a refused homepage read, or a stated size outside the range, did not remove it. |
+| Fix | Companies whose page states a size outside the ICP range are never shown. Robots refusals no longer drop a company by themselves; the owner later chose to show weaker matches with labels. |
+| Prevention | Decide the rule for unreadable companies before building the filter; test one big robots-blocked company. |
+
+### ERR-CO-037: "No companies found" after two rule changes (confirmed-size rule, robots refusals)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #discovery #early-stop |
+| Symptom | Searches ended with no companies, twice. A real run read 0 pages. |
+| Root cause | A confirmed-size rule dropped nearly everything; then robots refusals counted toward the early stop after 3 failures in a row, so the page phase stopped at once. |
+| Fix | The size rule was removed at the owner's request; robots refusals (and later bot walls) no longer count toward the early stop. |
+| Prevention | Count only reader failures toward an early stop, never a site's own refusal; run one real search after each rule change. |
+
+### ERR-CO-038: Pushed to main with failing checks twice (lint apostrophe; QA oracle self-test)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #process #ci |
+| Symptom | Two commits reached main while `npm run check` had a failure (an unescaped apostrophe in DiscoverView; the QA oracle test for the new contact rows). |
+| Root cause | I committed and pushed before reading the whole check output. |
+| Fix | Both fixed and pushed again. |
+| Prevention | Read the full result of `npm run check` before every commit; push only on a clean run. |
+
+### ERR-CO-039: Live acceptance suites failed with AI_NOT_CONFIGURED on the mock server
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #testing #env |
+| Symptom | AC38 to AC45 failed on a mock-mode server. |
+| Root cause | The mock server needs STOOL_ALLOW_DEV_PROVIDERS=1 as well as AI_PROVIDER=mock and DISCOVERY_PROVIDER=mock. |
+| Fix | Server restarted with the flag; the QA oracle was updated for the contact and Laya rows and partial matches. |
+| Prevention | Keep the exact mock-mode start command in the coordination notes; restore real mode afterwards. |
+
+### ERR-CO-040: Only 15 companies on the shortlist (time budget, early stop, later the rate limit)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #discovery #early-stop #firecrawl |
+| Symptom | Runs showed 15 companies (and once 10 of 25 homepages read). |
+| Root cause | First: a 90 s homepage budget and an early stop after 3 failures. The real root cause was found later: the Firecrawl plan allows 10 scrapes a minute and every read after the 10th returned 429 (see ERR-CO-043). |
+| Fix | Budget 240 s, early stop after 8 failures, robots refusals and bot walls do not count, reads paced to 10 a minute. |
+| Prevention | Look at what the failures were (status codes), not only how many, before changing a threshold. |
+
+### ERR-CO-041: Owner could not see the new UI and reachability information
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #deploy #cache |
+| Symptom | The owner reported not seeing information that the database already held. |
+| Root cause | The browser held an old page after the server was rebuilt. |
+| Fix | Confirmed the data in the database and the new strings in the server; asked for a hard refresh (Ctrl+Shift+R). |
+| Prevention | After each deploy, tell the owner to hard-refresh and confirm the new build is running. |
+
+### ERR-CO-042: /about and /contact lookups of company search read the homepage again
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #discovery #reader |
+| Symptom | The contact route and size lookups never found anything the homepage had not shown. |
+| Root cause | createDiscoveryPageReader rewrote every requested URL to the homepage, and all reads shared the 25-page cap that the homepage reads had already used. |
+| Fix | The reader reads exactly /about or /contact of the same host, with their own cap (60 with the full-page reads). Tests added. |
+| Prevention | A reader contract test for every path it is asked for, not only the homepage. |
+
+### ERR-CO-043: Firecrawl 429 after the 10th read of a minute: pages "could not be read"
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #firecrawl #rate-limit |
+| Symptom | Contact check showed "page could not be read" for sites that scrape fine by hand; searches stopped early. |
+| Root cause | The plan allows 10 scrapes a minute (429: Consumed (req/min) 11, Remaining 0, Retry-After about 45 s). The reader paced 1 per second; the fetcher never retries 429 by design. |
+| Fix | Rolling-minute allowance in the reader (FIRECRAWL_SCRAPES_PER_MINUTE, default 10), one wait and retry after a 429, longer time budgets. Test added. |
+| Prevention | Read the plan's rate limit before choosing a pace; treat 429 as slow down, not site failed. |
+
+### ERR-CO-044: Contact check said "none found" for sites with details in the footer (in.sharp)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #discovery #contact #firecrawl |
+| Symptom | in.sharp has emails, phones and a contact page in its footer but was removed by the contact check. I had also told the owner its result was genuine without looking. |
+| Root cause | The scrape asks for the main content only (onlyMainContent true), which drops header and footer; /contact does not exist on every site; the 20,000-character head cut also drops the footer of long pages. |
+| Fix | The contact check reads the whole homepage (readFull, head and tail kept) before /contact. Verified live on in.sharp and jadeglobal.com. |
+| Prevention | Before trusting "none found", read the raw page once (see ERR-CO-048). |
+
+### ERR-CO-045: Contact check used the bare domain, which does not answer (dnb.co.in)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #discovery #contact #dns |
+| Symptom | dnb.co.in showed "page could not be read" although www.dnb.co.in works and shows an email. |
+| Root cause | The check built the address from the bare domain; that host times out. The search result showed the www address. |
+| Fix | The check uses the host of the search result; the reader tries the www or bare twin once when robots.txt is unreachable and remembers the one that answers. Test added. |
+| Prevention | Use the address the search found, not a rebuilt one. |
+
+### ERR-CO-046: Companies removed by an earlier contact check were never checked again
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #discovery #contact |
+| Symptom | After fixes, a removed company (dnb.co.in) stayed removed on every new check. |
+| Root cause | checkShortlistReachability skipped every removed company. |
+| Fix | A company removed by the contact check (its contact row says no route) is checked again; one the client removed by hand stays removed. A hand-removed company with no route cannot be told apart from the data, so it is checked again too. |
+| Prevention | When a fix should change old results, check that the old rows reach the code path. |
+
+### ERR-CO-047: Discover polish built twice and a merge conflict with the frontend branch
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #process #merge |
+| Symptom | The artifact's Discover polish was applied by me and by a frontend session; merging the Pages polish gave conflicts in DiscoverView, Wordmark and discovery.ts, and a missing LogoMark export broke the landing page typecheck. |
+| Root cause | Two sessions implemented the same artifact change; I did not check the open frontend branches first. |
+| Fix | Kept my Discover files, took the frontend Wordmark (it exports LogoMark), dropped the duplicate components; typecheck and tests clean. |
+| Prevention | Before applying an artifact change, list the unmerged branches in the worktrees for the same work. |
+
+### ERR-CO-048: Told the owner a negative result was genuine without checking the raw page
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #process #verification |
+| Symptom | I said in.sharp "genuinely" had no contact route; it had one (ERR-CO-044). The owner pointed out the cost of a wrong removal to a client. |
+| Root cause | I trusted the tool's "none found" instead of reading the page, and described "could not be read" without finding the real causes. |
+| Fix | Fixed the reader and told the owner plainly; saved a standing rule in memory (verify negative results) and stated what was and was not tested. |
+| Prevention | Every none found / removed / could not be read result is suspect until the raw source is read; when unsure keep the company and label it; test the real code path live on real examples before calling a fix working. |
+
+### ERR-CO-049: Scripted edits with non-raw Python strings turned backslash-n into real newlines (three times)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Milestone | M4b / CR-009 / CR-010 |
+| Reported by | Coordinator |
+| Tags | #process #python |
+| Symptom | Test files failed to parse (Unterminated string literal) after inserting test code with a Python heredoc; this errors-log edit itself failed once for the same reason. |
+| Root cause | Repeat of ERR-CO-018, ERR-CO-019 and ERR-CO-035: backslash escapes inside normal Python strings and quotes inside shell heredocs. |
+| Fix | Inserted the blocks again from a file or with chr(92); this entry was written from a script file made with the Write tool. |
+| Prevention | Write test code and scripts with the Write or Edit tool, never a shell heredoc; run lint right after a scripted edit. |
 
 ## Frontend (ERR-FE-xxx)
 
@@ -1347,21 +1529,3 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-QA-011 | 2026-11-26 | One edit (removing a test from AC52) was made with a Python script run from a shell heredoc instead of the Edit tool (rule ERR-CO-018) | Convenience: three string cuts in one go | Result checked by running the self-test and `npm run check`; use Edit next time. |
 | ERR-QA-012 | 2026-11-26 | M4d live suites AC53 to AC60 could not be executed by WS-QA | By rule: no credentials; the BE routes and the offers mock (WS-AI) are built in parallel | Written against `lib/contracts/offers.ts` and the kickoff only. 17 assumptions (unsafe-proposal trigger `[[UNSAFE-OFFERS]]`, confirmed by WS-AI, overridable by `M4D_UNSAFE_MARKER`; 429 `RATE_LIMITED` on the 11th generation; table and audit names) are in `tests/acceptance/README.md` (M4d section). Live behaviour is UNVERIFIED. |
 | ERR-QA-013 | 2026-11-26 | M4d: first self-test run had 3 failures (a `%` pattern with a word boundary that cannot match, a vague-condition pattern missing "to be agreed later", a wrong fixture text in one grounding case) | My oracle patterns and test data were wrong, not the product | Fixed the patterns and the case; the self-test is what found them (48 passed). Two stray shell commands (an empty heredoc, an interactive python start) were run by mistake; no files affected. |
-
-### ERR-CO-0xx: /about and /contact lookups of company search read the homepage again (found 2026-12-03)
-- Symptom: the contact route and size lookups (steps 3b/3c) never found anything the homepage had not shown.
-- Cause: `createDiscoveryPageReader` always rewrote the requested URL to the homepage ("the homepage only"), and all its reads shared the 25 page cap, which the 25 homepage reads had already used.
-- Fix: the reader reads exactly `/about` or `/contact` of the same host when asked, with their own cap (30). Test added.
-- Prevent: a reader contract test per path it is asked for, not only for the homepage.
-
-### ERR-CO-0xx: Firecrawl 429 after the 10th read of a minute made pages "could not be read" and stopped searches early (found 2026-12-03)
-- Symptom: contact check showed "page could not be read" for sites that scrape fine by hand; searches showed 15 companies, sometimes 10 of 25 homepages read.
-- Cause: the Firecrawl plan allows 10 scrapes per minute (429 body: "Consumed (req/min): 11, Remaining 0", Retry-After about 45 s). The reader paced 1 request per second, so every read after the 10th in a minute failed; 429 is never retried by the fetcher by design.
-- Fix: the discovery reader keeps a rolling-minute allowance (FIRECRAWL_SCRAPES_PER_MINUTE, default 10), waits once after a 429; homepage budget 240 s, contact check budget 300 s.
-- Prevent: read the plan's rate limit before choosing a request pace; treat 429 as "slow down", not "site failed".
-
-### ERR-CO-0xx: Contact check said "none found" for sites with contact details in the footer (in.sharp), found 2026-12-03
-- Symptom: in.sharp (email and phone in its footer, a contact page at /b2b/contact-us/) was removed by the contact check.
-- Cause: the scrape asks Firecrawl for the main content only (`onlyMainContent: true`), which drops header and footer; /contact does not exist on every site; the 20,000-character head cut also dropped long pages' footers.
-- Fix: the contact check reads the whole homepage (`readFull`, header and footer, head and tail kept) before /contact. Only the contact check does this; discovery matching still uses the main content.
-- Prevent: when a check says "none found", look at the raw page once before trusting it.
