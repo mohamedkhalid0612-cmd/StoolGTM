@@ -498,11 +498,14 @@ export function DiscoverView() {
                         {isAdmin && blocked ? <p className="text-sm text-muted-aa">{blocked}</p> : null}
                       </Card>
                       <SearchSummary run={state.run} />
-                      <ol aria-label="Companies from this search" className="space-y-3">
-                        {candidates.map((c) => (
-                          <CandidateCard key={c.id} candidate={c} canEdit={false} pending={false} showOutcome onToggle={() => undefined} />
-                        ))}
-                      </ol>
+                      <div className={contactSummary(candidates).checked > 0 ? "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]" : undefined}>
+                        <ol aria-label="Companies from this search" className="min-w-0 space-y-3">
+                          {candidates.map((c) => (
+                            <CandidateCard key={c.id} candidate={c} canEdit={false} pending={false} showOutcome onToggle={() => undefined} />
+                          ))}
+                        </ol>
+                        {contactSummary(candidates).checked > 0 ? <ContactPanel summary={contactSummary(candidates)} total={candidates.length} /> : null}
+                      </div>
                     </>
                   );
                 })()
