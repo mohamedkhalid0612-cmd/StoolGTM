@@ -374,7 +374,7 @@ export function DiscoverView() {
                         <Button disabled={reachBusy} onClick={checkReach}>
                           {reachBusy ? "Checking contact routes…" : "Check who can be reached"}
                         </Button>
-                        <span className="mt-1 block text-sm text-muted-aa">Reads each company's own pages for a contact page, email or phone and removes those with none. No new search. You can bring a company back.</span>
+                        <span className="mt-1 block text-sm text-muted-aa">Reads each company&apos;s own pages for a contact page, email or phone and removes those with none. No new search. You can bring a company back.</span>
                       </span>
                     ) : null}
                   </Alert>
