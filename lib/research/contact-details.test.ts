@@ -47,6 +47,14 @@ describe("extractContactDetails", () => {
     expect(by(d, "contact_page")[0]?.value).toBe("https://www.dnb.co.in/contact-us");
   });
 
+  it("does not take an SEO page title that says Contact Us (llms.txt) for the contact page", () => {
+    const md = [
+      "[Best Data Driven Solutions | DNB India | Contact Us Today](https://www.dnb.co.in/): Discover how we help.",
+      "[Best Trade Exchange Program | DNB | Contact Us](https://www.dnb.co.in/risk-management-solutions/trade-exchange-program): Get insights.",
+    ].join("\n");
+    expect(by(extractContactDetails(md, "www.dnb.co.in", "https://www.dnb.co.in/llms.txt"), "contact_page")).toHaveLength(0);
+  });
+
   it("skips contact links to other sites and returns nothing for empty text", () => {
     expect(by(extractContactDetails("[Contact](https://evil.example/contact)", "a.example", "https://a.example/"), "contact_page")).toHaveLength(0);
     expect(extractContactDetails("", "a.example", "https://a.example/")).toEqual([]);

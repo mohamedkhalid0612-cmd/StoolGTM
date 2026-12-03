@@ -138,7 +138,11 @@ export function extractContactDetails(markdown: string, domain: string, pageUrl:
       u.search = "";
       const url = u.toString();
       if (/\.(pdf|png|jpe?g|gif|svg|webp)$/i.test(u.pathname)) continue;
-      pages.push({ url, strong: /contact/i.test(u.pathname), line, link: m[0] });
+      const strong = /contact/i.test(u.pathname);
+      // A link that only SAYS contact must be a short link text ("Contact us") to another page. Long page titles such as "Best Data Solutions | Contact Us Today"
+      // (llms.txt and SEO titles) point to ordinary pages, and the home page is never a contact page.
+      if (!strong && (text.trim().length > 40 || u.pathname === "/")) continue;
+      pages.push({ url, strong, line, link: m[0] });
     }
   }
   // one contact page: a /contact-looking path first, else the first link whose text says contact
