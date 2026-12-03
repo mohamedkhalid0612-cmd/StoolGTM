@@ -431,7 +431,6 @@ export function DiscoverView() {
                     ) : null}
                   </section>
                 )}
-                {contactSummary(candidates).checked > 0 ? <ContactPanel summary={contactSummary(candidates)} total={candidates.length} /> : null}
                 <Card aria-labelledby="queries-h" className="space-y-4">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h2 id="queries-h" className="text-[17px] font-semibold">
@@ -485,77 +484,82 @@ export function DiscoverView() {
                     );
                   })()}
                 </Card>
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-[19px] font-semibold">
-                    Shortlist <span className="text-sm font-normal text-muted-aa">({plural(kept, "company stays", "companies stay")} of {candidates.length})</span>
-                  </h2>
-                  <span aria-live="polite" className="text-sm text-muted-aa">
-                    Showing {filterCandidates(candidates, criteriaFilter).length} of {candidates.length}
-                    {criteriaFilter.length > 0 ? (
-                      <>
-                        {" · "}
-                        <button type="button" className="font-semibold text-primary underline" onClick={() => setCriteriaFilter([])}>
-                          Clear filter
-                        </button>
-                      </>
-                    ) : null}
-                  </span>
-                </div>
-                <fieldset className="min-w-0 space-y-3 rounded-card border border-line bg-card p-4">
-                  <legend className="sr-only">Filter by your criteria</legend>
-                  <p className="text-sm font-semibold">
-                    Filter by your criteria <span className="font-normal text-muted-aa">· shows companies that match every ticked one. Confirming still uses every company you kept.</span>
-                  </p>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-                    {CRITERIA_FILTERS.map((f) => {
-                      const on = criteriaFilter.includes(f.key);
-                      const n = criterionCounts(candidates)[f.key];
-                      const pct = candidates.length ? Math.round((n / candidates.length) * 100) : 0;
-                      return (
-                        <button
-                          key={f.key}
-                          type="button"
-                          aria-pressed={on}
-                          onClick={() => setCriteriaFilter((cur) => (on ? cur.filter((k) => k !== f.key) : [...cur, f.key]))}
-                          className={cx(
-                            "flex min-w-0 flex-col gap-2 rounded-2xl border px-3.5 py-3 text-left transition-colors",
-                            on ? "border-primary bg-primary text-white" : "border-line bg-card text-ink hover:border-secondary",
-                          )}
-                        >
-                          <span className="flex items-center gap-2 text-sm font-semibold">
-                            <span aria-hidden className={cx("flex size-[18px] shrink-0 items-center justify-center rounded-md border-[1.5px]", on ? "border-accent bg-accent text-primary" : "border-[#c9d6cd]")}>
-                              {on ? <Check className="size-3" strokeWidth={3.5} /> : null}
+                <div className={contactSummary(candidates).checked > 0 ? "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]" : undefined}>
+                  <div className="min-w-0 space-y-6">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 className="text-[19px] font-semibold">
+                      Shortlist <span className="text-sm font-normal text-muted-aa">({plural(kept, "company stays", "companies stay")} of {candidates.length})</span>
+                    </h2>
+                    <span aria-live="polite" className="text-sm text-muted-aa">
+                      Showing {filterCandidates(candidates, criteriaFilter).length} of {candidates.length}
+                      {criteriaFilter.length > 0 ? (
+                        <>
+                          {" · "}
+                          <button type="button" className="font-semibold text-primary underline" onClick={() => setCriteriaFilter([])}>
+                            Clear filter
+                          </button>
+                        </>
+                      ) : null}
+                    </span>
+                  </div>
+                  <fieldset className="min-w-0 space-y-3 rounded-card border border-line bg-card p-4">
+                    <legend className="sr-only">Filter by your criteria</legend>
+                    <p className="text-sm font-semibold">
+                      Filter by your criteria <span className="font-normal text-muted-aa">· shows companies that match every ticked one. Confirming still uses every company you kept.</span>
+                    </p>
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+                      {CRITERIA_FILTERS.map((f) => {
+                        const on = criteriaFilter.includes(f.key);
+                        const n = criterionCounts(candidates)[f.key];
+                        const pct = candidates.length ? Math.round((n / candidates.length) * 100) : 0;
+                        return (
+                          <button
+                            key={f.key}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => setCriteriaFilter((cur) => (on ? cur.filter((k) => k !== f.key) : [...cur, f.key]))}
+                            className={cx(
+                              "flex min-w-0 flex-col gap-2 rounded-2xl border px-3.5 py-3 text-left transition-colors",
+                              on ? "border-primary bg-primary text-white" : "border-line bg-card text-ink hover:border-secondary",
+                            )}
+                          >
+                            <span className="flex items-center gap-2 text-sm font-semibold">
+                              <span aria-hidden className={cx("flex size-[18px] shrink-0 items-center justify-center rounded-md border-[1.5px]", on ? "border-accent bg-accent text-primary" : "border-[#c9d6cd]")}>
+                                {on ? <Check className="size-3" strokeWidth={3.5} /> : null}
+                              </span>
+                              {f.label}
                             </span>
-                            {f.label}
-                          </span>
-                          <span aria-hidden className={cx("h-1.5 overflow-hidden rounded-full", on ? "bg-white/20" : "bg-line")}>
-                            <i className={cx("block h-full rounded-full", on ? "bg-accent" : "bg-secondary")} style={{ width: `${pct}%` }} />
-                          </span>
-                          <span className={cx("text-xs", on ? "text-white/80" : "text-muted-aa")}>
-                            {n} of {candidates.length} match
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <span aria-hidden className={cx("h-1.5 overflow-hidden rounded-full", on ? "bg-white/20" : "bg-line")}>
+                              <i className={cx("block h-full rounded-full", on ? "bg-accent" : "bg-secondary")} style={{ width: `${pct}%` }} />
+                            </span>
+                            <span className={cx("text-xs", on ? "text-white/80" : "text-muted-aa")}>
+                              {n} of {candidates.length} match
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                  {criteriaFilter.length > 0 && filterCandidates(candidates, criteriaFilter).length === 0 ? (
+                    <p className="text-sm text-muted-aa">No company matches all the ticked criteria. Untick one to see more.</p>
+                  ) : null}
+                  <ol aria-label="Shortlist, best match first" className="space-y-3">
+                    {filterCandidates(candidates, criteriaFilter).map((c) => (
+                      <CandidateCard key={c.id} candidate={c} canEdit={isAdmin && view === "shortlist"} pending={pending.has(c.id)} showOutcome={false} onToggle={(x) => void toggle(x)} />
+                    ))}
+                  </ol>
+                  {view === "shortlist" && isAdmin ? (
+                    <div className="space-y-2">
+                      <Button disabled={kept === 0} onClick={() => setConfirming(true)}>
+                        Confirm and start research for {plural(kept, "company", "companies")}
+                      </Button>
+                      {kept === 0 ? <p className="text-sm text-muted-aa">Bring back at least one company to continue.</p> : null}
+                      <p className="max-w-2xl text-sm text-muted-aa">{CONFIRM_RESEARCH_TEXT}</p>
+                    </div>
+                  ) : null}
                   </div>
-                </fieldset>
-                {criteriaFilter.length > 0 && filterCandidates(candidates, criteriaFilter).length === 0 ? (
-                  <p className="text-sm text-muted-aa">No company matches all the ticked criteria. Untick one to see more.</p>
-                ) : null}
-                <ol aria-label="Shortlist, best match first" className="space-y-3">
-                  {filterCandidates(candidates, criteriaFilter).map((c) => (
-                    <CandidateCard key={c.id} candidate={c} canEdit={isAdmin && view === "shortlist"} pending={pending.has(c.id)} showOutcome={false} onToggle={(x) => void toggle(x)} />
-                  ))}
-                </ol>
-                {view === "shortlist" && isAdmin ? (
-                  <div className="space-y-2">
-                    <Button disabled={kept === 0} onClick={() => setConfirming(true)}>
-                      Confirm and start research for {plural(kept, "company", "companies")}
-                    </Button>
-                    {kept === 0 ? <p className="text-sm text-muted-aa">Bring back at least one company to continue.</p> : null}
-                    <p className="max-w-2xl text-sm text-muted-aa">{CONFIRM_RESEARCH_TEXT}</p>
-                  </div>
-                ) : null}
+                  {contactSummary(candidates).checked > 0 ? <ContactPanel summary={contactSummary(candidates)} total={candidates.length} /> : null}
+                </div>
               </>
             ) : null}
 
