@@ -186,6 +186,20 @@ export function countsLines(c: DiscoveryCounts): string[] {
   return lines;
 }
 
+/** The five numbers of the "What was searched" infographic, from the run's counts only. */
+export interface FunnelParts {
+  looked: number;
+  /** Directories, marketplaces, social, news or job sites, your own website, and companies matching an exclusion. */
+  sites: number;
+  /** Removed because the text showed no match (no quote, or no criterion matched). */
+  noMatch: number;
+  duplicates: number;
+  shortlisted: number;
+}
+export function funnelParts(c: DiscoveryCounts): FunnelParts {
+  return { looked: c.raw, sites: c.not_a_company + c.own_domain + c.excluded, noMatch: c.no_quote + (c.weak_match ?? 0), duplicates: c.duplicates_in_run, shortlisted: c.shortlisted };
+}
+
 // ---- After the confirmation ----
 
 export const GATE_RESULT_LABEL: Record<string, string> = {

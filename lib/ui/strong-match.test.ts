@@ -91,3 +91,10 @@ describe("the criteria filter (view only)", () => {
     expect(shortlistStrengthLine([{ removed: false }, { removed: false }, { removed: true }])).toMatch(/^2 companies match at least one of your criteria/);
   });
 });
+
+describe("funnelParts (the What was searched infographic)", () => {
+  it("adds up the removals from the counts", async () => {
+    const { funnelParts } = await import("./discovery");
+    expect(funnelParts({ raw: 60, not_a_company: 12, own_domain: 1, excluded: 1, no_quote: 17, duplicates_in_run: 4, shortlisted: 23, weak_match: 2 })).toEqual({ looked: 60, sites: 14, noMatch: 19, duplicates: 4, shortlisted: 23 });
+  });
+});

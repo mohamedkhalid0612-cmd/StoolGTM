@@ -76,11 +76,11 @@ export function CandidateCard({
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-muted-aa">{fitCountText(c)}</p>
             {removalReason(c) ? <p className="text-xs font-medium text-ink">{removalReason(c)}</p> : null}
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
+          <span className="rounded-full bg-lime-soft px-2.5 py-1 text-xs font-semibold text-primary">{fitCountText(c)}</span>
           {c.removed ? <span className="rounded-full border border-muted/50 bg-line px-2.5 py-1 text-xs font-medium text-ink">Removed</span> : null}
           {showOutcome && !c.removed ? (
             <span className="rounded-full border border-secondary/30 bg-secondary/10 px-2.5 py-1 text-xs font-medium text-secondary">{gateResultLabel(c.gate_result)}</span>

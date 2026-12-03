@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Building2, LoaderCircle, TriangleAlert, RefreshCw, Search, SearchX } from "lucide-react";
+import { Building2, Check, LoaderCircle, Mail, TriangleAlert, RefreshCw, Search, SearchX } from "lucide-react";
 import type { IcpSignal } from "@/lib/contracts/icp";
 import { CONFIRM_RESEARCH_TEXT, SHORTLIST_NOTICE, type Candidate, type DiscoveryState } from "@/lib/contracts/discovery";
 import type { LeadGenContext } from "@/lib/contracts/offers";
@@ -17,6 +17,7 @@ import {
   discoverView,
   keptCount,
   CRITERIA_FILTERS,
+  funnelParts,
   criterionCounts,
   filterCandidates,
   type CriterionFilterKey,
@@ -33,6 +34,7 @@ import {
   startBlockReason,
 } from "@/lib/ui/discovery";
 import { NICHE_SPECIFIC_HINT, isBroadNiche, isProgressGateMessage } from "@/lib/ui/niche";
+import { cx } from "@/lib/ui/cx";
 import { Button } from "@/components/ui/Button";
 import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -370,74 +372,161 @@ export function DiscoverView() {
                     {isAdmin && blocked ? <span className="mt-2 block">{blocked}</span> : null}
                   </Alert>
                 ) : (
-                  <Alert tone="info" title="Check these companies">
-                    <span className="block font-medium text-ink">{shortlistStrengthLine(state.candidates)}</span>
-                    {homepageLine(state.run.counts) ? <span className="block">{homepageLine(state.run.counts)}</span> : null}
-                    <span className="block">{SHORTLIST_NOTICE}</span>
+                  <section aria-labelledby="check-h" className="overflow-hidden rounded-card border border-line bg-card">
+                    <div className="flex flex-wrap items-center gap-3.5 bg-tint px-5 py-4">
+                      <span className="inline-flex items-center rounded-full bg-primary px-3 py-1 text-xs font-semibold text-accent">{kept} on the shortlist</span>
+                      <h2 id="check-h" className="min-w-60 flex-1 text-base font-semibold">
+                        {shortlistStrengthLine(state.candidates)} Check them before you confirm.
+                      </h2>
+                    </div>
+                    <p className="px-5 py-3 text-sm text-muted-aa">
+                      {homepageLine(state.run.counts) ? `${homepageLine(state.run.counts)} ` : ""}
+                      {SHORTLIST_NOTICE}
+                    </p>
                     {isAdmin ? (
-                      <span className="mt-3 block">
-                        <Button variant="secondary" disabled={blocked !== null} onClick={() => setReplacing(true)}>
-                          <RefreshCw aria-hidden className="size-4" />
-                          Find companies again
-                        </Button>
-                        <span className="mt-1 mb-3 block text-sm text-muted-aa">
-                          {blocked !== null ? blocked : `Not happy with this list? Search again for a new shortlist. It uses one of your searches for today (${state ? runsLeft(state) : 0} left).`}
-                        </span>
-                        <Button disabled={reachBusy} onClick={checkReach}>
-                          {reachBusy ? "Checking contact routes…" : "Check who can be reached"}
-                        </Button>
-                        <span className="mt-1 block text-sm text-muted-aa">Reads each company&apos;s own pages for a contact page, email or phone and removes those with none. No new search. You can bring a company back.</span>
-                      </span>
+                      <div className="grid border-t border-line md:grid-cols-2">
+                        <div className="flex items-start gap-3.5 border-line p-5 md:border-r">
+                          <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-lime-soft text-primary">
+                            <Mail className="size-5" />
+                          </span>
+                          <div className="flex flex-1 flex-col gap-1.5">
+                            <b className="text-[15px]">Check who can be reached</b>
+                            <span className="text-sm text-muted-aa">Looks for a contact page, email or phone on each company&apos;s own site. No new search. You can bring a company back.</span>
+                            <span>
+                              <Button className="mt-1.5" disabled={reachBusy} onClick={checkReach}>
+                                {reachBusy ? "Checking contact routes…" : "Check contact routes"}
+                              </Button>
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-start gap-3.5 border-t border-line p-5 md:border-t-0">
+                          <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-background text-primary">
+                            <RefreshCw className="size-5" />
+                          </span>
+                          <div className="flex flex-1 flex-col gap-1.5">
+                            <b className="text-[15px]">Not happy with this list?</b>
+                            <span className="text-sm text-muted-aa">Search again for a new shortlist. Uses one of today&apos;s searches.</span>
+                            <span className="mt-1.5 flex flex-wrap items-center gap-2.5">
+                              <Button variant="secondary" disabled={blocked !== null} onClick={() => setReplacing(true)}>
+                                <RefreshCw aria-hidden className="size-4" />
+                                Find companies again
+                              </Button>
+                              {state ? <span className="rounded-full border border-line bg-background px-2.5 py-0.5 text-xs font-semibold text-muted-aa">{runsLeft(state)} of {state.runs_per_day} left</span> : null}
+                            </span>
+                            {blocked !== null ? <span className="text-sm text-muted-aa">{blocked}</span> : null}
+                          </div>
+                        </div>
+                      </div>
                     ) : null}
-                  </Alert>
+                  </section>
                 )}
-                <Card aria-labelledby="queries-h" className="space-y-2">
-                  <h2 id="queries-h" className="text-base">
-                    What was searched
-                  </h2>
-                  <ul aria-label="Searches sent" className="list-inside list-disc text-sm text-muted-aa">
+                <Card aria-labelledby="queries-h" className="space-y-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 id="queries-h" className="text-[17px] font-semibold">
+                      What was searched
+                    </h2>
+                    <span className="text-sm text-muted-aa">
+                      {plural(state.run.queries.length, "search", "searches")}
+                      {signalsText(state.run.signals) ? ` · signals: ${signalsText(state.run.signals)}` : ""}
+                    </span>
+                  </div>
+                  <ul aria-label="Searches sent" className="flex flex-wrap gap-2">
                     {state.run.queries.map((q) => (
-                      <li key={`${q.industry}|${q.country}`}>{q.text}</li>
+                      <li key={`${q.industry}|${q.country}`} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-background px-3 py-1 text-xs font-medium break-all">
+                        <Search aria-hidden className="size-3 shrink-0" />
+                        {q.text}
+                      </li>
                     ))}
                   </ul>
-                  {signalsText(state.run.signals) ? <p className="text-sm text-ink">Signals: {signalsText(state.run.signals)}</p> : null}
-                  <ul aria-label="What the filters removed" className="list-inside list-disc text-sm text-muted-aa">
-                    {countsLines(state.run.counts).map((l) => (
-                      <li key={l}>{l}</li>
-                    ))}
-                  </ul>
+                  {(() => {
+                    const f = funnelParts(state.run.counts);
+                    const tiles: Array<{ n: number; label: string; color: string | null; last?: boolean }> = [
+                      { n: f.looked, label: "results looked at", color: null },
+                      { n: f.sites, label: "directories, job, news or your own sites removed", color: "#c9d6cd" },
+                      { n: f.noMatch, label: "removed, text showed no match", color: "#9fb4a8" },
+                      { n: f.duplicates, label: "duplicates merged", color: "#5b6b63" },
+                      { n: f.shortlisted, label: "on the shortlist", color: "#b7e34a", last: true },
+                    ];
+                    return (
+                      <>
+                        <div
+                          role="img"
+                          aria-label={`${f.looked} results: ${f.sites} directories and similar removed, ${f.noMatch} with no match, ${f.duplicates} duplicates merged, ${f.shortlisted} on the shortlist`}
+                          className="flex h-4 gap-0.5 overflow-hidden rounded-full"
+                        >
+                          {tiles.slice(1).map((t) => (
+                            <span key={t.label} style={{ flex: Math.max(t.n, 0), background: t.color ?? undefined }} />
+                          ))}
+                        </div>
+                        <ul aria-label="What the filters removed" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+                          {tiles.map((t) => (
+                            <li key={t.label} className={cx("flex min-w-0 flex-col gap-0.5 rounded-2xl px-4 py-3.5", t.last ? "bg-primary text-white" : "bg-background")}>
+                              <b className="flex items-center text-[26px] font-bold tracking-tight">
+                                {t.color ? <i aria-hidden className="mr-1.5 inline-block size-2.5 rounded-[3px]" style={{ background: t.color }} /> : null}
+                                {t.n}
+                              </b>
+                              <span className={cx("text-[12.5px] leading-snug", t.last ? "text-white/80" : "text-muted-aa")}>{t.label}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    );
+                  })()}
                 </Card>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <h2 className="text-lg">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-[19px] font-semibold">
                     Shortlist <span className="text-sm font-normal text-muted-aa">({plural(kept, "company stays", "companies stay")} of {candidates.length})</span>
                   </h2>
-                  <fieldset className="min-w-0 rounded-card border border-line bg-card px-3 py-2">
-                    <legend className="px-1 text-sm font-medium">Filter by your criteria</legend>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                      {CRITERIA_FILTERS.map((f) => (
-                        <label key={f.key} className="inline-flex items-center gap-1.5 text-sm">
-                          <input
-                            type="checkbox"
-                            className="size-4"
-                            checked={criteriaFilter.includes(f.key)}
-                            onChange={(e) => setCriteriaFilter((cur) => (e.target.checked ? [...cur, f.key] : cur.filter((k) => k !== f.key)))}
-                          />
-                          {f.label} <span className="text-muted-aa">({criterionCounts(candidates)[f.key]})</span>
-                        </label>
-                      ))}
-                      {criteriaFilter.length > 0 ? (
-                        <button type="button" className="text-sm underline" onClick={() => setCriteriaFilter([])}>
-                          Clear
+                  <span aria-live="polite" className="text-sm text-muted-aa">
+                    Showing {filterCandidates(candidates, criteriaFilter).length} of {candidates.length}
+                    {criteriaFilter.length > 0 ? (
+                      <>
+                        {" · "}
+                        <button type="button" className="font-semibold text-primary underline" onClick={() => setCriteriaFilter([])}>
+                          Clear filter
                         </button>
-                      ) : null}
-                    </div>
-                    <p aria-live="polite" className="mt-1 text-xs text-muted-aa">
-                      {criteriaFilter.length === 0
-                        ? "Tick criteria to show only the companies that match all of them. The filter only changes what you see; it does not remove companies."
-                        : `Showing ${filterCandidates(candidates, criteriaFilter).length} of ${candidates.length} companies that match all ticked criteria. Confirming still uses every company you kept, not only the ones shown.`}
-                    </p>
-                  </fieldset>
+                      </>
+                    ) : null}
+                  </span>
                 </div>
+                <fieldset className="min-w-0 space-y-3 rounded-card border border-line bg-card p-4">
+                  <legend className="sr-only">Filter by your criteria</legend>
+                  <p className="text-sm font-semibold">
+                    Filter by your criteria <span className="font-normal text-muted-aa">· shows companies that match every ticked one. Confirming still uses every company you kept.</span>
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+                    {CRITERIA_FILTERS.map((f) => {
+                      const on = criteriaFilter.includes(f.key);
+                      const n = criterionCounts(candidates)[f.key];
+                      const pct = candidates.length ? Math.round((n / candidates.length) * 100) : 0;
+                      return (
+                        <button
+                          key={f.key}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => setCriteriaFilter((cur) => (on ? cur.filter((k) => k !== f.key) : [...cur, f.key]))}
+                          className={cx(
+                            "flex min-w-0 flex-col gap-2 rounded-2xl border px-3.5 py-3 text-left transition-colors",
+                            on ? "border-primary bg-primary text-white" : "border-line bg-card text-ink hover:border-secondary",
+                          )}
+                        >
+                          <span className="flex items-center gap-2 text-sm font-semibold">
+                            <span aria-hidden className={cx("flex size-[18px] shrink-0 items-center justify-center rounded-md border-[1.5px]", on ? "border-accent bg-accent text-primary" : "border-[#c9d6cd]")}>
+                              {on ? <Check className="size-3" strokeWidth={3.5} /> : null}
+                            </span>
+                            {f.label}
+                          </span>
+                          <span aria-hidden className={cx("h-1.5 overflow-hidden rounded-full", on ? "bg-white/20" : "bg-line")}>
+                            <i className={cx("block h-full rounded-full", on ? "bg-accent" : "bg-secondary")} style={{ width: `${pct}%` }} />
+                          </span>
+                          <span className={cx("text-xs", on ? "text-white/80" : "text-muted-aa")}>
+                            {n} of {candidates.length} match
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
                 {criteriaFilter.length > 0 && filterCandidates(candidates, criteriaFilter).length === 0 ? (
                   <p className="text-sm text-muted-aa">No company matches all the ticked criteria. Untick one to see more.</p>
                 ) : null}
