@@ -6,7 +6,6 @@ import { createHandlers } from "./mocks/handlers";
 import { createMockDb } from "./mocks/state";
 import { seedM4b } from "./mocks/discovery";
 import {
-  contactSummary,
   CAP_MESSAGE,
   confirmOutcome,
   countsLines,
@@ -21,6 +20,8 @@ import {
   researchStartedText,
   runsLeft,
   safeHttpUrl,
+  searchFunnel,
+  contactSummary,
   sourceHost,
   startBlockReason,
 } from "./discovery";
@@ -110,6 +111,19 @@ describe("fit chips and counts", () => {
     expect(lines.join("|")).toMatch(/1 company removed because they match an exclusion/);
     expect(lines.join("|")).not.toMatch(/own website/);
     expect(lines.at(-1)).toBe("8 companies on the shortlist");
+  });
+  it("groups the counts for the bar so the parts add up to the total", () => {
+    const f = searchFunnel({ raw: 60, not_a_company: 12, own_domain: 2, excluded: 0, no_quote: 15, duplicates_in_run: 4, shortlisted: 23, weak_match: 4 });
+    expect(f.total).toBe(60);
+    expect(f.parts.map((p) => p.key)).toEqual(["sites", "no_match", "duplicates", "shortlisted"]);
+    expect(f.parts.find((p) => p.key === "sites")?.count).toBe(14);
+    expect(f.parts.reduce((n, p) => n + p.count, 0)).toBe(60);
+  });
+  it("shows what no reason covers as other, and never shrinks below the parts", () => {
+    const gap = searchFunnel({ raw: 50, not_a_company: 10, own_domain: 0, excluded: 0, no_quote: 5, duplicates_in_run: 0, shortlisted: 25 });
+    expect(gap.parts.find((p) => p.key === "other")?.count).toBe(10);
+    const over = searchFunnel({ raw: 5, not_a_company: 3, own_domain: 0, excluded: 0, no_quote: 3, duplicates_in_run: 0, shortlisted: 2 });
+    expect(over.total).toBe(8);
   });
 });
 
@@ -260,7 +274,6 @@ describe("removalReason (CR-009)", () => {
     expect(removalReason({ removed: true, fit: [f("contact", "email", true)] })).toBe("Removed by you.");
   });
 });
-
 describe("contactSummary (the contact panel)", () => {
   const withContact = (id: string, value: string, matched: boolean, over: Partial<Candidate> = {}) =>
     cand({ id, name: id, fit: [{ criterion: "contact", value, matched, via: "homepage" }, { criterion: "laya", value: "61% reachable (model estimate)", matched: true }], ...over });
