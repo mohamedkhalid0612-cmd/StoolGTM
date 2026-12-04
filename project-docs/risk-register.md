@@ -48,6 +48,7 @@
 | RK23 | Approval feels like friction | M | H | Fast approval view, keyboard shortcuts | WS-FE | Open |
 | RK25 | Users want automated LinkedIn | M | M | Explain account risk; fast copy | Owner | Open |
 | RK27 | Third-party processor terms not reviewed | M | M | Processor register before pilot | WS-SEC | Open |
-| RK28 | Lead discovery source (D-15) is unsuitable: terms of use, cost, personal data or thin results (CR-006) | M | H | Company-level data only; provider terms checked before the real provider; mock-backed build first; client confirms the shortlist; daily cap | Coordinator / Owner | Open |
+| RK31 | Lead discovery source (D-15) is unsuitable: terms of use, cost, personal data or thin results (CR-006) | M | H | Company-level data only; provider terms checked before the real provider; mock-backed build first; client confirms the shortlist; daily cap | Coordinator / Owner | Open |
 | RK29 | Offer guarantees create liability or deceive (CR-007) | M | H | Guarantee checks in code, every risk reversal marked "requires business approval", no invented numbers or prices, conditions required | Coordinator / WS-SEC | Open |
 | RK30 | M4c and M4d are large and delay M4b to M7 (CR-007) | H | M | Staged delivery with a gate after each stage; re-baseline D-18 | Coordinator | Open |
+| RK32 | A model estimate (Laya, CR-009; LYA-GTM-v1, CR-011) is read as a verified fact, or its service blocks discovery (single-threaded, 8 s client timeout, over-confident per its model card) | M | H | Labelled "model estimate", display-only, never filters or removes (CR-009); failure shows no estimate; no integration before CR-011 is approved; shadow mode first | Coordinator / WS-AI | Open |

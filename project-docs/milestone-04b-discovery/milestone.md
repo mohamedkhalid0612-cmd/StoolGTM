@@ -15,7 +15,7 @@ After an offer is selected, the platform finds candidate companies from the ICP'
 | FR-DSC-3 | Directories, marketplaces, social, news, job sites and the client's own domain are filtered out (list in code, tested) | AC40 |
 | FR-DSC-4 | Best-match ranking in code with per-criterion fit; top 25 shortlisted | AC41 |
 | FR-DSC-5 | The client confirms the shortlist before research; removed companies are never researched | AC42 |
-| FR-DSC-6 | Daily cap (3 runs per organization per day) with a visible count | AC44 |
+| FR-DSC-6 | Daily cap (3 runs per organization per day when built; 10 by P-38, 25 by P-40) with a visible count | AC44 |
 | FR-DSC-7 | Discovered companies are `source = discovery`, pass every gate | AC43 |
 | FR-DSC-8 | Discovery and confirmation are written to the audit log (counts only) | AC45 |
 

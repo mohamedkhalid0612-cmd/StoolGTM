@@ -1,6 +1,6 @@
 # Hosting the Laya model on Hugging Face (guide)
 
-> Written 2026-12-02 from the public model card at <https://huggingface.co/convaiinnovations/laya> (read the same day). Laya is a **deferred P2 item** in the PRD (the LAYA filter, S4 and S6). Nothing here is built into StoolGTM yet. Facts below come from the model card and are the authors' own claims; a few things could not be confirmed and are listed at the end.
+> Written 2026-12-02 from the public model card at <https://huggingface.co/convaiinnovations/laya> (read the same day). Laya is a **deferred P2 item** in the PRD (the LAYA filter, S4 and S6). Update 2026-12-04: a small local Laya reachability estimate IS built (CR-009: `lib/server/laya-client.ts`, `scripts/laya-service.py`, 127.0.0.1:8765, `/estimate`, no key, localhost only, display-only). The design in this guide (decide API on port 7860, API key, ICP-fit decisions) is NOT built; see CR-011 for the proposed path. Facts below come from the model card and are the authors' own claims; a few things could not be confirmed and are listed at the end.
 
 ## 1. What Laya is (verified on the model card)
 

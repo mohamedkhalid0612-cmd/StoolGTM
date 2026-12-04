@@ -187,3 +187,24 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | Change made | New `lib/research/llms.ts`. llms.txt is requested only after the page read was stopped (robots.txt forbids it, or the site blocks automated reading) AND the site's own robots.txt allows the exact URL `/llms.txt`. One plain request with our honest user agent, no redirect followed, text only, 20,000 characters. Not asked when robots.txt disallows everything (`Disallow: /` without an `Allow: /llms.txt`), answers 401/403/5xx, cannot be reached, or after a redirect to another site. Used by the discovery page reader (company search and the contact check) and by the research pipeline (company research). Evidence from it is labelled "seen in their llms.txt file". |
 | Effect | Sites that block only some paths or bots, or that publish `Allow: /llms.txt`, now give usable text. Sites with `Disallow: /` for everyone still stay unreadable, on purpose. |
 | Approval status | Implemented on the owner's instruction 2026-12-03 inside the robots.txt rule. A request to read a site that disallows /llms.txt as well needs a new CR and a legal view. |
+
+### CR-009: Check which shortlisted companies can be contacted (contact check) and show a Laya estimate (recorded after the fact)
+| Field | Value |
+|-------|-------|
+| Raised by / date | Owner instruction, 2026-12-02: after the company search, check that the shortlisted companies can be contacted; later (2026-12-03) show the result in its own panel and keep companies the check removed re-checkable. Recorded here on 2026-12-04 because the change was built without a CR entry (found by the LYA-GTM-v1 audit). |
+| Original requirement | PRD: discovery is company level and contains no AI client (m4b kickoff); contact gathering and the LAYA filter are P2. |
+| Change made | `lib/research/discovery/contact.ts` finds, by code, whether a company publishes a contact page, an email or a phone number on its own pages (kinds only, never the address). A button on the shortlist ("Check contact routes") runs it on the existing shortlist, with no new search. `lib/server/laya-client.ts` and `scripts/laya-service.py` add a local Laya estimate (127.0.0.1:8765, `/estimate`, no key, localhost only): the probability that the company is reachable, shown as "N% reachable (model estimate)". It never removes a company. Companies with no route found are removed from the shortlist and can be brought back. |
+| Effect | Shortlists show a contact panel and a count. The Laya value is display-only (cut-off 0.5 for the display flag only). |
+| Known limits | The Laya service answers one request at a time and the client waits 8 s; the estimate is called once per company inside the discovery time budget; the model card warns about over-confidence. See ERR-CO-036 to ERR-CO-054 in the errors log. |
+| Approval status | Implemented on the owner's instruction. Its follow-up, CR-011, is proposed and not approved. |
+
+### CR-011: Model predictions (LYA-GTM-v1 / Laya) in StoolGTM: contract changes before any integration (PROPOSED)
+| Field | Value |
+|-------|-------|
+| Raised by / date | Coordinator, 2026-12-04, from the LYA-GTM-v1 audit (project `D:\lya-gtm-v1`, docs `architecture-audit.md`, `prd-traceability.md`, `optimized-architecture.md`). Owner asked for the recommendations on 2026-12-04. |
+| Original requirement | PRD non-goals (lines about opaque or predictive scores): scores must come from cited facts and stay explainable. Provenance labels have no value for a model-predicted value. |
+| Conflict | A model decision (ICP fit, intent, opportunity score) is a prediction, not a cited fact. Showing it next to MET / NOT_MET / UNKNOWN counts without a label would present a guess as evidence. |
+| Proposed change | (1) Contract PR first, nothing else: a provenance value for model-predicted values (for example `MODEL_ESTIMATE`, shown as "model estimate, not verified") and a decision-log table (model version, calibration id, inputs hash, outputs, human override). (2) Only after that: a port in `lib/research/` with a mock default, off by default, loopback only, called from a Next.js server route (cloud Edge Functions cannot reach loopback), starting in shadow mode; a failure means "no decision", never a pass. (3) A model opportunity score stays advisory and always shows its components; it never gates, removes or ranks a company on its own. Suppression, opt-outs and exclusions stay deterministic hard gates. |
+| Not changed | No integration is started by this CR. The current Laya estimate (CR-009) stays as it is. |
+| Dependencies | The LYA-GTM-v1 project must first show measured results on its own benchmark (it has trained nothing yet; the machine has 4 GB VRAM, 7.6 GB RAM). Owner decision on the PRD wording about predictive scores. |
+| Approval status | **PROPOSED. Not approved.** Decision needed from the owner on the PRD wording and on starting the contract PR. |
