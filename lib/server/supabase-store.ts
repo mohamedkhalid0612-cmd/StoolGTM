@@ -18,6 +18,7 @@ import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/dom
 import { readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { Deps } from "./deps";
 import { ApiError } from "./errors";
+import { createInsightsMethods } from "./insights-store";
 import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4bStore, M4dStore, MentionsStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
@@ -1036,6 +1037,7 @@ export function createStore(): Store {
     ...createM4dMethods(),
     ...createM4bMethods(),
     ...createMentionsMethods(),
+    ...createInsightsMethods({ userClient, fail }), // CR-012 AI box (insights-store.ts)
 
     async audit(event: AuditEvent) {
       try {

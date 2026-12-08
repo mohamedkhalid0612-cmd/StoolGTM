@@ -9,6 +9,7 @@ import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/off
 import { isActiveRunStatus, readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { AuditEvent, AuthUser, CandidateOutcome, CompanyEvidence, FinishedDiscovery, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, IcpInsertExtra, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
 import type { Deps } from "./deps";
+import { fakeInsightCounts, type InsightWindows } from "./insights-store";
 
 interface Mem extends MemberRow {
   org_id: string;
@@ -533,6 +534,11 @@ export class FakeStore implements Store {
       mentions: this.mentionRows.filter((m) => m.org_id === orgId && m.run_id === run.id).map(({ org_id: _o, ...m }) => (void _o, m)),
       stepCode: code,
     };
+  }
+
+  // ---------- CR-012 AI box (insights-store.ts) ----------
+  async insightCounts(orgId: string, windows: InsightWindows) {
+    return fakeInsightCounts(this, orgId, windows);
   }
 }
 
