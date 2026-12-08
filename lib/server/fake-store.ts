@@ -9,6 +9,7 @@ import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/off
 import { isActiveRunStatus, readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { AuditEvent, AuthUser, CandidateOutcome, CompanyEvidence, FinishedDiscovery, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, IcpInsertExtra, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
 import type { Deps } from "./deps";
+import { createFakeNotificationsMethods, type NotificationCursorRow, type NotificationReadRow } from "./notifications-store";
 
 interface Mem extends MemberRow {
   org_id: string;
@@ -534,6 +535,16 @@ export class FakeStore implements Store {
       stepCode: code,
     };
   }
+
+  // ---------- CR-012 notifications (logic in notifications-store.ts, over the tables above) ----------
+  notificationCursors: NotificationCursorRow[] = [];
+  notificationReads: NotificationReadRow[] = [];
+  private notifications = createFakeNotificationsMethods(this);
+  loadNotificationSources: Store["loadNotificationSources"] = (...a) => this.notifications.loadNotificationSources(...a);
+  loadNotificationReadState: Store["loadNotificationReadState"] = (...a) => this.notifications.loadNotificationReadState(...a);
+  saveNotificationReads: Store["saveNotificationReads"] = (...a) => this.notifications.saveNotificationReads(...a);
+  advanceNotificationCursor: Store["advanceNotificationCursor"] = (...a) => this.notifications.advanceNotificationCursor(...a);
+  notificationRowsInOtherOrg: Store["notificationRowsInOtherOrg"] = (...a) => this.notifications.notificationRowsInOtherOrg(...a);
 }
 
 function countsZero(): ImportCounts {
