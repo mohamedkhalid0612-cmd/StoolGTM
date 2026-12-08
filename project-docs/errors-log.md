@@ -1198,6 +1198,20 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Coordinator: merge the contract commit to main before starting workstream sessions. Everyone: Write and Edit only, no inline scripts |
 | Related | ERR-BE-007, ERR-CO-018 |
 
+### ERR-BE-009: shared store hooks spliced with a Python heredoc; one own test expectation wrong (CR-012 activity)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-08 |
+| Milestone | CR-012 build (G5), `ws/be/cr012-activity` |
+| Reported by | WS-BE |
+| Tags | #tooling #shell #tests #timezone |
+| Symptom | (1) The small hooks in `store.ts`, `supabase-store.ts` and `fake-store.ts` and one import fix in the route test were made with Python string replacements run from a shell heredoc, against the kickoff rule. (2) The first run of `lib/domain/activity.test.ts` failed one case: 29 February 23:30 UTC was expected on 1 March in UTC |
+| Where | Store hooks for `DashboardStore`; the 29 February case of the activity tests |
+| Root cause | (1) Habit (same family as ERR-BE-003, ERR-BE-007). (2) My oracle was wrong: 23:30 UTC is still the same day in UTC; it rolls to the next day only east of UTC |
+| Fix | (1) Each replacement asserted exactly one match and none of the touched lines holds a regex or a backslash; the result was checked line by line with `git diff`, then typecheck and tests. (2) The case now checks UTC (both on 29 February) and Asia/Kolkata (one rolls to 1 March); the code was right |
+| Prevention | Shared files are edited with the Edit tool only; time zone expectations are worked out with the offset written next to each instant |
+| Related | ERR-BE-007, ERR-CO-018 |
+
 ## Research & AI pipeline (ERR-AI-xxx)
 
 ### ERR-AI-001: `npm ci` exceeds the 2-minute tool timeout in a fresh worktree

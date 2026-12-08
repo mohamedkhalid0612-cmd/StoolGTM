@@ -1,0 +1,37 @@
+/**
+ * CR-012 Home dashboard: the activity series and today's counts (kickoff decisions 2, 5 and 6, plan 4.2, AC67).
+ * All roles. The organisation id always comes from the session; the route calls `requireUser()` before anything reads the clock.
+ */
+import { ActivityResponse, CompanyStatus, DashboardSummary, type ActivityQuery } from "@/lib/contracts";
+import { activityEvents, buildActivity, compareRange, fetchWindow, type DateRange } from "@/lib/domain/activity";
+import type { SessionContext } from "./auth";
+import { getDeps } from "./deps";
+
+/** GET /api/dashboard/activity: buckets per local day or Monday week in the viewer's time zone, with the earlier period when compared. */
+export async function getActivity(ctx: SessionContext, query: ActivityQuery): Promise<ActivityResponse> {
+  const { store } = await getDeps();
+  const now = new Date();
+  const ranges = compareRange(query.from, query.to, query.compare);
+  const load = async (range: DateRange) => {
+    const w = fetchWindow(range);
+    return activityEvents(await store.loadActivitySources(ctx.org.id, w.since, w.until));
+  };
+  const [current, previous] = await Promise.all([load(ranges.current), ranges.previous ? load(ranges.previous) : Promise.resolve(null)]);
+  // Parsed against the contract, so a response that breaks its rules (gaps, totals, the earlier period) fails loudly instead of misleading.
+  return ActivityResponse.parse(buildActivity({ query, current, previous, now }));
+}
+
+/** GET /api/dashboard/summary: companies per status (every status, 0 when none), the total, open holds and active research. */
+export async function getSummary(ctx: SessionContext): Promise<DashboardSummary> {
+  const { store } = await getDeps();
+  const now = new Date();
+  const counts = await store.loadDashboardCounts(ctx.org.id);
+  const byStatus = Object.fromEntries(CompanyStatus.options.map((s) => [s, counts.byStatus[s] ?? 0])) as Record<CompanyStatus, number>;
+  return DashboardSummary.parse({
+    companies_by_status: byStatus,
+    companies_total: Object.values(byStatus).reduce((a, b) => a + b, 0),
+    holds_open: counts.holdsOpen,
+    research_active: counts.researchActive,
+    as_of: now.toISOString(),
+  });
+}

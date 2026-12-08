@@ -16,6 +16,7 @@ import type { MentionsSnapshot } from "@/lib/domain/mentions";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
 import { readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
+import { createDashboardMethods } from "./dashboard-store";
 import type { Deps } from "./deps";
 import { ApiError } from "./errors";
 import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4bStore, M4dStore, MentionsStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
@@ -809,7 +810,12 @@ function createM4bMethods(): M4bStore {
         const { error } = await db().from("discovery_candidates").insert(rows);
         if (error) fail("finishDiscoveryRun.candidates", error);
       }
-      const { data, error } = await db().from("discovery_runs").update({ status: f.status, queries: f.queries, counts: f.counts, message: f.message }).eq("org_id", orgId).eq("id", runId).eq("status", "SEARCHING").select("id");
+      // CR-012 (P-45): `finished_at` dates the end of the search. Until the owner applies `20261208010200_be_cr012_discovery_finished_at.sql`
+      // the column does not exist; the run is then finished without it (older runs are dated by `created_at`).
+      const finish = (withEnd: boolean) =>
+        db().from("discovery_runs").update({ status: f.status, queries: f.queries, counts: f.counts, message: f.message, ...(withEnd ? { finished_at: new Date().toISOString() } : {}) }).eq("org_id", orgId).eq("id", runId).eq("status", "SEARCHING").select("id");
+      let { data, error } = await finish(true);
+      if (error && (error.code === "PGRST204" || error.code === "42703")) ({ data, error } = await finish(false));
       if (error) fail("finishDiscoveryRun", error);
       if ((data ?? []).length > 0) return true;
       await db().from("discovery_candidates").delete().eq("org_id", orgId).eq("run_id", runId);
@@ -1036,6 +1042,7 @@ export function createStore(): Store {
     ...createM4dMethods(),
     ...createM4bMethods(),
     ...createMentionsMethods(),
+    ...createDashboardMethods({ userDb: userClient, fail, fetchAll }),
 
     async audit(event: AuditEvent) {
       try {
