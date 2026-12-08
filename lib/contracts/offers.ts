@@ -14,6 +14,7 @@
  */
 import { z } from "zod";
 import { IcpInput, IcpProfile, QualificationItem } from "./icp";
+import { UsageLast24Hours } from "./status";
 
 export const OfferKind = z.enum(["NO_BRAINER_A", "NO_BRAINER_B", "REGULAR"]);
 export type OfferKind = z.infer<typeof OfferKind>;
@@ -183,6 +184,8 @@ export const OffersState = z.object({
   stale: z.boolean(),
   /** How many saved offers of the shown version could not be read (format changed). The page tells the owner to make the offers again. */
   unreadable: z.number().int().min(0).optional(),
+  /** CR-012 decision 15 (Offers choice D1): offer drafts used in the last 24 hours out of OFFER_GENERATIONS_PER_DAY. */
+  drafts: UsageLast24Hours.optional(),
 });
 export type OffersState = z.infer<typeof OffersState>;
 
