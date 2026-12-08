@@ -9,6 +9,7 @@ import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/off
 import { isActiveRunStatus, readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { AuditEvent, AuthUser, CandidateOutcome, CompanyEvidence, FinishedDiscovery, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, IcpInsertExtra, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
 import type { Deps } from "./deps";
+import type { OpenHoldRow } from "./held-list-store";
 
 interface Mem extends MemberRow {
   org_id: string;
@@ -124,7 +125,7 @@ export class FakeStore implements Store {
   freemail = new Set<string>(["gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "freemail.example"]);
   companies: (CompanyRow & { org_id: string; company_number: string | null })[] = [];
   contacts: (ContactRow & { org_id: string; company_id: string })[] = [];
-  holds: { id: string; org_id: string; company_id: string; reason: HoldReason; note: string | null; placed_by: string; prior_status: CompanyStatus; released_at: string | null; released_by: string | null }[] = [];
+  holds: { id: string; org_id: string; company_id: string; reason: HoldReason; note: string | null; placed_by: string; placed_at: string; prior_status: CompanyStatus; released_at: string | null; released_by: string | null }[] = [];
   importJobs: (ImportSummary & { org_id: string })[] = [];
   importRows: (ImportRow & { org_id: string; import_id: string })[] = [];
   lists: { org_id: string; kind: ListKind; id: string; type: "domain" | "email"; value: string; reason: string | null; added_at: string }[] = [];
@@ -163,7 +164,7 @@ export class FakeStore implements Store {
       });
       if (n.contact) this.contacts.push({ org_id: orgId, company_id: n.id, id: this.id("0e0e0e0e"), role: n.contact.role, email: n.contact.email, email_status: n.contact.emailStatus });
       if (n.status === "ON_HOLD" && n.holdReason) {
-        this.holds.push({ id: this.id("0f0f0f0f"), org_id: orgId, company_id: n.id, reason: n.holdReason, note: null, placed_by: n.placedBy, prior_status: "IMPORTED", released_at: null, released_by: null });
+        this.holds.push({ id: this.id("0f0f0f0f"), org_id: orgId, company_id: n.id, reason: n.holdReason, note: null, placed_by: n.placedBy, placed_at: new Date().toISOString(), prior_status: "IMPORTED", released_at: null, released_by: null });
       }
       out.push({ ok: true });
     }
@@ -244,7 +245,7 @@ export class FakeStore implements Store {
     if (this.holds.some((h) => h.org_id === orgId && h.company_id === companyId && !h.released_at)) return false;
     const c = this.companies.find((x) => x.org_id === orgId && x.id === companyId);
     if (!c) return false;
-    this.holds.push({ id: this.id("0f0f0f0f"), org_id: orgId, company_id: companyId, reason: hold.reason, note: hold.note, placed_by: hold.placedBy, prior_status: hold.priorStatus, released_at: null, released_by: null });
+    this.holds.push({ id: this.id("0f0f0f0f"), org_id: orgId, company_id: companyId, reason: hold.reason, note: hold.note, placed_by: hold.placedBy, placed_at: new Date().toISOString(), prior_status: hold.priorStatus, released_at: null, released_by: null });
     Object.assign(c, { status: "ON_HOLD", hold_reason: hold.reason });
     return true;
   }
@@ -533,6 +534,13 @@ export class FakeStore implements Store {
       mentions: this.mentionRows.filter((m) => m.org_id === orgId && m.run_id === run.id).map(({ org_id: _o, ...m }) => (void _o, m)),
       stepCode: code,
     };
+  }
+
+  // ---------- CR-012 decision 15 (held list: who placed each open hold) ----------
+  async listOpenHolds(orgId: string, companyIds: string[]): Promise<OpenHoldRow[]> {
+    return this.holds
+      .filter((h) => h.org_id === orgId && companyIds.includes(h.company_id) && !h.released_at)
+      .map(({ company_id, reason, placed_by, placed_at }) => ({ company_id, reason, placed_by, placed_at }));
   }
 }
 

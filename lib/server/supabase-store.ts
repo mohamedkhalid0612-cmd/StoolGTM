@@ -18,6 +18,7 @@ import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/dom
 import { readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { Deps } from "./deps";
 import { ApiError } from "./errors";
+import { createHeldListMethods } from "./held-list-store";
 import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4bStore, M4dStore, MentionsStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
@@ -1036,6 +1037,7 @@ export function createStore(): Store {
     ...createM4dMethods(),
     ...createM4bMethods(),
     ...createMentionsMethods(),
+    ...createHeldListMethods(userClient, fail), // CR-012 decision 15: who placed each open hold
 
     async audit(event: AuditEvent) {
       try {
