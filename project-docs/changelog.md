@@ -18,3 +18,7 @@
 
 - M3 Green Gate approved (🟡) by the owner. `pg_net` moved to the `extensions` schema (security advisor clean). Node 22 in CI and `engines`.
 - M4 contracts (`lib/contracts/evidence.ts`, `RunStorePort.saveFindings` and `saveScore`) and kickoff pack added. Milestone 4 started.
+
+## 2026-12-08
+
+- CR-012 (bento redesign) recorded for gate G4: change request, `cr012-kickoff.md`, `cr012-page-choices.md` (195 choices approved as drawn at G3; four confirmed at G4), `design-direction.md` §2 "Deep Teal & Jade", decisions P-41 to P-43. Nothing is built yet; the build starts after the owner approves the CR text.

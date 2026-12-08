@@ -44,6 +44,8 @@ When two sources disagree, the higher one wins. Conflicts are **reported to the 
 | `testing-strategy.md` | Test levels, forecast scenarios, statuses, Green Gate |
 | `coordination.md` | Workstreams, folder ownership, branch/PR/merge rules, session briefs |
 | `m1-kickoff.md` | Ready-to-launch pack for Milestone 1: pre-conditions, migration blocks, work packages per session |
+| `cr012-kickoff.md` | CR-012 bento redesign: design decisions (binding once G4 is approved), migration blocks, PR sequence, AC67 to AC71, batch test |
+| `cr012-page-choices.md` | CR-012: the 195 page choices the owner approved at G3, with what each approved option means |
 | `errors-log.md` | Development errors and fixes, for future debugging |
 | `changelog.md` | What changed, per milestone |
 | `milestone-NN-*/` | One folder per milestone: `milestone.md`, `test.md`, `implementation-report.md`, `validation-report.md`, `issues.md` |
