@@ -6,6 +6,7 @@ import { FileUp, History, PenLine } from "lucide-react";
 import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, OPTIONAL_CSV_COLUMNS, REQUIRED_CSV_COLUMNS } from "@/lib/contracts/import";
 import type { ImportDetail, ImportSummary } from "@/lib/contracts/company";
 import { api, ApiClientError } from "@/lib/ui/api";
+import { can } from "@/lib/ui/permissions";
 import { formatBytes, inspectCsv, type CsvInspection } from "@/lib/ui/intake";
 import { Button } from "@/components/ui/Button";
 import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
@@ -223,7 +224,7 @@ function ImportTotals({ imports }: { imports: readonly ImportSummary[] }) {
 /** Import page: attestation, file picker with limits, summary, earlier imports (FR-IMP-1, 4, 5, 6). */
 export function ImportView() {
   const { me } = useSession();
-  const canImport = !!me?.roles.some((r) => r === "admin" || r === "researcher");
+  const canImport = can(me?.roles, "import");
   const [imports, setImports] = useState<ImportSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [latest, setLatest] = useState<ImportDetail | null>(null);

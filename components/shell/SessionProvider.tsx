@@ -5,6 +5,7 @@ import type { MeResponse } from "@/lib/contracts/org";
 import { api, ApiClientError, setUnauthenticatedHandler } from "@/lib/ui/api";
 import { LogOut } from "lucide-react";
 import { signOut } from "@/lib/ui/auth";
+import { can } from "@/lib/ui/permissions";
 import { ErrorState } from "@/components/ui/States";
 import { Wordmark } from "./Wordmark";
 
@@ -14,7 +15,7 @@ type State =
   | { status: "no-org" }
   | { status: "error"; message: string };
 
-interface Session {
+export interface Session {
   state: State;
   me: MeResponse | null;
   isAdmin: boolean;
@@ -22,7 +23,8 @@ interface Session {
   refresh: () => Promise<void>;
 }
 
-const SessionContext = createContext<Session | null>(null);
+/** Exported for markup tests only (components/shell/shell.test.tsx); pages use useSession(). */
+export const SessionContext = createContext<Session | null>(null);
 
 export function useSession(): Session {
   const ctx = useContext(SessionContext);
@@ -66,7 +68,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     () => ({
       state,
       me: state.status === "ready" ? state.me : null,
-      isAdmin: state.status === "ready" && state.me.roles.includes("admin"),
+      isAdmin: state.status === "ready" && can(state.me.roles, "admin"),
       refresh,
     }),
     [state, refresh],

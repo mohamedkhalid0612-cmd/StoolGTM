@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { LoaderCircle, LogOut, Users } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
+import { can } from "@/lib/ui/permissions";
 import { initials, roleWords } from "./nav";
 
 /**
@@ -15,14 +16,12 @@ export function AccountMenu({
   orgName,
   email,
   roles,
-  isAdmin,
   signingOut,
   onSignOut,
 }: {
   orgName: string;
   email: string;
   roles: string[];
-  isAdmin: boolean;
   signingOut: boolean;
   onSignOut: () => void;
 }) {
@@ -88,7 +87,7 @@ export function AccountMenu({
             ))}
           </p>
           <div className="mt-3 space-y-1 border-t border-line pt-3">
-            {isAdmin ? (
+            {can(roles, "admin") ? (
               <Link
                 href="/members"
                 onClick={() => setOpen(false)}

@@ -94,7 +94,7 @@ export function IcpStepper({
   const done = useOffersDone(offersDone);
   const blocked = useMissing(missing);
   return (
-    <nav aria-label="ICP steps" className="-mx-1 mb-6 overflow-x-auto px-1 pb-1">
+    <nav aria-label="ICP steps" className="relative -mx-1 mb-6 overflow-x-auto px-1 pb-1">
       <ol className="flex w-max items-center gap-2">
         {STEPS.map((s, n) => {
           const disabled = s.id !== "info" && !reviewEnabled;

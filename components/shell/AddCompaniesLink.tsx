@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { Plus } from "lucide-react";
+import { can } from "@/lib/ui/permissions";
 import { useSession } from "./SessionProvider";
 
 /**
  * "Add companies" in the Home and Companies page headers (CR-012 shell board row 1, Companies choice A1): opens the Import
- * page. Admins and researchers only; reviewers cannot import, so they do not see it.
+ * page. Admins and researchers only (`can(roles, "import")`); reviewers cannot import, so they do not see it.
  */
 export function AddCompaniesLink() {
   const { me } = useSession();
-  if (!me || !me.roles.some((r) => r === "admin" || r === "researcher")) return null;
+  if (!can(me?.roles, "import")) return null;
   return (
     <Link
       href="/import"

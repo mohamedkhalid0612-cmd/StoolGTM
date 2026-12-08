@@ -6,11 +6,12 @@ const ICON: Record<string, typeof Mail> = { email: Mail, phone: Phone, "contact 
 /**
  * The companies that can be contacted, in their own panel, with how many there are. The routes are kinds only ("email", "phone", "contact page"):
  * the server never stores the address or number itself. A Laya number, when present, is a model estimate shown for information.
+ * From 1,280 px the panel stays in view while the shortlist scrolls, just below the sticky top bar (4.25 rem bar + 1 rem gap).
  */
 export function ContactPanel({ summary, total }: { summary: ContactSummary; total: number }) {
   const n = summary.reachable.length;
   return (
-    <aside aria-labelledby="contact-h" className="flex max-h-[70vh] flex-col overflow-hidden rounded-card border border-line bg-card xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)]">
+    <aside aria-labelledby="contact-h" className="flex max-h-[70vh] flex-col overflow-hidden rounded-card border border-line bg-card xl:sticky xl:top-[5.25rem] xl:max-h-[calc(100vh-6.25rem)]">
       <div className="flex shrink-0 flex-wrap items-center gap-3 bg-tint px-4 py-3.5">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-accent">
           <CircleCheck aria-hidden className="size-3.5" />

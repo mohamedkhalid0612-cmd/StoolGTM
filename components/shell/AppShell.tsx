@@ -22,7 +22,7 @@ import { isActive, navFor } from "./nav";
  * Search and the notifications bell come with their own PRs (they need routes that are not built yet).
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { state, me, isAdmin } = useSession();
+  const { state, me } = useSession();
   const router = useRouter();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -44,7 +44,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!me) return <LoadingState label="Opening setup…" className="min-h-screen justify-center" />;
 
-  const items = navFor(isAdmin);
+  const items = navFor(me.roles);
 
   async function handleSignOut() {
     if (signingOut) return;
@@ -112,7 +112,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div className="ml-auto flex items-center gap-2">
             <div className="hidden md:block">
-              <AccountMenu orgName={me.org.name} email={me.user.email} roles={me.roles} isAdmin={isAdmin} signingOut={signingOut} onSignOut={handleSignOut} />
+              <AccountMenu orgName={me.org.name} email={me.user.email} roles={me.roles} signingOut={signingOut} onSignOut={handleSignOut} />
             </div>
             <button
               ref={menuButton}

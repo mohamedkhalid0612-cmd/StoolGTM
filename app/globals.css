@@ -259,3 +259,29 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-\[reach-slide_1\.2s_ease-in-out_infinite\] { animation: none; left: 0; }
 }
+
+/*
+ * Chart patterns (CR-012 component library; lib/ui/chart-palette.ts). A series never differs by colour alone: each swatch
+ * is solid, hatched or dotted. The colour comes from `--sw` (a --p-* token), set next to the class, for example
+ * "pat-hatch [--sw:var(--p-chart-2)]". `--sw-mix` is the share of the colour in the light stripe (40% unless set).
+ */
+@layer utilities {
+  .pat-solid {
+    background: var(--sw, var(--p-chart-1));
+  }
+  .pat-hatch {
+    background: repeating-linear-gradient(-45deg, var(--sw, var(--p-chart-1)) 0 3px, color-mix(in srgb, var(--sw, var(--p-chart-1)) var(--sw-mix, 40%), var(--p-surface)) 3px 6px);
+  }
+  .pat-dots {
+    background-color: color-mix(in srgb, var(--sw, var(--p-chart-1)) 22%, var(--p-surface));
+    background-image: radial-gradient(var(--sw, var(--p-chart-1)) 1.7px, transparent 2px);
+    background-size: 6px 6px;
+  }
+}
+@media (forced-colors: active) {
+  .pat-solid,
+  .pat-hatch,
+  .pat-dots {
+    border: 1px solid CanvasText;
+  }
+}

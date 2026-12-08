@@ -1,4 +1,5 @@
 import { Building2, FileUp, House, ListChecks, Pause, Search, Tag, Target, Users, type LucideIcon } from "lucide-react";
+import { can } from "@/lib/ui/permissions";
 
 export interface NavItem {
   href: string;
@@ -9,7 +10,7 @@ export interface NavItem {
 
 /**
  * The app's pages in workflow order, the same list in the top bar pills and in the Menu (CR-012 shell board, rows 1, 2
- * and 5). Members comes last and only admins see it.
+ * and 5). Members comes last and only admins see it (`can(roles, "admin")`, CR-012 decision 12).
  */
 export const NAV: NavItem[] = [
   { href: "/dashboard", label: "Home", icon: House },
@@ -23,8 +24,9 @@ export const NAV: NavItem[] = [
   { href: "/members", label: "Members", icon: Users, adminOnly: true },
 ];
 
-export function navFor(isAdmin: boolean): NavItem[] {
-  return NAV.filter((i) => !i.adminOnly || isAdmin);
+export function navFor(roles: readonly string[]): NavItem[] {
+  const admin = can(roles, "admin");
+  return NAV.filter((i) => !i.adminOnly || admin);
 }
 
 export function isActive(pathname: string, href: string): boolean {

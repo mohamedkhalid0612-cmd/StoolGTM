@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { ManualCompanyResult } from "@/lib/contracts/company";
 import { api, ApiClientError } from "@/lib/ui/api";
+import { can } from "@/lib/ui/permissions";
 import { EMPTY_MANUAL_FORM, validateManual, type ManualFormErrors, type ManualFormValues } from "@/lib/ui/manual-entry";
 import { Button } from "@/components/ui/Button";
 import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
@@ -40,7 +41,7 @@ function ResultCard({ result }: { result: ManualCompanyResult }) {
 /** Manual entry: the same fields and rules as one CSV row; the attestation is required here too (FR-IMP-2). */
 export function ManualEntryView() {
   const { me } = useSession();
-  const canImport = !!me?.roles.some((r) => r === "admin" || r === "researcher");
+  const canImport = can(me?.roles, "import");
   const [values, setValues] = useState<ManualFormValues>(EMPTY_MANUAL_FORM);
   const [attested, setAttested] = useState(false);
   const [errors, setErrors] = useState<ManualFormErrors>({});
