@@ -8,7 +8,11 @@ import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 const root = process.cwd();
-const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "out", "build", "coverage", ".claude", "dist", ".dev-ai"]);
+// Build and report folders hold generated copies of the source, not source (CR-012: `.next-e2e` is the mock e2e build, G4-5).
+const SKIP_DIRS = new Set([
+  "node_modules", ".next", ".next-e2e", ".git", "out", "build", "coverage", ".claude", "dist", ".dev-ai",
+  "playwright-report", "test-results", "lighthouse-report",
+]);
 const TEXT_EXT = /\.(ts|tsx|js|mjs|cjs|json|sql|toml|md|yml|yaml|env|example|txt)$/i;
 const violations = [];
 const add = (rule, file, detail) => violations.push({ rule, file: relative(root, file).split(sep).join("/"), detail });

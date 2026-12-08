@@ -17,6 +17,10 @@
     "test:watch": "node node_modules/vitest/vitest.mjs",
     "safety-scan": "node scripts/safety-scan/scan.mjs",
     "check": "npm run lint && npm run typecheck && npm run test && npm run safety-scan",
+    "e2e": "node node_modules/@playwright/test/cli.js test",
+    "e2e:build": "node scripts/e2e/mock-build.mjs",
+    "e2e:install": "node node_modules/@playwright/test/cli.js install chromium",
+    "lighthouse": "node scripts/e2e/lighthouse.mjs",
     "supabase": "node node_modules/supabase/dist/supabase.js",
     "cloud": "node scripts/supabase-cloud.mjs",
     "push": "node scripts/git-auth.mjs push",
@@ -40,6 +44,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "^20",
     "@types/papaparse": "^5.5.2",
@@ -47,11 +53,17 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "lighthouse": "13.7.0",
     "msw": "2.15.0",
     "postcss": "8.5.33",
     "supabase": "3.2.0",
     "tailwindcss": "4.3.5",
     "typescript": "^5",
     "vitest": "4.1.12"
+  },
+  "overrides": {
+    "tldts": {
+      "tldts-core": "7.5.5"
+    }
   }
 }

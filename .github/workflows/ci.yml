@@ -27,6 +27,36 @@ jobs:
       - run: npm run safety-scan
       - run: npm run build
 
+  # CR-012 G4-10: advisory until the owner makes it required. The mock build answers the app's /api calls in the browser with
+  # sample data; the job has no secrets and no .env, so nothing in it can reach a real service. The Lighthouse step fails
+  # while any scored page is below 85 (today: Home, Companies and Find companies on phones); each step shows its own result.
+  e2e-mock:
+    name: End-to-end tests on the mock build (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run e2e:install -- --with-deps
+      - run: npm run e2e:build
+      - run: npm run e2e
+      - run: npm run lighthouse
+        if: success() || failure()
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-reports
+          path: |
+            playwright-report/
+            test-results/
+            lighthouse-report/
+          retention-days: 7
+
   database:
     name: Migrations apply cleanly
     runs-on: ubuntu-latest
