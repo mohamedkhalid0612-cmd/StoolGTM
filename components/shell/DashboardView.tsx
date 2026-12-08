@@ -8,6 +8,7 @@ import type { CompanyStatus } from "@/lib/contracts/status";
 import { api } from "@/lib/ui/api";
 import { cx } from "@/lib/ui/cx";
 import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
+import { AddCompaniesLink } from "./AddCompaniesLink";
 import { ErrorState, Skeleton } from "@/components/ui/States";
 import { useSession } from "./SessionProvider";
 
@@ -89,12 +90,15 @@ export function DashboardView() {
         title={`Welcome to ${me?.org.name ?? "StoolGTM"}`}
         description="Your ICP is created from your website, so there is no form to fill in. Research starts once it exists."
         action={
-          icp?.current ? (
-            <p className="inline-flex items-center gap-2 rounded-full border border-line bg-card px-3.5 py-2 text-sm font-medium">
-              <span aria-hidden className="size-2 rounded-full bg-secondary" />
-              ICP version {icp.current.version} is active
-            </p>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2">
+            {icp?.current ? (
+              <p className="inline-flex min-h-11 items-center gap-2 rounded-full bg-surface-sunken px-4 text-sm font-medium">
+                <span aria-hidden className="size-2 rounded-full bg-accent" />
+                ICP version {icp.current.version} is active
+              </p>
+            ) : null}
+            <AddCompaniesLink />
+          </div>
         }
       />
 

@@ -1,0 +1,42 @@
+import { Building2, FileUp, House, ListChecks, Pause, Search, Tag, Target, Users, type LucideIcon } from "lucide-react";
+
+export interface NavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  adminOnly?: boolean;
+}
+
+/**
+ * The app's pages in workflow order, the same list in the top bar pills and in the Menu (CR-012 shell board, rows 1, 2
+ * and 5). Members comes last and only admins see it.
+ */
+export const NAV: NavItem[] = [
+  { href: "/dashboard", label: "Home", icon: House },
+  { href: "/icp", label: "ICP", icon: Target },
+  { href: "/offers", label: "Offers", icon: Tag },
+  { href: "/discover", label: "Discover", icon: Search },
+  { href: "/import", label: "Import", icon: FileUp },
+  { href: "/companies", label: "Companies", icon: Building2 },
+  { href: "/holds", label: "Holds", icon: Pause },
+  { href: "/lists", label: "Lists", icon: ListChecks },
+  { href: "/members", label: "Members", icon: Users, adminOnly: true },
+];
+
+export function navFor(isAdmin: boolean): NavItem[] {
+  return NAV.filter((i) => !i.adminOnly || isAdmin);
+}
+
+export function isActive(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** The first two letters of the email address, as on the account button (shell board row 9, choice A). */
+export function initials(email: string): string {
+  return email.slice(0, 2).toUpperCase();
+}
+
+/** Roles as words: "Admin, Researcher, Reviewer". */
+export function roleWords(roles: string[]): string[] {
+  return roles.map((r) => r.charAt(0).toUpperCase() + r.slice(1));
+}

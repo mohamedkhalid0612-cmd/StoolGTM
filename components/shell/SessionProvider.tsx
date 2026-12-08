@@ -3,7 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { MeResponse } from "@/lib/contracts/org";
 import { api, ApiClientError, setUnauthenticatedHandler } from "@/lib/ui/api";
-import { ErrorState, LoadingState } from "@/components/ui/States";
+import { LogOut } from "lucide-react";
+import { signOut } from "@/lib/ui/auth";
+import { ErrorState } from "@/components/ui/States";
+import { Wordmark } from "./Wordmark";
 
 type State =
   | { status: "loading" }
@@ -69,13 +72,67 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [state, refresh],
   );
 
-  if (state.status === "loading") return <LoadingState label="Loading your workspace…" className="min-h-screen justify-center" />;
-  if (state.status === "error") {
-    return (
-      <main className="mx-auto max-w-lg p-6">
-        <ErrorState message={state.message} onRetry={() => void refresh()} />
-      </main>
-    );
-  }
+  if (state.status === "loading") return <WorkspaceLoading />;
+  if (state.status === "error") return <WorkspaceError message={state.message} onRetry={() => void refresh()} />;
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+/**
+ * While your account details load (shell board row 10, L1): the logo and grey placeholder cards, so the wait already looks
+ * like the app. Nothing about you, your organisation or your pages shows until the details arrive.
+ */
+function WorkspaceLoading() {
+  return (
+    <div className="min-h-screen">
+      <div className="mx-auto flex h-17 w-full max-w-[90rem] items-center px-4 sm:px-6 lg:px-8">
+        <Wordmark />
+      </div>
+      <main className="mx-auto w-full max-w-[90rem] px-4 pt-4 sm:px-6 lg:px-8 lg:pt-6">
+        <p role="status" className="text-sm text-ink-muted">
+          Loading your workspace…
+        </p>
+        <div aria-hidden className="mt-4 grid gap-4 md:grid-cols-12">
+          <div className="h-10 w-48 animate-pulse rounded-control bg-surface-sunken md:col-span-12" />
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-40 animate-pulse rounded-card bg-surface/70 md:col-span-6 xl:col-span-3" />
+          ))}
+          <div className="h-72 animate-pulse rounded-card bg-surface/70 md:col-span-12 xl:col-span-8" />
+          <div className="h-72 animate-pulse rounded-card bg-surface/70 md:col-span-12 xl:col-span-4" />
+        </div>
+      </main>
+    </div>
+  );
+}
+
+/**
+ * Your details could not be loaded (shell board row 11, E1): the reason and Try again, plus the logo and Sign out, so
+ * nobody is stuck.
+ */
+function WorkspaceError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  async function handleSignOut() {
+    try {
+      await signOut();
+    } finally {
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.href = "/sign-in";
+    }
+  }
+  return (
+    <div className="min-h-screen">
+      <div className="mx-auto flex h-17 w-full max-w-[90rem] items-center px-4 sm:px-6 lg:px-8">
+        <Wordmark />
+      </div>
+      <main className="mx-auto max-w-lg space-y-4 px-4 pt-10">
+        <ErrorState message={message} onRetry={onRetry} />
+        <button
+          type="button"
+          onClick={() => void handleSignOut()}
+          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line bg-surface px-5 text-sm font-semibold text-brand hover:border-brand"
+        >
+          <LogOut aria-hidden className="size-4" />
+          Sign out
+        </button>
+      </main>
+    </div>
+  );
 }

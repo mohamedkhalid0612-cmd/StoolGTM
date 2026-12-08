@@ -3,7 +3,8 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+// Inter with its optical-size axis: text from 32 px uses the display cut automatically (CR-012 design system, G2).
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap", axes: ["opsz"] });
 
 export const metadata: Metadata = {
   title: { default: "StoolGTM", template: "%s · StoolGTM" },

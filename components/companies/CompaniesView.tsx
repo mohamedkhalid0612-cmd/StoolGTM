@@ -13,6 +13,7 @@ import { HoldReasonBadge } from "@/components/ui/IntakeBadges";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
 import { STATUS_INFO, StatusBadge } from "@/components/ui/StatusBadge";
 import { CompanyStatusSummary } from "./CompanyStatusSummary";
+import { AddCompaniesLink } from "@/components/shell/AddCompaniesLink";
 
 const PAGE_SIZE = 25;
 
@@ -57,11 +58,7 @@ export function CompaniesView() {
       <PageHeader
         title="Companies"
         description="Every company that passed the import checks, and the ones the checks stopped. Open a company to see where it came from and why it has its status."
-        action={
-          <Link href="/import" className="inline-flex min-h-11 items-center rounded-full border border-primary bg-primary px-5 text-sm font-medium text-white no-underline hover:bg-secondary">
-            Import companies
-          </Link>
-        }
+        action={<AddCompaniesLink />}
       />
       <CompanyStatusSummary
         selected={status}
