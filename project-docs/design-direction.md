@@ -2,6 +2,7 @@
 
 > Status: **UI design prompt received 2026-11-23** (D-06). Reference image: received (style only, P-01). Product name: StoolGTM (P-11). **Logo: still missing (AS-04).**
 > This document is the single design reference for WS-FE. It records the owner's design prompt, the decisions that adapt it to the PRD, and the screens it applies to.
+> **CR-012 (2026-12-03 to 2026-12-08):** the owner approved a bento redesign with a new palette (G1, P-41), recreated elements (G2, P-42) and all page boards (G3, P-43). §2 is the new system; §2b is the one in the code today. The page-by-page choices are in `cr012-page-choices.md`; the build plan is in `cr012-kickoff.md`.
 
 ## 1. Owner decisions on the UI prompt (2026-11-23)
 
@@ -12,7 +13,49 @@
 | P-16 | **Social proof as clearly labelled placeholders.** Statistics show `[Metric — to be verified]`; testimonials are marked "Sample testimonial" with initials avatars and no real names, photos or companies; logo strips use neutral "Logo" blocks. Nothing can be mistaken for a real customer or claim |
 | P-17 | **Stack additions (closes D-11):** Tailwind CSS, Framer Motion, Lucide React icons, Inter font |
 
-## 2. Design system (from the prompt)
+## 2. Design system: "Deep Teal & Jade" (CR-012)
+
+> Approved by the owner at gate G1 (P-41, 2026-12-03) and G2 (P-42). CR-012 text approved at G4 (P-44, 2026-12-08). Until the CR-012 tokens PR merges, the code still uses the previous system in §2b. Every value below was measured; no colour comes from the reference screenshots (checked by CIEDE2000 against sampled reference colours).
+
+### 2.1 Colour tokens (`--p-*` in `app/globals.css`, the only raw colours)
+
+| Group | Tokens |
+|-------|--------|
+| Surfaces | `canvas #E6EFEE` · `surface #FFFFFF` · `surface-raised #FFFFFF` · `surface-sunken #E1E9E9` |
+| Text | `ink #11262A` · `ink-muted #475D61` · `ink-subtle #7A8C8F` (large text and decoration on surface or canvas only: 3.51:1 on white, 3.00:1 on canvas, 2.85:1 on surface-sunken, so never text there) |
+| Lines | `line #D9E2E2` · `line-strong #738B8D` (input borders and UI parts: 3.62:1 on white, 3.09:1 on canvas, 2.93:1 on surface-sunken, so on the sunken surface it is never the only boundary of a control) |
+| Brand | `brand #0B474D` · `brand-strong #063237` · `on-brand #FFFFFF` · `link #0C676E` |
+| Accent (jade) | `accent #3FBFA0` · `accent-strong #2FAE8F` · `on-accent #11262A` · `accent-soft #E5F1E5` |
+| Navigation | `nav-active #0B474D` · `on-nav-active #FFFFFF` |
+| Charts | `chart-1 #0B474D` · `chart-2 #2D8A85` · `chart-3 #3FBFA0` · `chart-4 #ABA48A` · `chart-5 #5D7478` · `chart-6 #C6D2D0` · `hatch #0B474D` |
+| Insight card | `insight-1 #083A40` · `insight-2 #11696A` · `insight-3 #6CC7B2` · `on-insight #FFFFFF` |
+| Status | `success #1D6B5C` / `success-soft #E6F0E3` · `danger #B42318` / `danger-soft #FCEFEC` · `warning #8A4B08` / `warning-soft #FBF2E0` · `info #3D5A66` / `info-soft #E8EBE4` |
+| Focus | `focus #0C676E` · `focus-dark #FFFFFF` (focus ring on dark surfaces) |
+
+Measured contrast: ink on canvas 13.45:1 · ink-muted on surface 6.99:1 · ink-muted on sunken 5.67:1 · link on surface 6.60:1 · white on brand 10.38:1 · ink on accent 6.87:1 · white on insight-2 6.46:1 · line-strong on surface 3.62:1 · focus on canvas 5.64:1.
+
+**Rules.** Jade (`accent`) is a fill only, never text on white; links use `link`. Text pairs must reach 4.5:1 and UI parts 3:1; a token test fails CI otherwise. Series in charts differ by pattern as well as colour (solid, hatched, dotted). The old token names (`primary`, `secondary`, `accent`, `background`, `card`, `ink`, `muted`, `line`, `tint`, `lime-soft` …) stay as aliases of the new tokens so existing screens keep working.
+
+### 2.2 Shape, type, motion (G2 choices)
+
+| Element | Rule |
+|---------|------|
+| Cards | 24 px corners, 24 px padding (R2), white on the canvas, 1 px top highlight, soft large shadow; a card title is 20 px / 500 |
+| Controls | Buttons, header pills and the date range: 14 px corners; chips and floating labels: fully round; every control has a touch area of at least 44 × 44 px |
+| Layout | Bento grid of 1, 6 or 12 columns, 16 px gaps, content up to 90 rem / 1,440 px (W2); reading order = DOM order |
+| Top bar | Logo, pill navigation (active = dark brand pill) from 1,280 px, a Menu button below 1,280 px; search, bell with a count (N2), avatar menu (organisation, email, roles, Members for admins, Sign out); no round button beside the page title (T1) |
+| Typography | Inter with its optical-size axis (display cut from 32 px); page title 44 px / −0.03em; KPI 56 px tabular figures |
+| Numbers | Change chips show a shape (check or alert) plus words ("up 15% compared to …"), never colour alone; "New" when the earlier value is 0 |
+| Charts | Hatched bars, funnel, step line, dot matrix; each has a spoken summary and "Show as table" |
+| Motion | Nav pill slide 0.25 s (M1) and KPI count-up 0.6 s (M2), both off under `prefers-reduced-motion` |
+| Insight card | CSS gradient of the insight tokens with a grain texture, no image file; no autoplay |
+| Phones | Card lists below 768 px; tables from 768 px up, inside a labelled scroll region |
+| Logo | The plain wordmark "StoolGTM" in Inter stays (P-19) until the owner supplies a logo; the reference logo is never used |
+
+Every page's layout, states and wording follow the approved G3 boards and `cr012-page-choices.md`.
+
+## 2b. Previous design system (UI prompt, 2026-11-23; replaced by CR-012 when its tokens PR merges)
+
 
 | Token | Value | Use |
 |-------|-------|-----|
@@ -41,7 +84,7 @@
 
 | Surface | Milestone | Screens |
 |---------|-----------|---------|
-| **App** (logged in) | M1–M6 | Sign-in/up, app shell, members, ICP form (M1); import, summary, companies, lists, holds (M2); research status, run log (M3); company detail, findings, score card (M4); approval queue, approval view, copy/export (M5); audit log, usage, cancellation (M6). Layouts in PRD §6.4–6.6 |
+| **App** (logged in) | M1–M6; redesigned in CR-012 (top bar instead of the sidebar) | Sign-in/up, app shell, members, ICP form (M1); import, summary, companies, lists, holds (M2); research status, run log (M3); company detail, findings, score card (M4); approval queue, approval view, copy/export (M5); audit log, usage, cancellation (M6). Layouts in PRD §6.4–6.6 |
 | **Landing page** (public) | M1b | The 12 sections from the prompt, with P-15 copy and P-16 placeholders (below) |
 
 ## 4. Landing page: section plan with StoolGTM-true copy (M1b)
