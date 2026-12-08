@@ -145,6 +145,22 @@ Database rules proved by direct tests (live, as the server): `unique (org_id, do
 
 **Both migrations are safe if the tables do not exist** (each statement sits behind `to_regclass`) and idempotent; re-run them after the BE migration if they ran first. Order in the repo already puts BE before SEC.
 
+## CR-012: notification_cursors and notification_reads, the bell's read state (WS-SEC)
+
+> Migrations: `20261208030000_sec_cr012_notifications_grants.sql`, `…030100_sec_cr012_notifications_guard.sql` (after the WS-BE table migration `20261208010100_be_cr012_notifications.sql`). Source: `cr012-kickoff.md` decisions 3 and 4, plan 4.3 and 4.6, AC68, `lib/contracts/notifications.ts`. Offline proof: `tests/security/sql-policies-cr012.test.ts`, `tests/security/notifications-cr012.test.ts`, `lib/server/cr012-notifications-api.test.ts`. Live proof (coordinator runs it): `tests/security/rls-cr012.test.ts`.
+> Principle: **server only, one person in one organization.** Read state is personal (decision 4) and the routes are open to every role, so no user session needs the tables: `authenticated` and `anon` hold no privilege and there is no policy (deny by default). The routes use the service role and take the organization and the person from the verified session; every query filters by both. Events themselves are not stored: they are read from the business tables, which keep their own policies above.
+
+| Table | Operation | Admin | Researcher | Reviewer | Anon | Service role (server only) |
+|-------|-----------|:-----:|:----------:|:--------:|:----:|-------|
+| `notification_cursors` (`org_id`, `user_id`, `read_all_at`) | SELECT / INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | SELECT, INSERT, UPDATE. No DELETE: the cursor only moves forward (the store's update is conditional on `read_all_at` < the new time); rows go with the organization or the person (cascade). |
+| `notification_reads` (`org_id`, `user_id`, `event_key`, `event_at`, `read_at`) | SELECT / INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | SELECT, INSERT, UPDATE, DELETE (mark all as read prunes the reads it covers). |
+
+**Guard trigger** `private.cr012_check_notification_owner()` (SECURITY DEFINER, empty `search_path`, not executable by API roles, `before insert or update` on both tables), so even a server bug cannot store read state for the wrong person: the person must hold an **active** membership of the row's organization (a member of another organization, an invited or removed member, or no person is refused); `org_id` and `user_id` never change on update; on `notification_reads` the key is `kind:uuid` with one of the nine kinds of `NOTIFICATION_KINDS` and a lower-case uuid (the contract's `NotificationKey`; the offline test compares the two lists). It reads the row through `to_jsonb(new)`.
+
+**Cross-organization:** `POST /api/notifications/read` with a key that names another organization's row (any of the nine kinds; the kind names the table) answers 404 with the same body as an unknown key, writes nothing (not even the batch's good keys) and audits `CROSS_ORG_ACCESS_DENIED` with target type `notification` and the key only (no name). The list reads only the caller's organization; a body naming `org_id` or `user_id` is refused (400), a query naming them is ignored. The bell never reads the audit log (admins only, FR-LOG-4).
+
+**Both migrations are safe if the tables do not exist** (each statement sits behind `to_regclass`) and idempotent; re-run them after the BE migration if they ran first.
+
 ## Remaining tables (deny-by-default placeholders until their milestone)
 
 RLS enabled, **no policy, and no privilege for `authenticated`** (revoked in `…030200_sec_m1_grants_review.sql`). Only `service_role` can touch them. Each later milestone adds a `sec` migration with its grants and policies and extends this matrix.
