@@ -11,6 +11,7 @@ supabase/.env.*
 # Dependencies and build output
 node_modules/
 .next/
+.next-e2e/
 out/
 build/
 dist/
@@ -37,3 +38,8 @@ Thumbs.db
 
 # Development AI task queue (CR-004): local tasks and results, never committed
 .dev-ai/
+
+# End-to-end test output (CR-012): Playwright reports and traces, Lighthouse reports
+playwright-report/
+test-results/
+lighthouse-report/

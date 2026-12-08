@@ -1,16 +1,40 @@
 # End-to-end tests (WS-QA): layout and M1 scenarios
 
-**No Playwright code exists yet**: Playwright is not installed and WS-QA may not change `package.json`.
-Playwright runs against OUR OWN app only, never third-party sites.
+Playwright runs against OUR OWN app only, never third-party sites. The tooling was added in CR-012 (coordinator, test-tooling PR):
+`@playwright/test`, `@axe-core/playwright` and `lighthouse` (dev dependencies, pinned), the root `playwright.config.ts` and
+`scripts/e2e/`. Specs are `*.spec.ts`, so Vitest (which runs only `*.test.ts(x)`) never picks them up.
 
-## Packages the coordinator must add (dev dependencies, versions pinned by the coordinator)
+## Running
 
-* `@playwright/test`
-* `@axe-core/playwright` (accessibility, T-M1-07)
-* an `e2e` npm script (for example `node node_modules/@playwright/test/cli.js test`) and a root `playwright.config.ts` with
-  `testDir: "tests/e2e/specs"`, `baseURL` from `APP_BASE_URL`, and projects `desktop` (1280x800) and `narrow` (375x812).
-  Install browsers with `node node_modules/@playwright/test/cli.js install chromium` (not `npx`: the repo path contains `&`).
-* Vitest must not pick up Playwright specs: name them `*.spec.ts` (Vitest includes only `*.test.ts(x)`), so no config change is needed.
+```
+npm run e2e:build      # mock build into .next-e2e (the app's /api calls get sample data in the browser); rebuild after code changes
+npm run e2e            # every spec at 375, 768, 1024, 1280 and 1440 px; starts the mock build on port 3100 itself
+npm run e2e -- --project=w375 tests/e2e/specs/smoke.spec.ts   # one width, one file
+npm run lighthouse     # Landing, Sign in, Home, Companies, Find companies on phone and desktop; fails below 85
+```
+
+* **Browser:** locally the installed Google Chrome (`E2E_CHANNEL=chrome`, the default, no download). CI and anyone without Chrome
+  use Playwright's Chromium: `npm run e2e:install` once, then `E2E_CHANNEL=chromium`.
+* **Mock build:** `.next-e2e` is its own build folder (`NEXT_DIST_DIR`, CR-012 G4-5), so it never touches the `.next` of a
+  running server. `scripts/e2e/mock-build.mjs --serve` refuses a folder that was not made as a mock build.
+* **Lighthouse on a running mock server:** `E2E_LH_BASE_URL=http://localhost:3101 npm run lighthouse` (localhost only; the
+  script refuses a server that is not a mock build). It does not read `APP_BASE_URL`, which points at the real app on 3055.
+* **Type check after a mock build:** `next build` points the git-ignored `next-env.d.ts` at `.next-e2e`; the next `npm run dev`
+  or `npm run build` points it back.
+* **Sample session:** the mock build starts signed in as an admin of "Northwind Agency (sample)". A spec changes the role or signs
+  out through the sample session in `sessionStorage` (key `stoolgtm.mock.v1`) before the page loads, and loads sample data with
+  `?mock-seed=` (see `lib/ui/mocks/state.ts`).
+* **Real mode** (gate G6 only): `E2E_MODE=real APP_BASE_URL=http://localhost:3055 npm run e2e`. One worker; only a server on this
+  computer is accepted. Real runs use a separate `test_<runId>_e2e` organisation that is deleted at the end.
+* **Reports:** `playwright-report/`, `test-results/` and `lighthouse-report/` (all git-ignored). CI uploads them when the advisory
+  `e2e-mock` job fails.
+* **Known today:** the app has no icon yet (the logo is still missing, AS-04), so every page's `/favicon.ico` request is a 404.
+  The smoke spec names it; the acceptance suite (AC70) does not ignore it. The "S" tab icon comes with the new app shell (P-46).
+* **Lighthouse today (2026-12-08, mock build, before the redesign):** every desktop score is at least 85, and so are Landing and
+  Sign in on phones. On phones Home, Companies and Find companies score 71 to 74 for performance (LCP about 4.6 to 4.8 s, blocking
+  time 400 to 510 ms). Their largest element is the page heading, which needs `/api/me`. In the mock build that call waits for the
+  sample API code and the sample data (about 125 KiB, loaded after the page script), which the real app never loads. The blocking
+  time is React rendering the page. AC71 asks for at least 85, so this is open for the redesign and the batch test (G6).
 
 ## Folder layout
 

@@ -30,6 +30,7 @@ The current Supabase project is for **development only**; staging and production
 ```bash
 npm run check             # lint + typecheck + unit tests + safety scan
 npm run build
+npm run e2e               # end-to-end tests on the mock build (see tests/e2e/README.md); advisory in CI
 ```
 
 > On Windows, the npm scripts call tools through `node node_modules/...` on purpose: folder paths containing `&` break the usual command shims (see `project-docs/errors-log.md`, ERR-CO-006). Use `npm run supabase -- <args>` instead of `npx supabase`.

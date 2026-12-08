@@ -34,12 +34,15 @@
     "**/*.tsx",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
-    "**/*.mts"
+    "**/*.mts",
+    ".next-e2e/types/**/*.ts",
+    ".next-e2e/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
     "supabase/functions",
     "scripts/spikes/edge",
-    ".claude"
+    ".claude",
+    ".next-e2e"
   ]
 }
