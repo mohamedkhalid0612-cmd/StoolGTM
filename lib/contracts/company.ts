@@ -21,7 +21,7 @@
  * Imported text (names, notes) is stored and shown as DATA, never used as instructions (FR-IMP-7).
  */
 import { z } from "zod";
-import { CompanyStatus, EmailStatus, HoldReason, ImportRowResult, ProvenanceLabel } from "./status";
+import { ActorKind, CompanyStatus, EmailStatus, HoldReason, ImportRowResult, ProvenanceLabel } from "./status";
 import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS } from "./import";
 
 /** Extra facts about a row that do not change its result (shown next to the row). */
@@ -119,6 +119,12 @@ export const CompanySummary = z.object({
   hold_reason: HoldReason.nullable(),
   possible_duplicate_of: z.string().nullable(),
   created_at: z.iso.datetime({ offset: true }),
+  /**
+   * CR-012 decision 15 (Holds and Lists choice 2 A): who placed the open hold and when, on ON_HOLD rows of the held list
+   * (`GET /api/companies?status=ON_HOLD`); absent elsewhere. `automatic` for a hold an import placed (reason other than MANUAL),
+   * otherwise `you` or `teammate` from `holds.placed_by`.
+   */
+  open_hold: z.object({ placed_by: ActorKind, placed_at: z.iso.datetime({ offset: true }) }).optional(),
 });
 export type CompanySummary = z.infer<typeof CompanySummary>;
 

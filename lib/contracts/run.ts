@@ -30,6 +30,13 @@ export type RunStatus = z.infer<typeof RunStatus>;
 
 /** Statuses after which a run is finished (no more work). */
 export const TERMINAL_RUN_STATUSES: readonly RunStatus[] = ["RESEARCHED", "NO_EVIDENCE", "RESTRICTED", "UNREACHABLE", "NEEDS_RESOLUTION", "CANCELLED", "FAILED"] as const;
+
+/**
+ * CR-012: how a run that ended with a result ended ("research finished, any result": Home choices R1 and L1, the bell).
+ * The terminal statuses without CANCELLED, which is not a result.
+ */
+export const ResearchOutcome = z.enum(["RESEARCHED", "NO_EVIDENCE", "RESTRICTED", "UNREACHABLE", "NEEDS_RESOLUTION", "FAILED"]);
+export type ResearchOutcome = z.infer<typeof ResearchOutcome>;
 /** Statuses of an ACTIVE run (at most one per company, enforced by the `research_runs_one_active` partial index). */
 export const ACTIVE_RUN_STATUSES: readonly RunStatus[] = ["QUEUED", "RESEARCHING"] as const;
 
