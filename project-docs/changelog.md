@@ -24,3 +24,4 @@
 - CR-012 (bento redesign) recorded for gate G4: change request, `cr012-kickoff.md`, `cr012-page-choices.md` (195 choices approved as drawn at G3; four confirmed at G4), `design-direction.md` §2 "Deep Teal & Jade", decisions P-41 to P-43. Nothing is built yet; the build starts after the owner approves the CR text.
 - CR-012 approved by the owner at gate G4 (P-44): the text and G4-1 to G4-11 as recommended. Build (G5) started with the contracts PR.
 - CR-012 contracts review (P-45): `GET /api/insights/ask` for the question count, a nullable `discovery_runs.finished_at` (owner's answers), and three corrections to the data assumptions (retried research runs, offer selections, releases of automatic holds).
+- CR-012 test tooling (P-46): mock builds show pages at once so Lighthouse measures the app; the tab icon will be a white "S" on Deep Teal, drawn in code and added with the new app shell.
