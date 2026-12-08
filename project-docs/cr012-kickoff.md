@@ -1,6 +1,6 @@
 # CR-012 Kickoff Pack: Bento redesign, top bar and four new features
 
-> Status: **WAITING FOR GATE G4** (the owner approves `change-requests.md` CR-012 and the G4 decisions there). Nothing below is built before that yes. Approved so far: palette (G1, P-41), elements (G2, P-42), every page board and all its choices as drawn (G3, P-43; 195 choices listed in `cr012-page-choices.md`; four that the first list missed are confirmed at G4). Design canvas: artifact `Gnv51zTmw61BLdLRZPzDMK`, version `1796645828-4d72`. Design system: `design-direction.md` §2.
+> Status: **APPROVED 2026-12-08 (gate G4, P-44): build (G5) started.** The owner approved `change-requests.md` CR-012 and G4-1 to G4-11 as recommended. Approved so far: palette (G1, P-41), elements (G2, P-42), every page board and all its choices as drawn (G3, P-43; 195 choices listed in `cr012-page-choices.md`; the four that the first list missed were confirmed at G4). Design canvas: artifact `Gnv51zTmw61BLdLRZPzDMK`, version `1796645828-4d72`. Design system: `design-direction.md` §2.
 
 ## What it delivers
 

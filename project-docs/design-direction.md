@@ -15,7 +15,7 @@
 
 ## 2. Design system: "Deep Teal & Jade" (CR-012)
 
-> Approved by the owner at gate G1 (P-41, 2026-12-03) and G2 (P-42). **Pending G4** (CR-012 text). Until the CR-012 tokens PR merges, the code still uses the previous system in §2b. Every value below was measured; no colour comes from the reference screenshots (checked by CIEDE2000 against sampled reference colours).
+> Approved by the owner at gate G1 (P-41, 2026-12-03) and G2 (P-42). CR-012 text approved at G4 (P-44, 2026-12-08). Until the CR-012 tokens PR merges, the code still uses the previous system in §2b. Every value below was measured; no colour comes from the reference screenshots (checked by CIEDE2000 against sampled reference colours).
 
 ### 2.1 Colour tokens (`--p-*` in `app/globals.css`, the only raw colours)
 
