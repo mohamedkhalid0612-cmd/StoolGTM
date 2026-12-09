@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "@/lib/ui/cx";
 import {
   clampCenter,
@@ -86,25 +86,30 @@ export function StepLineChart({
   const peaks = peakIndices(values);
   const [highlight, setHighlight] = useState(() => defaultHighlight ?? (peaks.length ? peaks[peaks.length - 1] : points.length - 1));
   const [announce, setAnnounce] = useState("");
+  const isEmpty = points.length === 0 || values.every((v) => v === 0);
+  const showsEmpty = isEmpty && !!empty;
 
-  useEffect(() => {
+  // Measure before the first paint (no squeezed first frame), then follow the card's width.
+  useLayoutEffect(() => {
     const el = boxRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
+    if (!el) return;
+    const first = Math.round(el.getBoundingClientRect().width);
+    if (first > 0) setWidth(first);
+    if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver((entries) => {
       const w = Math.round(entries[0]?.contentRect.width ?? 0);
       if (w > 0) setWidth(w);
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [showsEmpty]);
 
-  const isEmpty = points.length === 0 || values.every((v) => v === 0);
   const totalNow = values.reduce((a, b) => a + b, 0);
   const totalBefore = points.reduce((a, p) => a + (p.previous ?? 0), 0);
   const keyNow = legend?.current ?? `${columns[1]} (${formatCount(totalNow)})`;
   const keyBefore = legend?.previous ?? `${columns[2]} (${formatCount(totalBefore)})`;
 
-  if (isEmpty && empty) {
+  if (showsEmpty) {
     return (
       <div
         className={cx(
@@ -137,7 +142,8 @@ export function StepLineChart({
   const pillW = textWidth(`${pillValue}${pillRest}`) + 16;
   const pillX = hp ? clampCenter(xs[hi], pillW, 0, W) : 0;
   const above = hp ? ys[hi] - 51 : 0;
-  const pillY = hp ? (above >= 15 ? above : ys[hi] + 30) : 0;
+  // Above the point as drawn (51 px up); only a point at the very top of the scale gets its label below it instead.
+  const pillY = hp ? (above >= 12 ? above : ys[hi] + 30) : 0;
 
   const move = (i: number, speak: boolean) => {
     const next = Math.min(Math.max(i, 0), points.length - 1);

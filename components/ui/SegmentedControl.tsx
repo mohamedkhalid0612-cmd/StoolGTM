@@ -41,9 +41,9 @@ export function SegmentedControl<V extends string>({
   const auto = useId();
   const group = name ?? `seg-${auto}`;
   return (
-    <fieldset disabled={disabled} className={cx("m-0 inline-flex min-w-0 flex-col gap-1.5 border-0 p-0", className)}>
+    <fieldset disabled={disabled} className={cx("m-0 inline-flex max-w-full min-w-0 flex-col items-start gap-1.5 self-start border-0 p-0", className)}>
       <legend className={showLegend ? "mb-1.5 text-[13px] font-semibold text-ink" : "sr-only"}>{legend}</legend>
-      <div className="inline-flex gap-1 rounded-[14px] bg-surface-sunken p-1">
+      <div className="relative inline-flex max-w-full gap-1 overflow-x-auto rounded-[14px] bg-surface-sunken p-1">
         {options.map((o) => (
           <label key={o.value} className="relative inline-flex">
             <input

@@ -135,7 +135,7 @@ export function PopoverItem({
     "disabled:cursor-not-allowed disabled:opacity-45",
   );
   const icon = Icon ? <Icon aria-hidden className="size-4 shrink-0" /> : null;
-  if (href) {
+  if (href && !disabled) {
     return (
       <Link href={href} onClick={onClick} aria-current={current ? "true" : undefined} className={cls}>
         {icon}

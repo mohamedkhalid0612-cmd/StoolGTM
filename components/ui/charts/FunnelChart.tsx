@@ -15,13 +15,14 @@ import { ChartTable, type ChartTableColumn, type ChartTableRow } from "./ChartTa
  *     { key: "results", label: "Search results", count: 60 }, { key: "sites", label: "Company websites", count: 42 }, …,
  *     { key: "shortlisted", label: "Shortlisted", count: 22 } ]} />
  *
- * From 768 px: one column per step with a line between columns, the step name and figure on top, and a bar with a gradient
+ * When the chart is at least 512 px wide (a container query, so it follows the card, not the screen): one column per step
+ * with a line between columns, the step name and figure on top, and a bar with a gradient
  * front face, a side face that drops by the share lost before the next step, and an accent capsule on top. The active
  * column (the last step unless `activeIndex` / `defaultActiveIndex` says otherwise) is darker, has a soft glow and a white
  * floating label: "22 shortlisted │ 37% of search results". Each column is a button (`aria-pressed`) named by one sentence,
  * "Shortlisted: 22, 37% of search results"; choosing it moves the active column. The label sits on the column's right edge
  * for the right half of the funnel and on its left edge for the left half, so it never leaves the card.
- * Below 768 px: the same steps as hatched bars (jade; the active step dark teal), then the floating label.
+ * Narrower (phones and small cards): the same steps as hatched bars (jade; the active step dark teal), then the floating label.
  *
  * - The whole chart is a group named by `summary`, or by "Latest search: Search results 60, Company websites 42, …".
  * - `pill(step, pctOfFirst)` replaces the label's words; by default the step and first step names in lower case.
@@ -92,8 +93,8 @@ export function FunnelChart({
   };
 
   return (
-    <div className={cx("flex min-w-0 flex-col gap-3", className)}>
-      <div role="group" aria-label={sentence} className="hidden md:grid" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))`, height }}>
+    <div className={cx("@container flex min-w-0 flex-col gap-3", className)}>
+      <div role="group" aria-label={sentence} className="hidden @lg:grid" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))`, height }}>
         {steps.map((s, i) => {
           const on = i === active;
           const g = geo[i];
@@ -140,7 +141,7 @@ export function FunnelChart({
         })}
       </div>
 
-      <div className="flex flex-col gap-3 md:hidden">
+      <div className="flex flex-col gap-3 @lg:hidden">
         <div role="img" aria-label={sentence} className="flex flex-col gap-3">
           {steps.map((s, i) => (
             <div key={s.key} className="flex min-w-0 flex-col gap-[7px]">

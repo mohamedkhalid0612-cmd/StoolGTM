@@ -20,8 +20,9 @@ import { ChartTable } from "./ChartTable";
  *   (`note` replaces it; `items` gives the nouns, company / companies by default).
  * - Optional `total` (the 40 px figure with its words, counting up when motion is allowed) and `change` (the signed
  *   difference to the period before, "+21", with "vs period before" above it).
- * - `layout="row"` puts figure, dots and difference side by side from 640 px (elements board); `layout="stacked"` puts the
- *   figure and the difference on top and the dots under them (Home board). Below 640 px both stack.
+ * - `layout="row"` puts figure, dots and difference side by side when the chart itself is at least 512 px wide (a
+ *   container query, so a narrow card stacks even on a wide screen; elements board); `layout="stacked"` always puts the
+ *   figure and the difference on top and the dots under them (Home board).
  * - The dots are `role="img"` with one sentence: "Companies added by weekday, 4 Nov – 3 Dec: Monday 6, Tuesday 68, …
  *   152 in total, +21 on the period before. Peak: Tuesday." (`summary` replaces it). "Show as table" lists Weekday |
  *   Companies added (`table` renames them).
@@ -88,7 +89,7 @@ export function DotMatrix({
   ) : null;
 
   const diff = change ? (
-    <div className={cx("flex flex-col items-end gap-0.5 text-right", layout === "row" ? "order-2 sm:order-3" : "order-2")}>
+    <div className={cx("flex flex-col items-end gap-0.5 text-right", layout === "row" ? "order-2 @lg:order-3" : "order-2")}>
       <span className="text-[13.5px] text-ink-muted">{change.label ?? "vs period before"}</span>
       <b className="text-[22px] font-semibold text-ink tabular-nums">{change.value == null ? "–" : signed(change.value)}</b>
     </div>
@@ -100,14 +101,14 @@ export function DotMatrix({
       aria-label={sentence}
       className={cx(
         "order-3 col-span-2 flex items-end justify-center gap-2.5 pt-[34px]",
-        layout === "row" && "sm:order-2 sm:col-span-1",
+        layout === "row" && "@lg:order-2 @lg:col-span-1",
       )}
     >
       {days.map((d, i) => {
         const on = peaks.includes(i);
         const n = Math.min(dotsFor(d.value, unit), rows * 2);
         return (
-          <div key={d.short} className="relative flex flex-col items-center gap-1.5">
+          <div key={d.short} className="relative flex shrink-0 flex-col items-center gap-1.5">
             {i === firstPeak ? (
               <FloatingPill
                 size="sm"
@@ -128,7 +129,7 @@ export function DotMatrix({
                 />
               ))}
             </div>
-            <span aria-hidden className="text-[11px] text-ink-muted">
+            <span aria-hidden className="text-[11px] whitespace-nowrap text-ink-muted">
               {d.short}
             </span>
           </div>
@@ -138,11 +139,11 @@ export function DotMatrix({
   );
 
   return (
-    <div className={cx("flex min-w-0 flex-col gap-2", className)}>
+    <div className={cx("@container flex min-w-0 flex-col gap-2", className)}>
       <div
         className={cx(
           "grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-5 gap-y-3",
-          layout === "row" && "sm:grid-cols-[auto_minmax(0,1fr)_auto]",
+          layout === "row" && "@lg:grid-cols-[auto_minmax(0,1fr)_auto]",
         )}
       >
         {figure ?? <span className="order-1" />}
