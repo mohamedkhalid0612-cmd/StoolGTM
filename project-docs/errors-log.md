@@ -1434,6 +1434,21 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Compare hosts by registrable domain, never by label alone; a kickoff pack must be pushed before the sessions start; no regex in a shell or Python heredoc |
 | Related | ERR-CO-035, ERR-AI-017 |
 
+### ERR-AI-019: AI box join: a stray number from a reply would have been written to the queue log, a missing task field, and scripted edits (CR-012)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 (ws/be/cr012-insights-join) |
+| Reported by | WS-BE / WS-AI (insights builder) |
+| Tags | #insights #dev-queue #privacy #process #python |
+| Symptom | (1) The first draft passed the guard's full message ("... Not on a cited fact: 9999.") to `rejectResult`, which writes it to the task's `last_error` and to `.dev-ai/logs/events.jsonl`; a number echoed from a typed question would have stayed in the queue after the answer. Caught by the join test that reads every file in the queue folder. (2) `createTask` for kind "insights" did not typecheck (`pages_read` is required by `AiTask`). (3) Several small text edits (one line each, no new regex) were made with Python heredoc scripts instead of the Edit tool (rules ERR-CO-018, ERR-CO-035) |
+| Where | `lib/server/insights-ai.ts` (`checkQueuedInsight`, queue generator); edits in `lib/ai/insights-mock.ts`, `lib/ai/insights-guard.ts`, `lib/server/dev-ai-queue.ts`, `lib/server/insights-service.ts`, `scripts/ai-tasks.mjs` |
+| Root cause | (1) the in-process retry may show the stray number to the model (it is not stored), but the queue stores its reason; (2) the offers queue call was copied without checking the type; (3) habit |
+| Fix | (1) the queue keeps the code-written reason only (`INSIGHT_REJECTION_MESSAGES[reason]`); after the answer `forgetTaskText` replaces the request text, rewrites the prompt file and removes the answer files; (2) `pages_read: 0`; (3) every changed file checked for control characters (none), typecheck, lint and tests pass |
+| Verified by | `lib/server/cr012-insights-join.test.ts` (question and rejected numbers absent from every queue file after the answer); `npm run check` exit 0 |
+| Prevention | Anything a queue or log keeps about an AI box reply is a code-written sentence; use the Edit tool for edits |
+| Related | ERR-CO-018, ERR-CO-035, ERR-AI-018 |
+
 ## Security & compliance (ERR-SEC-xxx)
 
 ### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing

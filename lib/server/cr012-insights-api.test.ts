@@ -1,6 +1,7 @@
 /**
  * CR-012 AI box API half (kickoff decisions 8 and 9, AC69). Offline: fake store and a local stand-in for the AI half (setInsightsAi).
- * No provider is resolved here (the seam answers 503 until ws/be/cr012-insights-join), no queue, no network, no real AI.
+ * Only the 503 test resolves a provider; the joined AI half (mock, development queue, rules answer) is tested in
+ * cr012-insights-join.test.ts. No queue, no network, no real AI.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -433,7 +434,7 @@ describe("development queue", () => {
     expect(audits("INSIGHTS_ASK_FAILED")).toHaveLength(0);
   });
 
-  it("GET /api/insights/ask/[taskId] is 404 for every id until the queue is joined", async () => {
+  it("GET /api/insights/ask/[taskId] is 404 for an unknown or malformed id", async () => {
     for (const id of [TASK_ID, "not-a-uuid"]) {
       const res = await task(id);
       expect(res.status).toBe(404);

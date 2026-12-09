@@ -29,8 +29,9 @@ import { currentSelectionSet, toOffer } from "@/lib/domain/offers";
 import { usagePeriod } from "@/lib/domain/run";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
+import { forgetTaskText, logEvent, queueRoot, readResult, readTask, rejectResult, updateTask } from "./dev-ai-queue";
 import { ApiError, notFound } from "./errors";
-import { resolveInsightsAi, type InsightsAiResult } from "./insights-ai";
+import { checkQueuedInsight, resolveInsightsAi, type InsightsAiResult } from "./insights-ai";
 import { requireSelectedOffer } from "./offers-service";
 import type { Store } from "./store";
 
@@ -171,12 +172,83 @@ export async function askInsight(ctx: SessionContext, input: AskInsightInput): P
   }
 }
 
+const finalizing = new Set<string>();
+
+/** The text a finished AI box task keeps instead of its request (the question is not kept after the answer). */
+const REMOVED = "Removed after the answer: StoolGTM does not keep the question or the request text of the AI box.";
+
 /**
- * GET /api/insights/ask/[taskId] (all roles, development queue only). The queue gets the "insights" task kind when the AI half is joined
- * (ws/be/cr012-insights-join); until then no insights task can exist, so every id is 404 (the same body as an unknown id).
+ * GET /api/insights/ask/[taskId] (all roles, development queue only). Checks whether Claude Code has written the answer; if so, checks it
+ * with the SAME guard as every other provider, against the fact sheet STORED with the task: the first rejected answer goes back to the
+ * developer with the reason, a second one shows the rules answer. Then the task's request text (with the question) is removed and the
+ * answer is audited. Another organisation's task is 404 (NFR-SEC-2), as is any id in production (no queue there).
  */
 export async function getInsightTask(ctx: SessionContext, taskId: string): Promise<InsightTaskStatus> {
-  void ctx;
-  void taskId;
-  throw notFound();
+  const { store } = await getDeps();
+  let root: string;
+  try {
+    root = queueRoot();
+  } catch {
+    throw notFound(); // the queue does not exist in production
+  }
+  const task = readTask(root, taskId);
+  if (!task || task.kind !== "insights" || !task.insights) throw notFound();
+  if (task.org_id !== ctx.org.id) {
+    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "ai_task", targetId: taskId });
+    throw notFound();
+  }
+  const asked = { preset: task.insights.preset, own_question: task.insights.own_question };
+  const used = await store.countAuditEvents(ctx.org.id, STARTED, new Date(Date.now() - DAY_MS).toISOString());
+  const pending = (): InsightTaskStatus => {
+    const fresh = readTask(root, task.id) ?? task; // re-read: a rejected answer has just updated the task
+    return { status: "waiting_for_ai", task_id: task.id, message: WAITING, ...usage(used), ...(fresh.last_error ? { last_error: fresh.last_error } : {}) };
+  };
+
+  if (task.status === "failed" && task.failure) return { status: "failed", error: task.failure };
+  if (task.status === "done" && task.insights_finalized) {
+    const f = task.insights_finalized;
+    const result: InsightsAiResult = { reply: f.reply, source: f.source, rejections: f.rejections, prompt_version: task.prompt_version };
+    return { status: "done", ...toAnswer(result, task.insights.sheet, task.insights.roles, "claude-code", used) };
+  }
+
+  let raw: unknown;
+  try {
+    raw = readResult(root, task.id);
+  } catch {
+    raw = undefined; // not valid JSON: counts as a NOT_JSON rejection
+  }
+  if (raw === null) return pending();
+  if (finalizing.has(task.id)) return pending();
+  finalizing.add(task.id);
+  try {
+    const outcome = checkQueuedInsight(raw, task.insights, task.prompt_version);
+    if (!outcome.done) {
+      updateTask(root, task.id, { insights: { ...task.insights, rejections: [...task.insights.rejections, outcome.reason] } });
+      rejectResult(root, task.id, outcome.message);
+      return pending();
+    }
+    const { result } = outcome;
+    let answer: InsightAnswer;
+    try {
+      answer = toAnswer(result, task.insights.sheet, task.insights.roles, "claude-code", used);
+    } catch {
+      const failure = { code: "INTERNAL", message: "We could not get an answer. Please try again." };
+      updateTask(root, task.id, { status: "failed", failure });
+      forgetTaskText(root, task.id, REMOVED);
+      await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "INSIGHTS_ASK_FAILED", details: details({ ...asked, provider: "claude-code" }) });
+      return { status: "failed", error: failure };
+    }
+    updateTask(root, task.id, { status: "done", insights_finalized: { reply: result.reply, source: result.source, rejections: result.rejections, at: new Date().toISOString() } });
+    forgetTaskText(root, task.id, REMOVED);
+    await store.audit({
+      orgId: ctx.org.id,
+      actor: ctx.user.id,
+      action: "INSIGHTS_ASK_ANSWERED",
+      details: details({ ...asked, provider: "claude-code", source: result.source, ...(result.rejections.length > 0 ? { rejections: result.rejections.slice(0, 2) } : {}) }),
+    });
+    logEvent(root, { event: "task_finalized", task: task.id, kind: "insights", source: result.source, rejections: result.rejections.length });
+    return { status: "done", ...answer };
+  } finally {
+    finalizing.delete(task.id);
+  }
 }
