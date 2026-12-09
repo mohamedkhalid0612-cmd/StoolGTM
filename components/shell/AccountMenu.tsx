@@ -59,7 +59,7 @@ export function AccountMenu({
         aria-controls={panelId}
         aria-label={`Account: ${email}`}
         onClick={() => setOpen((v) => !v)}
-        className="flex size-11 items-center justify-center rounded-full bg-accent-soft text-sm font-bold text-brand shadow-[0_0_0_2px_var(--p-surface),0_0_0_4px_var(--p-accent)]"
+        className="flex size-11 items-center justify-center rounded-full bg-accent-soft text-sm font-bold text-brand shadow-[0_0_0_2px_var(--p-surface),0_0_0_4px_var(--p-accent)] aria-expanded:shadow-[0_0_0_2px_var(--p-surface),0_0_0_4px_var(--p-brand)]"
       >
         <span aria-hidden>{initials(email)}</span>
       </button>
