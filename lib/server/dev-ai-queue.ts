@@ -207,10 +207,9 @@ export const countEvidence = (e: readonly IcpEvidence[]): EvidenceCounts => ({
 export function forgetTaskText(root: string, id: string, userMessage: string): AiTask {
   const next = updateTask(root, id, { user_message: userMessage });
   writeFileSync(promptFile(root, id), promptMarkdown(next, root));
-  const results = dirs(root).results;
-  if (existsSync(results)) {
-    for (const n of readdirSync(results)) if (n === `${id}.json` || (n.startsWith(`${id}.rejected-`) && n.endsWith(".json"))) rmSync(path.join(results, n), { force: true });
-  }
+  // the answer file and every rejected one (rejectResult names them <id>.rejected-<attempt>.json); named files only, no folder listing
+  const rejected = Array.from({ length: next.attempts }, (_, i) => path.join(dirs(root).results, `${id}.rejected-${i + 1}.json`));
+  for (const f of [resultFile(root, id), ...rejected]) rmSync(f, { force: true });
   logEvent(root, { event: "task_text_removed", task: id });
   return next;
 }
