@@ -9,7 +9,8 @@
  *     `robotsUnknown` is set and the two files (and the pages they link to) are requested without a robots check. This is a policy decision of the
  *     owner (2026-12-09); the caller decides it, this module only follows the flag;
  *   - one plain request per file with our honest user agent (no proxy, no disguise), no redirect followed (a redirect means a different place),
- *     200 answers with text only (an HTML page, an empty file or anything too large is dropped);
+ *     200 answers with text only (an HTML page, an empty file or anything too large is dropped). One exception, only when the caller asks
+ *     (`followWwwRedirect`, research only): the redirect between a name and its own www twin, same path, https, one hop;
  *   - the text is data like any page: the same injection scan and snippet checks apply downstream.
  *
  * Never throws. No URL or text is logged here.
@@ -43,7 +44,38 @@ export interface LlmsFileOptions {
   robots: RobotsPolicy;
   /** robots.txt was refused or could not be read (CR-013): its rules are unknown, so they are not applied to this file. */
   robotsUnknown?: boolean;
+  /**
+   * Owner decision 2026-12-09 (CR-013, found on a real company: zoho.com answers 301 to www.zoho.com and only www has the file): follow ONE redirect, and
+   * only the www twin of this very host (zoho.com <-> www.zoho.com), https, the same file path, no query. Any other redirect still means a different
+   * place and is dropped. Off by default: Find companies is unchanged.
+   */
+  followWwwRedirect?: boolean;
   timeoutMs?: number;
+}
+
+/** Where a file was actually read from (the address the text came from is the provenance of every fact taken from it). */
+export interface LlmsFileRead {
+  text: string;
+  url: string;
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/** The redirect target when it is the www twin of `host`, https, with exactly the requested path; otherwise null. */
+function wwwTwinTarget(host: string, requested: string, location: string | null): string | null {
+  if (!location) return null;
+  let target: URL;
+  try {
+    target = new URL(location, requested);
+  } catch {
+    return null;
+  }
+  const from = host.toLowerCase();
+  const to = target.hostname.toLowerCase();
+  const isTwin = to === `www.${from}` || from === `www.${to}`;
+  if (!isTwin || target.protocol !== "https:" || target.port !== "" || target.username !== "" || target.password !== "") return null;
+  if (target.pathname !== new URL(requested).pathname || target.search !== "" || target.hash !== "") return null;
+  return target.toString();
 }
 
 /** Reads at most `maxBytes` of the body (the rest is never downloaded) and decodes it as text. */
@@ -67,14 +99,26 @@ async function readCapped(res: Response, maxBytes: number): Promise<string> {
   return out + decoder.decode();
 }
 
-export async function fetchLlmsFile(host: string, kind: LlmsFileKind, o: LlmsFileOptions): Promise<string | null> {
+/** The text of the file and the address it was read from (null when nothing usable was found). Never throws. */
+export async function readLlmsFile(host: string, kind: LlmsFileKind, o: LlmsFileOptions): Promise<LlmsFileRead | null> {
   const url = llmsFileUrl(host, kind);
   if (!o.robotsUnknown && (o.robots.disallowAll || !o.robots.isAllowed(url))) return null;
   const full = kind === "llms-full.txt";
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), o.timeoutMs ?? (full ? LLMS_FULL_TXT_TIMEOUT_MS : LLMS_TXT_TIMEOUT_MS));
+  const request = (target: string): Promise<Response> =>
+    o.fetch(target, { signal: controller.signal, redirect: "manual", headers: { "User-Agent": PRODUCT_USER_AGENT, Accept: "text/plain, text/markdown;q=0.9" } });
   try {
-    const res = await o.fetch(url, { signal: controller.signal, redirect: "manual", headers: { "User-Agent": PRODUCT_USER_AGENT, Accept: "text/plain, text/markdown;q=0.9" } });
+    let readFrom = url;
+    let res = await request(url);
+    if (o.followWwwRedirect && REDIRECT_STATUSES.has(res.status)) {
+      const next = wwwTwinTarget(host, url, res.headers.get("location"));
+      await res.body?.cancel().catch(() => undefined);
+      // robots.txt applies to the new address as well (same path, so its rules for this path are the ones already read).
+      if (next === null || (!o.robotsUnknown && !o.robots.isAllowed(next))) return null;
+      readFrom = next;
+      res = await request(next); // one hop only: a second redirect is not 200 and is dropped below
+    }
     if (res.status !== 200) return null;
     const type = (res.headers.get("content-type") ?? "").toLowerCase();
     if (type.includes("html")) return null;
@@ -82,12 +126,17 @@ export async function fetchLlmsFile(host: string, kind: LlmsFileKind, o: LlmsFil
     if (!full && raw.length > MAX_BYTES) return null;
     const text = raw.trim();
     if (text.length < MIN_CHARS || /^<(!doctype|html|\?xml)/i.test(text)) return null;
-    return text.slice(0, full ? LLMS_FULL_TXT_MAX_CHARS : LLMS_TXT_MAX_CHARS);
+    return { text: text.slice(0, full ? LLMS_FULL_TXT_MAX_CHARS : LLMS_TXT_MAX_CHARS), url: readFrom };
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Same as readLlmsFile, only the text (what Find companies uses). */
+export async function fetchLlmsFile(host: string, kind: LlmsFileKind, o: LlmsFileOptions): Promise<string | null> {
+  return (await readLlmsFile(host, kind, o))?.text ?? null;
 }
 
 /** llms.txt only, robots.txt obeyed: what Find companies uses (unchanged behaviour). */

@@ -1041,3 +1041,44 @@ describe("CR-013 llms fallback: cancel", () => {
     expect(output.findings.some((f) => f.field === "industry")).toBe(true);
   });
 });
+
+describe("CR-013 llms fallback: the company's bare name redirects to its www name (a real company stored as zoho.com, file only at www.zoho.com)", () => {
+  /** The files exist only on the www name; the bare name answers 301 to it (every other request goes to the rig as before). */
+  function wwwOnly(r: Rig, files: Partial<Record<"/llms.txt" | "/llms-full.txt", string>>, redirectTo?: string): string[] {
+    const asked: string[] = [];
+    const inner = r.deps.fetchRobots;
+    r.deps.fetchRobots = (async (u: string, init?: never) => {
+      const url = new URL(u);
+      if (url.pathname !== "/llms.txt" && url.pathname !== "/llms-full.txt") return inner(u, init);
+      asked.push(`${url.host}${url.pathname}`);
+      if (url.host === "acme.example") return new Response("", { status: 301, headers: { location: redirectTo ?? `https://www.acme.example${url.pathname}` } });
+      const f = files[url.pathname as "/llms.txt"];
+      return f === undefined ? new Response("Not found", { status: 404 }) : new Response(f, { status: 200, headers: TEXT_HEADERS });
+    }) as typeof inner;
+    return asked;
+  }
+
+  it("the facts are taken from the www file and every one of them is cited to the address it was really read from", async () => {
+    const site = acme();
+    const r = rig([site], { "https://www.acme.example/llms.txt": proposal(INDUSTRY, STAFF) });
+    firecrawlLimited(r);
+    const asked = wwwOnly(r, { "/llms.txt": LLMS_TXT });
+    const { output, log } = await run(r, site);
+    expect(output.status).toBe("RESEARCHED");
+    expect(asked).toEqual(["acme.example/llms.txt", "www.acme.example/llms.txt", "acme.example/llms-full.txt", "www.acme.example/llms-full.txt"]);
+    expect(sourcesOf(output)).toEqual(["https://www.acme.example/llms.txt"]);
+    expect(output.findings.filter((f) => f.label === "VERIFIED_SOURCE").map((f) => f.field).sort()).toEqual(["employee_count", "industry"]);
+    expect(log.some((e) => e.code === "LLMS_TXT_FALLBACK" && e.outcome === "ok" && e.url === "https://www.acme.example/llms.txt")).toBe(true);
+  });
+
+  it("a redirect to ANOTHER site is still a different place: nothing is read and the original result stays", async () => {
+    const site = acme();
+    const r = rig([site], { "https://elsewhere.example/llms.txt": proposal(INDUSTRY, STAFF) });
+    firecrawlLimited(r);
+    const asked = wwwOnly(r, { "/llms.txt": LLMS_TXT }, "https://elsewhere.example/llms.txt");
+    const { output } = await run(r, site);
+    expect(output.status).toBe("UNREACHABLE");
+    expect(output.findings).toEqual([]);
+    expect(asked).toEqual(["acme.example/llms.txt", "acme.example/llms-full.txt"]); // the other site was never asked
+  });
+});

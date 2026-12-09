@@ -64,6 +64,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-052 | A merge replaced the Discover polish (summary infographic, filter tiles) with an inline rewrite; owner's UI "disappeared" | Frontend merge | #merge #ui |
 | ERR-CO-055 | "Site not reachable" for six companies was our own Firecrawl rate limit (API 429), and the llms.txt fallback never ran on failed reads; corrects ERR-CO-054 | Research pipeline | #research #firecrawl #rate-limit #llms #false-negative |
 | ERR-CO-056 | Test edit script with a non-raw Python string turned backslash-n into real newlines again (fourth time); caught by the test run | Process | #process #python |
+| ERR-CO-057 | llms.txt fallback read nothing for zoho.com: the bare name redirects (301) to www.zoho.com where the file is, and redirects were ignored | Research pipeline | #research #llms #redirect #www |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -853,6 +854,18 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | Repeat of ERR-CO-049 (and ERR-CO-018, ERR-CO-019, ERR-CO-035): `\\n` inside a heredoc Python string reached the file as a real newline. I used the heredoc although ERR-CO-049 says not to. |
 | Fix | Rejoined the four lines with a small script written to a file that builds the backslash with `chr(92)`; the file then parsed and its tests ran. |
 | Prevention | As ERR-CO-049: write test code with the Write or Edit tool; if a script must insert code, put the code in a file and read it, and run the tests straight after. |
+
+### ERR-CO-057: The llms.txt fallback read nothing for zoho.com (the file is on www, the bare name redirects, redirects were ignored)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-013 |
+| Reported by | Owner (Zoho still showed Restricted after Research again; asked whether llms.txt was read) |
+| Tags | #research #llms #redirect #www #false-negative |
+| Symptom | Run 73ec53b8 (2026-12-09 08:43 UTC): home page read, 404 on three pages, 403 on /news, ended RESTRICTED. No llms line in the run log (a file that is not available is not logged). |
+| Root cause | The company is stored as `zoho.com`. `https://zoho.com/llms.txt` answers 301 to `https://www.zoho.com/llms.txt` (200, 38 KB text). My fallback requested with `redirect: "manual"` and treated every non-200 as "nothing", as the approved plan said ("a redirect is ignored"), so it never reached the www file. Checked with the real code against the live site: `zoho.com` gave nothing, `www.zoho.com` gave 20,000 characters. The page reader (Firecrawl) follows redirects, which is why the home page was read and the llms file was not. Not found by the offline tests because every test site was served on one name. |
+| Fix | `lib/research/llms.ts` `readLlmsFile` with option `followWwwRedirect` (research only): one redirect, only to the www twin of the same host, https, same path, no query/port/credentials, robots.txt applied to the new address; the result carries the address read from, and facts cite it. Tests: 22 new (unit and pipeline, including a redirect to another site that stays dropped). Re-checked on the live site: `zoho.com` now reads `https://www.zoho.com/llms.txt`. |
+| Prevention | Test every network-facing step with a site whose bare and www names differ (ERR-CO-050 was the same class of problem for robots.txt). Open: Find companies' llms.txt use has the same gap (flag off by default there); the other "Site not reachable" companies may be affected too. |
 
 ## Frontend (ERR-FE-xxx)
 

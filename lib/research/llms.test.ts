@@ -8,6 +8,7 @@ import {
   llmsFileUrl,
   llmsFullTxtUrl,
   llmsTxtUrl,
+  readLlmsFile,
 } from "./llms";
 import { allowAll, PRODUCT_USER_AGENT, type FetchLike, type RobotsPolicy } from "./robots";
 
@@ -112,6 +113,111 @@ describe("fetchLlmsFile: answers that are dropped", () => {
     };
     expect(await fetchLlmsFile(HOST, "llms.txt", { fetch: boom, robots: open })).toBeNull();
     expect(await fetchLlmsFile(HOST, "llms-full.txt", { fetch: aborted, robots: open })).toBeNull();
+  });
+});
+
+/** An answer that redirects, as a site does between its bare name and its www name. */
+const moved = (to: string, status = 301): Response => new Response("", { status, headers: { location: to } });
+
+describe("readLlmsFile: the www redirect (owner decision 2026-12-09, found on a real company whose bare name redirects to www)", () => {
+  const BARE = "zoho.example";
+  const WWW = "www.zoho.example";
+  const opts = (r: ReturnType<typeof recorder>, extra: Partial<Parameters<typeof readLlmsFile>[2]> = {}) => ({ fetch: r.fetch, robots: open, followWwwRedirect: true, ...extra });
+
+  it("the bare name redirects to its www twin: the file is read from www and the result says where it came from", async () => {
+    const r = recorder((u) => (u.startsWith(`https://${BARE}/`) ? moved(`https://${WWW}/llms.txt`) : text(BODY)));
+    const got = await readLlmsFile(BARE, "llms.txt", opts(r));
+    expect(got).toEqual({ text: BODY, url: `https://${WWW}/llms.txt` });
+    expect(r.calls.map((c) => c.url)).toEqual([`https://${BARE}/llms.txt`, `https://${WWW}/llms.txt`]);
+    expect(r.calls.every((c) => c.init?.redirect === "manual" && c.init?.headers?.["User-Agent"] === PRODUCT_USER_AGENT)).toBe(true);
+  });
+
+  it("the other way round (www stored, the file on the bare name) and for llms-full.txt, with 302, 307 and 308 too", async () => {
+    for (const status of [302, 307, 308]) {
+      const r = recorder((u) => (u.startsWith(`https://${WWW}/`) ? moved(`https://${BARE}/llms-full.txt`, status) : text(BODY)));
+      expect(await readLlmsFile(WWW, "llms-full.txt", opts(r))).toEqual({ text: BODY, url: `https://${BARE}/llms-full.txt` });
+    }
+  });
+
+  it("a relative Location that stays on the same name is not a www redirect and is dropped (and cannot loop)", async () => {
+    const r = recorder(() => moved("/llms.txt"));
+    expect(await readLlmsFile(BARE, "llms.txt", opts(r))).toBeNull();
+    expect(r.calls).toHaveLength(1);
+  });
+
+  it.each([
+    ["another site", "https://elsewhere.example/llms.txt"],
+    ["another site that only looks like the www twin", "https://www.zoho.example.evil.example/llms.txt"],
+    ["a different subdomain", "https://docs.zoho.example/llms.txt"],
+    ["another path on the same site", `https://${WWW}/somewhere-else.txt`],
+    ["the same path with a query", `https://${WWW}/llms.txt?x=1`],
+    ["plain http", `http://${WWW}/llms.txt`],
+    ["a port", `https://${WWW}:8443/llms.txt`],
+    ["credentials in the address", `https://user:pw@${WWW}/llms.txt`],
+    ["an unparseable address", "http://"],
+  ])("a redirect to %s is dropped and nothing more is requested", async (_name, to) => {
+    const r = recorder(() => moved(to));
+    expect(await readLlmsFile(BARE, "llms.txt", opts(r))).toBeNull();
+    expect(r.calls).toHaveLength(1);
+  });
+
+  it("a redirect without a Location is dropped", async () => {
+    const r = recorder(() => new Response("", { status: 301 }));
+    expect(await readLlmsFile(BARE, "llms.txt", opts(r))).toBeNull();
+    expect(r.calls).toHaveLength(1);
+  });
+
+  it("only one hop: a second redirect after the www redirect is dropped", async () => {
+    const r = recorder((u) => (u.startsWith(`https://${BARE}/`) ? moved(`https://${WWW}/llms.txt`) : moved(`https://${BARE}/llms.txt`)));
+    expect(await readLlmsFile(BARE, "llms.txt", opts(r))).toBeNull();
+    expect(r.calls).toHaveLength(2);
+  });
+
+  it("the answer behind the redirect gets the same checks (HTML, too short, not 200)", async () => {
+    for (const answer of [
+      () => new Response(`<html><body>${BODY}</body></html>`, { status: 200, headers: { "content-type": "text/html" } }),
+      () => text("# Tiny"),
+      () => new Response("Not found", { status: 404 }),
+    ]) {
+      const r = recorder((u) => (u.startsWith(`https://${BARE}/`) ? moved(`https://${WWW}/llms.txt`) : answer()));
+      expect(await readLlmsFile(BARE, "llms.txt", opts(r))).toBeNull();
+    }
+  });
+
+  it("robots.txt still decides: a readable robots.txt that forbids the path stops the request before and after the redirect", async () => {
+    const forbidsFile: RobotsPolicy = { outcome: "RULES", disallowAll: false, isAllowed: (u) => !u.endsWith("/llms.txt"), crawlDelayMs: 0 };
+    const r = recorder(() => text(BODY));
+    expect(await readLlmsFile(BARE, "llms.txt", opts(r, { robots: forbidsFile }))).toBeNull();
+    expect(r.calls).toHaveLength(0);
+    // robots.txt allows the first address but not the one it redirects to: that request is never sent
+    const onlyBare: RobotsPolicy = { outcome: "RULES", disallowAll: false, isAllowed: (u) => !u.includes(`//${WWW}/`), crawlDelayMs: 0 };
+    const r2 = recorder((u) => (u.startsWith(`https://${BARE}/`) ? moved(`https://${WWW}/llms.txt`) : text(BODY)));
+    expect(await readLlmsFile(BARE, "llms.txt", opts(r2, { robots: onlyBare }))).toBeNull();
+    expect(r2.calls.map((c) => c.url)).toEqual([`https://${BARE}/llms.txt`]);
+  });
+
+  it("when robots.txt was refused or unreadable (robotsUnknown) the redirect is followed without a robots check, as for the first address", async () => {
+    const r = recorder((u) => (u.startsWith(`https://${BARE}/`) ? moved(`https://${WWW}/llms.txt`) : text(BODY)));
+    expect(await readLlmsFile(BARE, "llms.txt", opts(r, { robots: denyAll, robotsUnknown: true }))).toEqual({ text: BODY, url: `https://${WWW}/llms.txt` });
+  });
+
+  it("off by default: without followWwwRedirect a redirect is dropped and Find companies behaves as before", async () => {
+    const r = recorder((u) => (u.startsWith(`https://${BARE}/`) ? moved(`https://${WWW}/llms.txt`) : text(BODY)));
+    expect(await readLlmsFile(BARE, "llms.txt", { fetch: r.fetch, robots: open })).toBeNull();
+    expect(await fetchLlmsFile(BARE, "llms.txt", { fetch: r.fetch, robots: open })).toBeNull();
+    expect(await fetchLlmsTxt(BARE, { fetch: r.fetch, robots: open })).toBeNull();
+    expect(r.calls).toHaveLength(3); // one request each, never a second
+  });
+
+  it("without a redirect nothing changes: one request, and the result carries the requested address", async () => {
+    const r = recorder(() => text(BODY));
+    expect(await readLlmsFile(HOST, "llms.txt", opts(r))).toEqual({ text: BODY, url: "https://generic.example/llms.txt" });
+    expect(r.calls).toHaveLength(1);
+  });
+
+  it("fetchLlmsFile returns only the text of the same read", async () => {
+    const r = recorder((u) => (u.startsWith(`https://${BARE}/`) ? moved(`https://${WWW}/llms.txt`) : text(BODY)));
+    expect(await fetchLlmsFile(BARE, "llms.txt", opts(r))).toBe(BODY);
   });
 });
 

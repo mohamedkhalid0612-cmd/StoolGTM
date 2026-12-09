@@ -35,7 +35,7 @@ import { injectionWarning, type ResearchWarning } from "./injection";
 import { selectCandidatePages, selectLinkedPages } from "./pages";
 import { DomainRateLimiter, PageBudget, MAX_PAGES_PER_COMPANY, type Clock } from "./rate-limit";
 import { extractContactDetails, type ContactDetail } from "./contact-details";
-import { fetchLlmsFile, llmsFileUrl, type LlmsFileKind } from "./llms";
+import { llmsFileUrl, readLlmsFile, type LlmsFileKind } from "./llms";
 import { allowAll, fetchRobotsPolicy, type FetchLike } from "./robots";
 import { markNameConflict } from "./names";
 import { countUsableFacts } from "./scoring";
@@ -472,16 +472,19 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
           stop = { status: "CANCELLED", retryable: false };
           return read;
         }
-        const url = llmsFileUrl(host, kind);
+        attempted.add(llmsFileUrl(host, kind));
+        // followWwwRedirect: a company stored as zoho.com whose file lives at www.zoho.com is read from there (the redirect between a name and its own
+        // www twin only). Every fact taken from the file carries the address it was really read from.
+        const got = await readLlmsFile(host, kind, { fetch: deps.fetchRobots, robots, robotsUnknown, followWwwRedirect: true });
+        if (got === null) continue;
+        const url = got.url;
         attempted.add(url);
-        const text = await fetchLlmsFile(host, kind, { fetch: deps.fetchRobots, robots, robotsUnknown });
-        if (text === null) continue;
         read += 1;
         pagesRead += 1;
         fallbackUrls.add(url);
-        texts.push(text);
-        emit({ step: "fetch", outcome: "ok", page: `${host}/${kind}`, url, code: kind === "llms.txt" ? "LLMS_TXT_FALLBACK" : "LLMS_FULL_TXT_FALLBACK", httpStatus: 200 });
-        await processText(url, `${host}/${kind}`, url, text);
+        texts.push(got.text);
+        emit({ step: "fetch", outcome: "ok", page: `${new URL(url).host}/${kind}`, url, code: kind === "llms.txt" ? "LLMS_TXT_FALLBACK" : "LLMS_FULL_TXT_FALLBACK", httpStatus: 200 });
+        await processText(url, `${new URL(url).host}/${kind}`, url, got.text);
         if (stoppedHere()) return read; // extraction failed or was cancelled: read nothing more
       }
       if (read === 0) return 0;
