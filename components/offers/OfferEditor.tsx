@@ -1,15 +1,24 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { GUARANTEE_LABEL, RiskReversalType, type Offer } from "@/lib/contracts/offers";
+import { Layers, Package, Target, type LucideIcon } from "lucide-react";
+import { GUARANTEE_LABEL, OFFER_BADGE, RiskReversalType, type Offer, type OfferKind } from "@/lib/contracts/offers";
 import { ApiClientError, api } from "@/lib/ui/api";
 import { draftFieldFor, draftFrom, editFromDraft, RISK_TYPE_LABEL, type OfferDraft } from "@/lib/ui/offers";
-import { Button } from "@/components/ui/Button";
+import { PillButton } from "@/components/ui/Pill";
 import { INPUT_CLASS, TextAreaField, TextField } from "@/components/ui/Field";
-import { Alert } from "@/components/ui/States";
+import { Notice, PrimaryButton, TipChip } from "@/components/icp/parts";
+
+const KIND_ICON: Record<OfferKind, LucideIcon> = { NO_BRAINER_A: Target, NO_BRAINER_B: Layers, REGULAR: Package };
+const KIND_HINT: Record<OfferKind, string> = {
+  NO_BRAINER_A: "Built around your customer's most important problem and the result they want.",
+  NO_BRAINER_B: "A different way in from the first offer: lower risk to start, or more included.",
+  REGULAR: "A realistic, sustainable offer on standard terms. An equal choice, not a lesser one.",
+};
 
 /**
- * Edit one offer. Only the fields that changed are sent. The server runs the same safety rules as for the AI's own text and refuses an
+ * Edit one offer, inside the side panel (Offers choice E2: a panel from the right, the whole screen on phones; the panel supplies the title, the
+ * draft notice and the Close button). The Save and Cancel buttons stay in view under the fields. Only the fields that changed are sent. The server runs the same safety rules as for the AI's own text and refuses an
  * unsafe edit with a plain reason, which is shown here (at the top, and next to the field when the server names it). The guarantee label
  * and the approval flag are never editable.
  */
@@ -35,8 +44,12 @@ export function OfferEditor({
   const err = (k: keyof OfferDraft) => error?.fields[k];
 
   useEffect(() => {
-    const target = focusField ? root.current?.querySelector<HTMLElement>(`[data-field="${focusField}"]`) : root.current?.querySelector<HTMLElement>("input,textarea,select");
-    target?.focus();
+    // One frame later: the side panel opens (showModal) in its own effect, which runs after this one and would otherwise take the keyboard to its Close button.
+    const frame = requestAnimationFrame(() => {
+      const target = focusField ? root.current?.querySelector<HTMLElement>(`[data-field="${focusField}"]`) : root.current?.querySelector<HTMLElement>("input,textarea,select");
+      target?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [focusField]);
 
   async function save() {
@@ -74,13 +87,16 @@ export function OfferEditor({
         e.preventDefault();
         void save();
       }}
-      className="space-y-4"
+      className="flex flex-col gap-4"
     >
+      <div>
+        <TipChip tone={offer.kind === "REGULAR" ? "neutral" : "info"} icon={KIND_ICON[offer.kind]} label={OFFER_BADGE[offer.kind]} description={KIND_HINT[offer.kind]} />
+      </div>
       {error ? (
         <div ref={alertRef} tabIndex={-1} className="outline-none">
-          <Alert tone="danger" title="We could not save this change">
+          <Notice tone="danger" title="We could not save this change">
             {error.message}
-          </Alert>
+          </Notice>
         </div>
       ) : null}
       <TextField label="Offer name" value={d.name} onChange={(e) => set("name", e.target.value)} maxLength={100} {...f("name")} />
@@ -107,9 +123,9 @@ export function OfferEditor({
           {...f("pricing_model")}
         />
       ) : (
-        <fieldset className="space-y-4 rounded-control border border-line bg-background p-4">
-          <legend className="px-1 text-sm font-medium text-ink">Risk reversal</legend>
-          <p className="text-sm text-muted-aa">{GUARANTEE_LABEL}. This label stays on the offer and cannot be changed here.</p>
+        <fieldset className="m-0 flex min-w-0 flex-col gap-3 rounded-[16px] border border-line px-3.5 pt-3 pb-3.5">
+          <legend className="px-1.5 text-[13px] font-semibold text-ink">Risk reversal</legend>
+          <p className="m-0 text-[13px] text-ink-muted">{GUARANTEE_LABEL}. This label stays on the offer and cannot be changed here.</p>
           <div className="space-y-1.5">
             <label htmlFor={typeId} className="block text-sm font-medium text-ink">
               Kind of safeguard
@@ -130,13 +146,13 @@ export function OfferEditor({
       <TextAreaField label="Fill these in before you use this offer" hint="One per line. Delete a line once you have added that detail to the offer." value={d.to_confirm} onChange={(e) => set("to_confirm", e.target.value)} {...f("to_confirm")} />
       <TextField label="Call to action" value={d.cta} onChange={(e) => set("cta", e.target.value)} maxLength={150} {...f("cta")} />
       <TextAreaField label="Why it is attractive (optional)" value={d.why_compelling} onChange={(e) => set("why_compelling", e.target.value)} maxLength={400} {...f("why_compelling")} />
-      <div className="flex flex-wrap gap-3">
-        <Button type="submit" loading={busy}>
+      <div className="sticky -bottom-4 z-10 -mx-4 -mb-4 mt-2 flex flex-wrap gap-2 border-t border-line bg-surface px-4 py-3 md:-bottom-4 md:-mx-5 md:-mb-4 md:px-5">
+        <PrimaryButton type="submit" loading={busy}>
           Save changes
-        </Button>
-        <Button variant="secondary" onClick={onCancel} disabled={busy}>
+        </PrimaryButton>
+        <PillButton variant="sunken" onClick={onCancel} disabled={busy}>
           Cancel
-        </Button>
+        </PillButton>
       </div>
     </form>
   );
