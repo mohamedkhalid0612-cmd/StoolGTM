@@ -1106,6 +1106,30 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | Corrected the expected total in the test; the component was right |
 | Prevention | Work out expected sums from the same data in the test, or check them before writing the assertion |
 
+### ERR-FE-020: `npm run check` typecheck failed on `.next/dev/types/validator.ts` after a temporary dev page was deleted
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (component builder) |
+| Tags | #typecheck #next #dev |
+| Symptom | `.next/dev/types/validator.ts(330,39): error TS2307: Cannot find module '../../../app/cr012-preview/page.js'` and `TS2344 Type '__InvalidParamMatchingKeys' does not satisfy the constraint 'never'` |
+| Root cause | `next dev` writes route types to `.next/dev/types`, which tsconfig includes; the temporary visual-check page (never committed) was deleted after the dev server stopped, so the generated validator still pointed at it |
+| Fix | Deleted `.next/dev` in the own worktree (generated files only) and re-ran the check: it passed |
+| Prevention | After a dev run with a temporary page, remove `.next/dev` before `npm run check`; never touch another worktree's `.next` |
+
+### ERR-FE-021: Dev server CSS missed a Tailwind container-query class added seconds after another edit
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (component builder) |
+| Tags | #tailwind #turbopack #dev |
+| Symptom | In `next dev` the funnel showed both its desktop columns and its phone bars: `@lg:grid` was in the served CSS but `@lg:hidden` (added to the same file one second later) was not, even after a page reload |
+| Root cause | Turbopack's Tailwind scan ran on the first of two quick edits to `FunnelChart.tsx` and did not pick up the second |
+| Fix | A further small edit to the file re-triggered the scan; the class was then generated. The production build is not affected |
+| Prevention | When a new class seems to have no effect in dev, check the served CSS for it (`fetch` the stylesheet and search) before changing the code |
+
 ## Backend API + DB (ERR-BE-xxx)
 
 ### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote
