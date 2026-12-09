@@ -17,6 +17,7 @@ import { manualRow, normalizeDomain, processRow, runImport } from "./intake";
 import { evidenceHandlers } from "./evidence";
 import { mentionsHandlers } from "./mentions";
 import { icpHandlers } from "./icp";
+import { icpCr012Handlers } from "./icp-cr012";
 import { discoveryHandlers } from "./discovery";
 import { offersHandlers } from "./offers";
 import { researchHandlers } from "./research";
@@ -82,6 +83,7 @@ export function createHandlers(db: MockDb = mockDb) {
       db.members.splice(i, 1);
       return new HttpResponse(null, { status: 204 });
     }),
+    ...icpCr012Handlers(db, guard, fail as never), // CR-012: website reads, offer drafts, saver email; in front of the originals on purpose
     ...icpHandlers(db, guard, fail as never, fieldsFrom),
     ...offersHandlers(db, guard, fail as never),
     ...discoveryHandlers(db, guard, fail as never),
