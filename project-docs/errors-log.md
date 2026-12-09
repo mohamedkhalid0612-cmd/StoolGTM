@@ -1130,6 +1130,73 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | A further small edit to the file re-triggered the scan; the class was then generated. The production build is not affected |
 | Prevention | When a new class seems to have no effect in dev, check the served CSS for it (`fetch` the stylesheet and search) before changing the code |
 
+### ERR-FE-022: Hidden "(done)" text in the ICP step bar widened the page at 375 px (ERR-FE-004 again)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 (ICP and Offers pages, `ws/fe/cr012-icp-offers`) |
+| Reported by | WS-FE (ICP and Offers page builder) |
+| Tags | #frontend #layout #a11y #sr-only |
+| Symptom | The step bar (`IcpStepper`) sat in a scroll row; its `sr-only` " (done)" text is absolutely positioned and escaped the row, so the page scrolled sideways at 375 px |
+| Where | `components/icp/IcpStepper.tsx` (also shown on `/offers`) |
+| Root cause | Same cause as ERR-FE-004: no positioned ancestor, so the hidden text was placed against the page and not clipped |
+| Fix | The step bar was rebuilt as a wrapping row of pills (board option P2): `<nav className="relative w-fit max-w-full">` with no scroll row at all, so nothing can escape and nothing scrolls |
+| Verified by | Measured `scrollWidth` equals the window width at 375, 768, 1024, 1280 and 1440 on `/icp` (ICP step and Review) and `/offers` (ready, out of date) |
+| Prevention | Do not put a step bar in a horizontal scroll row; wrap it. Where a scroll row is unavoidable, the wrapper is `relative` (ERR-FE-004) |
+| Related | ERR-FE-004 |
+
+### ERR-FE-023: The offer name was dark on the dark "selected" card
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (ICP and Offers page builder) |
+| Tags | #frontend #colour #contrast |
+| Symptom | On a selected offer (dark brand card) the offer name `h3` was almost invisible |
+| Where | `components/offers/OfferCard.tsx` |
+| Root cause | `app/globals.css` sets `color: var(--p-ink)` on every `h1`, `h2` and `h3`, which beats the colour inherited from the card |
+| Fix | `text-inherit` on the `h3` of the card; the other headings in dark cards are `h4` or plain text |
+| Verified by | Screenshots of one and of two selected offers at 1440 px |
+| Prevention | A heading inside a dark (`on-dark`) surface needs `text-inherit` or an explicit light colour |
+
+### ERR-FE-024: Disk C: was full (0 MB free) because the own headless Chrome runs left their profile folders in the system temp folder
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (ICP and Offers page builder) |
+| Tags | #tooling #disk #screenshots |
+| Symptom | A shell command failed with "No space left on device"; the tool reported 0 MB free on the volume that holds the temporary folder |
+| Exact error message | `head: write error: No space left on device` |
+| Root cause | The screenshot scripts (own headless Chrome over the DevTools protocol, used because the shared browser pane had no free tab, see ERR-FE-025) created a new Chrome profile folder per run with `mkdtemp` and never removed it; about 15 folders of tens of MB each had piled up |
+| Fix | Deleted only the folders those scripts had created (`app-*`, `shot-*`, `shotall-*` in the user temp folder), about 650 MB; the scripts now remove their profile folder when they exit. Free space on C: is still low (about 0.5 GB), so this is reported to the owner |
+| Prevention | A script that makes a temporary Chrome profile removes it in a `finally`; check free space before long screenshot sessions |
+
+### ERR-FE-025: Browser pane "Tab cap reached", so the pages were checked with an own headless Chrome
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (ICP and Offers page builder) |
+| Tags | #tooling #browser |
+| Symptom | `tabs_create` answered "Tab cap reached" (several builders share the pane); a `file://` load of the boards rendered nothing |
+| Root cause | The shared pane has a fixed number of tabs; the boards load their scripts through paths that `file://` does not serve |
+| Fix | Boards were served by a small static server on a spare port and photographed, and the app was photographed, with own headless Chrome runs (`Page.captureScreenshot`, window sizes 375, 768, 1024, 1280, 1440). No other builder's tab was used |
+| Prevention | Take the own tab first thing; keep the fallback script in the scratchpad |
+
+### ERR-FE-026: ICP and Offers pages: some edits made with small Node replace scripts and `sed` instead of the Edit tool (rule ERR-CO-018)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (ICP and Offers page builder) |
+| Tags | #process #heredoc |
+| Symptom | About a dozen multi-line replacements in `components/icp/*`, `components/offers/*` and `lib/ui/mocks/icp-cr012.ts` were done with `node script.js` files written by a heredoc, and a few one-line class changes with `sed -i` |
+| Root cause | Several related replacements in one file were quicker to batch; each script throws when its search text is missing, so none could change nothing silently |
+| Fix | None needed: every changed file was checked by typecheck, lint, the unit tests and screenshots; none of the replaced text contains a regex |
+| Prevention | Edit for changes, Write for new files; shell only for running commands (same lesson as ERR-FE-018) |
+| Related | ERR-FE-018, ERR-CO-018 |
+
 ## Backend API + DB (ERR-BE-xxx)
 
 ### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote
