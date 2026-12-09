@@ -1,31 +1,88 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { FileQuestion, RefreshCw, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { FileQuestion, RefreshCw, Sparkles, TriangleAlert } from "lucide-react";
 import { isProgressGateMessage, offersBlockedReason } from "@/lib/ui/niche";
-import { OFFER_KINDS, SELECT_CONFIRMATION, type Offer, type OfferKind, type OffersState } from "@/lib/contracts/offers";
+import { OFFER_DRAFT_NOTICE, OFFER_KINDS, type Offer, type OfferKind, type OffersState } from "@/lib/contracts/offers";
 import { api } from "@/lib/ui/api";
+import { draftsFor, draftsLine } from "@/lib/ui/api-cr012-icp";
 import type { WaitingInfo } from "@/lib/ui/icp-generate";
 import { generateOffersAndWait, pendingOffersTask, resumeOffersTask } from "@/lib/ui/offers-generate";
+import { noticeToneFor, OFFERS_DESCRIPTION, offersLabel, pickedIds, pickedNotice, SELECT_CONFIRMATION_TEXT, selectedBanner } from "@/lib/ui/offers-cr012";
 import { orderedOffers, type OfferDraft } from "@/lib/ui/offers";
-import { Button } from "@/components/ui/Button";
-import { FadeIn, PageHeader } from "@/components/ui/Card";
-import { SummaryCard } from "@/components/ui/Stats";
+import { cx } from "@/lib/ui/cx";
+import { BentoCell, BentoGrid } from "@/components/ui/bento/BentoGrid";
+import { ProgressBar } from "@/components/ui/charts/ProgressBar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
+import { ErrorBox } from "@/components/ui/ErrorBox";
+import { FadeIn, PageHeader } from "@/components/ui/Card";
+import { KpiLine, KpiValue } from "@/components/ui/Kpi";
+import { PillButton } from "@/components/ui/Pill";
+import { Sheet } from "@/components/ui/Sheet";
 import { useSession } from "@/components/shell/SessionProvider";
 import { IcpStepper } from "@/components/icp/IcpStepper";
+import { EmptyPanel, Notice, PrimaryButton, SkeletonBlock, SkeletonCard } from "@/components/icp/parts";
 import { OfferCard } from "./OfferCard";
 import { OfferCompare } from "./OfferCompare";
+import { OfferEditor } from "./OfferEditor";
 import { OffersWorking } from "./OffersWaiting";
 
 type Regen = { kinds: OfferKind[]; label: string; selected?: boolean; typing?: boolean } | null;
+type Announcement = { title: string; lines: string[]; tone: "ok" | "warn" };
+
+const LABEL = "m-0 text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase";
+
+/** One of the three numbers at the top (Offers choice K1): a figure, its words, and for the first two a hatched bar. `tone="brand"` is the dark card (something is selected), `warn` the amber one (out of date). */
+function KpiCard({ tone = "surface", figure, label, bar, className }: { tone?: "surface" | "brand" | "warn"; figure: React.ReactNode; label: React.ReactNode; bar?: React.ReactNode; className?: string }) {
+  return (
+    <section
+      className={cx(
+        "flex min-w-0 flex-col justify-between gap-3.5 rounded-card p-5 sm:p-6",
+        tone === "brand" && "on-dark bg-brand text-on-brand shadow-[0_16px_40px_-20px_color-mix(in_srgb,var(--p-brand)_60%,transparent)]",
+        tone === "warn" && "bg-warning-soft text-warning shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--p-warning)_40%,transparent)]",
+        tone === "surface" && "bg-surface text-ink shadow-card",
+        className,
+      )}
+    >
+      <div className="flex flex-col gap-1.5">
+        <KpiLine>{figure}</KpiLine>
+        <span className={cx("text-[13.5px]", tone === "brand" ? "text-on-brand/85" : tone === "warn" ? "flex items-start gap-1.5 font-semibold" : "text-ink-muted")}>{label}</span>
+      </div>
+      {bar}
+    </section>
+  );
+}
+
+/** Grey placeholders in the shape of the page (board "Loading"): the step bar, three number cards and three offer cards. One status line says what is loading. */
+function OffersLoading() {
+  return (
+    <div role="status" aria-label="Loading offers" className="flex flex-col gap-4">
+      <SkeletonBlock className="h-[52px] w-full max-w-[1000px] rounded-[16px]" />
+      <div aria-hidden className="grid gap-4 xl:grid-cols-3">
+        {[0, 1, 2].map((i) => (
+          <SkeletonCard key={i} className="min-h-[148px]">
+            <SkeletonBlock className="h-11 w-[40%] rounded-[14px]" />
+            <SkeletonBlock className="h-3.5 w-[60%] rounded-full" />
+          </SkeletonCard>
+        ))}
+      </div>
+      <div aria-hidden className="grid gap-4 xl:grid-cols-3">
+        {[0, 1, 2].map((i) => (
+          <SkeletonCard key={i} className="min-h-[398px]">
+            <SkeletonBlock className="h-11 w-[35%] rounded-[14px]" />
+            <SkeletonBlock className="min-h-[200px] w-full flex-1 rounded-[14px]" />
+          </SkeletonCard>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /**
- * Offers page (CR-007, M4d), step 4 after Business information, ICP and Review. Exactly three AI-drafted offers for the current ICP version:
- * compare, view details, edit, regenerate one or all, copy as text, select one (with a confirmation). Offers are proposals, never facts,
- * and say so on every card. Everything the offers say is rendered as text, never as HTML.
+ * Offers page (CR-007, M4d; CR-012), step 4 after Business information, ICP and Review. Exactly three AI-drafted offers for the current ICP version:
+ * compare them, view details, edit (in a side panel), regenerate one or all, copy as text, select one or two (with a confirmation). Offers are
+ * proposals, never facts, and say so on every card. Everything the offers say is rendered as text, never as HTML.
+ * Admins also see how many offer drafts their organization has used in the last 24 hours (`drafts`, hidden when the server does not send it).
  */
 export function OffersView() {
   const { isAdmin } = useSession();
@@ -33,12 +90,13 @@ export function OffersView() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<{ what: string; waiting: WaitingInfo | null } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ title: string; lines: string[] } | null>(null);
+  const [notice, setNotice] = useState<Announcement | null>(null);
   const [editing, setEditing] = useState<{ id: string; field?: keyof OfferDraft } | null>(null);
   const [regen, setRegen] = useState<Regen>(null);
   const [selecting, setSelecting] = useState<Offer | null>(null);
   const [selectBusy, setSelectBusy] = useState(false);
   const noticeRef = useRef<HTMLDivElement>(null);
+  const listLabelId = useId();
   // The ICP has no niche yet (offers need one). Known from the ICP itself, or from the server answering 409 "Choose your niche first".
   const [missing, setMissing] = useState<string | null>(null);
 
@@ -73,8 +131,8 @@ export function OffersView() {
     void load();
   }, [load]);
 
-  const announce = (n: { title: string; lines: string[] }) => {
-    setNotice(n);
+  const announce = (n: { title: string; lines: string[]; tone?: "ok" | "warn" }) => {
+    setNotice({ tone: n.tone ?? noticeToneFor(n.lines), ...n });
     setTimeout(() => noticeRef.current?.focus(), 80);
   };
 
@@ -88,7 +146,7 @@ export function OffersView() {
         const res = await resumeOffersTask((w) => !cancelled && setBusy({ what: "your offers", waiting: w }));
         if (res && !cancelled) {
           await refresh();
-          announce({ title: "Your offers are ready", lines: res.warnings });
+          announce({ title: "Your offers are ready", lines: res.warnings, tone: noticeToneFor(res.warnings) });
         }
       } catch (e) {
         if (!cancelled) fail(e, "We could not make the offers. Please try again.");
@@ -111,9 +169,10 @@ export function OffersView() {
     try {
       const res = await generateOffersAndWait(kinds.length === 3 ? {} : { kinds }, (w) => setBusy({ what, waiting: w }));
       await refresh();
-      announce({ title: done, lines: res.warnings });
+      announce({ title: done, lines: res.warnings, tone: noticeToneFor(res.warnings) });
     } catch (e) {
       fail(e, "We could not make the offers. Please try again.");
+      await refresh().catch(() => undefined); // a refused or failed draft still counts: show the count as it is now
     } finally {
       setBusy(null);
     }
@@ -126,16 +185,19 @@ export function OffersView() {
     else void run(kinds, kinds.length === 3 ? "your three offers" : "this offer", kinds.length === 3 ? "Your three offers were made again" : "One offer was made again. The other two did not change");
   }
 
-  const selectedIds = state ? (state.selected_offer_ids ?? (state.selected_offer_id ? [state.selected_offer_id] : [])) : [];
+  const rawSelected = state ? (state.selected_offer_ids ?? (state.selected_offer_id ? [state.selected_offer_id] : [])) : [];
+  // Offers made for an earlier ICP version cannot be selected: the page shows none as selected (the board draws 0 and no dark card).
+  const selectedIds = pickedIds(rawSelected, state?.stale ?? false);
 
   async function select(offer: Offer) {
     setSelectBusy(true);
     setActionError(null);
     try {
-      await api.selectOffer({ offer_ids: [...selectedIds.filter((id) => id !== offer.id), offer.id].slice(0, 2), confirm: true });
+      const ids = [...selectedIds.filter((id) => id !== offer.id), offer.id].slice(0, 2);
+      await api.selectOffer({ offer_ids: ids, confirm: true });
       await refresh();
       setSelecting(null);
-      announce({ title: `You selected “${offer.name}”`, lines: ["It will guide your lead generation and outreach messaging. You can select one more offer, or find companies that match your ICP."] });
+      announce({ ...pickedNotice(offer.name, ids.length), tone: "ok" });
     } catch (e) {
       setSelecting(null);
       fail(e, "We could not save your choice. Please try again.");
@@ -151,7 +213,7 @@ export function OffersView() {
     try {
       await api.selectOffer({ offer_ids: selectedIds.filter((id) => id !== offer.id), confirm: true });
       await refresh();
-      announce({ title: `“${offer.name}” is no longer selected`, lines: ["Your other selected offer stays."] });
+      announce({ title: `“${offer.name}” is no longer selected`, lines: ["Your other selected offer stays."], tone: "ok" });
     } catch (e) {
       fail(e, "We could not save your choice. Please try again.");
       await refresh().catch(() => undefined);
@@ -164,175 +226,198 @@ export function OffersView() {
   const hasIcp = state?.current_icp_version != null;
   const selectedOffers = offers.filter((o) => selectedIds.includes(o.id));
   const locked = busy !== null;
+  const drafts = draftsFor(state, isAdmin);
+  const editingOffer = editing ? (offers.find((o) => o.id === editing.id) ?? null) : null;
+  const banner = selectedOffers.length > 0 && state && !state.stale ? selectedBanner(selectedOffers.map((o) => o.name), isAdmin) : null;
 
   return (
     <FadeIn>
-      <PageHeader
-        title="Offers"
-        description="Three offers drafted for the customers your ICP describes. Compare them, change what you like, and choose one to guide your outreach."
-      />
+      <PageHeader title="Offers" description={OFFERS_DESCRIPTION} />
       {error ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <ErrorBox className="max-w-none" message={error} onRetry={() => void load()} />
       ) : !state ? (
-        <div role="status" aria-label="Loading offers" className="space-y-4">
-          <Skeleton className="h-12" />
-          <Skeleton className="h-48" />
-          <Skeleton className="h-48" />
-        </div>
+        <OffersLoading />
       ) : (
-        <>
+        <div className="flex flex-col gap-4">
           <IcpStepper step="offers" reviewEnabled={hasIcp} missing={missing} offersDone={selectedIds.length > 0 && !state.stale} />
-          <div className="space-y-4">
+          <>
             {!isAdmin ? (
-              <Alert tone="info" title="View only">
+              <Notice tone="info" title="View only">
                 Only an admin can make, edit or choose offers.
-              </Alert>
+              </Notice>
             ) : null}
 
-            <div ref={noticeRef} tabIndex={-1} className="outline-none">
-              {notice ? (
-                <Alert tone="success" title={notice.title}>
+            {notice ? (
+              <div ref={noticeRef} tabIndex={-1} className="outline-none">
+                <Notice tone={notice.tone} title={notice.title}>
                   {notice.lines.map((l) => (
                     <span key={l} className="block">
                       {l}
                     </span>
                   ))}
-                </Alert>
-              ) : null}
-            </div>
+                </Notice>
+              </div>
+            ) : null}
             {actionError ? (
-              <Alert tone="danger" title="That did not work">
+              <Notice tone="danger" title="That did not work">
                 {actionError}
-              </Alert>
+              </Notice>
             ) : null}
 
             {busy ? <OffersWorking what={busy.what} waiting={busy.waiting} /> : null}
 
             {hasIcp && missing ? (
-              <EmptyState
-                icon={FileQuestion}
-                title={missing}
-                action={
-                  <Link href="/icp" className="inline-flex min-h-11 items-center rounded-full border border-primary bg-primary px-5 no-underline text-sm font-medium text-white hover:bg-secondary">
-                    Go to your ICP
-                  </Link>
-                }
-              >
+              <EmptyPanel icon={FileQuestion} title={missing} action={<PrimaryButton href="/icp">Go to your ICP</PrimaryButton>}>
                 Offers need a niche and a company size. Fill in what is missing on your ICP page, then come back here.
-              </EmptyState>
+              </EmptyPanel>
             ) : !hasIcp ? (
-              <EmptyState
-                icon={FileQuestion}
-                title="Finish your ICP first"
-                action={
-                  <Link href="/icp" className="inline-flex min-h-11 items-center rounded-full border border-primary bg-primary px-5 no-underline text-sm font-medium text-white hover:bg-secondary">
-                    Go to your ICP
-                  </Link>
-                }
-              >
+              <EmptyPanel icon={FileQuestion} title="Finish your ICP first" action={<PrimaryButton href="/icp">Go to your ICP</PrimaryButton>}>
                 Offers are made from a complete ICP: at least one customer industry and one country.
-              </EmptyState>
+              </EmptyPanel>
             ) : offers.length === 0 ? (
               !busy ? (
-                <EmptyState
+                <EmptyPanel
                   icon={Sparkles}
                   title="No offers yet"
                   action={
                     isAdmin ? (
-                      <Button onClick={() => void run([...OFFER_KINDS], "your three offers", "Your three offers are ready")}>
-                        <Sparkles aria-hidden className="size-4" />
+                      <PrimaryButton icon={Sparkles} onClick={() => void run([...OFFER_KINDS], "your three offers", "Your three offers are ready")}>
                         Make my three offers
-                      </Button>
+                      </PrimaryButton>
                     ) : undefined
                   }
                 >
                   We draft three offers from what your ICP says: one built around your customers&apos; main problem, one that lowers the risk of starting, and a standard offer.
-                </EmptyState>
+                </EmptyPanel>
               ) : null
             ) : (
               <>
                 {state.stale ? (
-                  <Alert tone="warning" title="These offers were made for an earlier version of your ICP">
+                  <Notice
+                    tone="warn"
+                    title="These offers were made for an earlier version of your ICP"
+                    action={
+                      isAdmin ? (
+                        <PrimaryButton icon={RefreshCw} disabled={locked} onClick={() => void run([...OFFER_KINDS], "offers for your current ICP", "Offers made for your current ICP")}>
+                          Make offers for my current ICP
+                        </PrimaryButton>
+                      ) : undefined
+                    }
+                  >
                     <span className="block">
                       They were made for version {state.icp_version}. Your ICP is now version {state.current_icp_version}. You cannot select them until you make offers for the current ICP.
                     </span>
-                    {isAdmin ? (
-                      <Button className="mt-3" disabled={locked} onClick={() => void run([...OFFER_KINDS], "offers for your current ICP", "Offers made for your current ICP")}>
-                        <RefreshCw aria-hidden className="size-4" />
-                        Make offers for my current ICP
-                      </Button>
-                    ) : null}
-                  </Alert>
+                  </Notice>
                 ) : null}
                 {(state.unreadable ?? 0) > 0 ? (
-                  <Alert tone="warning" title={state.unreadable === 1 ? "One offer could not be read" : `${state.unreadable} offers could not be read`}>
+                  <Notice tone="warn" title={state.unreadable === 1 ? "One offer could not be read" : `${state.unreadable} offers could not be read`}>
                     <span className="block">It is not shown. Make the offers again to get a full set of three.</span>
-                  </Alert>
+                  </Notice>
                 ) : null}
-                {selectedOffers.length > 0 && !state.stale ? (
-                  <Alert tone="success" title={`Selected: ${selectedOffers.map((o) => o.name).join(" and ")}`}>
-                    <span className="block">
-                      {selectedOffers.length === 1
-                        ? "It guides your lead generation and outreach messaging. You can select one more offer, or change your choice at any time."
-                        : "They guide your lead generation and outreach messaging. You can change your choice at any time."}
-                    </span>
-                    <Link href="/discover" className="mt-3 inline-flex min-h-11 items-center rounded-full border border-primary bg-primary px-5 no-underline text-sm font-medium text-white hover:bg-secondary">
-                      Continue to find companies
-                    </Link>
-                  </Alert>
+                {banner ? (
+                  <Notice tone="ok" title={banner.title} action={<PrimaryButton href="/discover">Continue to find companies</PrimaryButton>}>
+                    <span className="block">{banner.line}</span>
+                  </Notice>
                 ) : null}
 
-                <SummaryCard
-                  title="Your offers"
-                  parts={[
-                    { key: "made", label: "offers ready to compare", count: offers.length, display: `${offers.length}/${OFFER_KINDS.length}` },
-                    { key: "selected", label: "selected (up to 2)", count: selectedOffers.length, highlight: selectedOffers.length > 0 && !state.stale },
-                    { key: "version", label: state.stale ? "ICP version they were made for (out of date)" : "made for ICP version", count: state.icp_version ?? 0, display: state.icp_version ?? "None", tone: state.stale ? "warning" : undefined },
-                  ]}
-                />
+                <h2 className={LABEL}>Your offers</h2>
+                <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
+                  <KpiCard
+                    figure={<KpiValue value={offers.length} format={(n) => `${n}/${OFFER_KINDS.length}`} />}
+                    label="offers ready to compare"
+                    bar={<ProgressBar value={offers.length} max={OFFER_KINDS.length} ariaLabel={`${offers.length} of ${OFFER_KINDS.length} offers ready to compare`} />}
+                  />
+                  <KpiCard
+                    tone={banner ? "brand" : "surface"}
+                    figure={<KpiValue value={selectedOffers.length} />}
+                    label="selected (up to 2)"
+                    bar={<ProgressBar value={selectedOffers.length} max={2} ariaLabel={`${selectedOffers.length} of 2 offers selected`} />}
+                  />
+                  <KpiCard
+                    tone={state.stale ? "warn" : "surface"}
+                    className="col-span-2 md:col-span-1"
+                    figure={state.icp_version === null ? <span className="text-kpi font-medium">None</span> : <KpiValue value={state.icp_version} />}
+                    label={
+                      state.stale ? (
+                        <>
+                          <TriangleAlert aria-hidden className="mt-px size-4 shrink-0" />
+                          ICP version they were made for (out of date)
+                        </>
+                      ) : (
+                        "made for ICP version"
+                      )
+                    }
+                  />
+                </div>
 
-                <OfferCompare offers={offers} />
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-1">
+                  <h2 id={listLabelId} className={LABEL}>
+                    {offersLabel(offers.length)}
+                  </h2>
+                  {isAdmin ? (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                      {drafts ? <p className="m-0 text-[13.5px] text-ink-muted">{draftsLine(drafts)}</p> : null}
+                      <PillButton variant="sunken" icon={RefreshCw} disabled={locked} onClick={() => askRegenerate([...OFFER_KINDS], "all three offers", true)}>
+                        Regenerate all three
+                      </PillButton>
+                    </div>
+                  ) : null}
+                </div>
 
-                <ul aria-label="The three offers" className="grid gap-4 xl:grid-cols-3">
+                <BentoGrid as="ul" aria-labelledby={listLabelId} className="list-none p-0">
                   {offers.map((o) => (
-                    <OfferCard
-                      key={o.id}
-                      offer={o}
-                      selected={selectedIds.includes(o.id)}
-                      selectedCount={selectedIds.length}
-                      selectionFull={selectedIds.length >= 2}
-                      onUnselect={(x) => void unselect(x)}
-                      canEdit={isAdmin}
-                      canSelect={!state.stale}
-                      editing={editing?.id === o.id}
-                      focusField={editing?.id === o.id ? editing.field : undefined}
-                      locked={locked}
-                      onEdit={(id, field) => setEditing({ id, field })}
-                      onCancelEdit={() => setEditing(null)}
-                      onSaved={(saved) => {
-                        setEditing(null);
-                        setState((s) => (s ? { ...s, offers: s.offers.map((x) => (x.id === saved.id ? saved : x)) } : s));
-                        announce({ title: `Saved your changes to “${saved.name}”`, lines: ["Your edits are marked on the card."] });
-                      }}
-                      onRegenerate={(x) => askRegenerate([x.kind], x.name, x.status === "EDITED")}
-                      onSelect={setSelecting}
-                    />
+                    <BentoCell key={o.id} as="li" span={{ xl: offers.length === 3 ? 4 : offers.length === 2 ? 6 : 12 }}>
+                      <OfferCard
+                        offer={o}
+                        selected={selectedIds.includes(o.id)}
+                        selectedCount={selectedIds.length}
+                        selectionFull={selectedIds.length >= 2}
+                        onUnselect={(x) => void unselect(x)}
+                        canEdit={isAdmin}
+                        canSelect={!state.stale}
+                        editing={editing?.id === o.id}
+                        locked={locked}
+                        onEdit={(id, field) => setEditing({ id, field })}
+                        onRegenerate={(x) => askRegenerate([x.kind], x.name, x.status === "EDITED")}
+                        onSelect={setSelecting}
+                      />
+                    </BentoCell>
                   ))}
-                </ul>
+                </BentoGrid>
 
-                {isAdmin ? (
-                  <div>
-                    <Button variant="secondary" disabled={locked} onClick={() => askRegenerate([...OFFER_KINDS], "all three offers", true)}>
-                      <RefreshCw aria-hidden className="size-4" />
-                      Regenerate all three
-                    </Button>
-                  </div>
-                ) : null}
+                {offers.length > 1 ? <OfferCompare offers={offers} /> : null}
               </>
             )}
-          </div>
-        </>
+          </>
+        </div>
       )}
+
+      <Sheet
+        open={editingOffer !== null}
+        onClose={() => setEditing(null)}
+        title={editingOffer ? `Edit ${editingOffer.name}` : "Edit offer"}
+        description={
+          <span className="flex items-start gap-1.5">
+            <Sparkles aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+            {OFFER_DRAFT_NOTICE}
+          </span>
+        }
+        size="md"
+      >
+        {editingOffer ? (
+          <OfferEditor
+            key={editingOffer.id}
+            offer={editingOffer}
+            focusField={editing?.field}
+            onCancel={() => setEditing(null)}
+            onSaved={(saved) => {
+              setEditing(null);
+              setState((s) => (s ? { ...s, offers: s.offers.map((x) => (x.id === saved.id ? saved : x)) } : s));
+              announce({ title: `Saved your changes to “${saved.name}”`, lines: ["Your edits are marked on the card."], tone: "ok" });
+            }}
+          />
+        ) : null}
+      </Sheet>
 
       <ConfirmDialog
         open={regen !== null}
@@ -362,7 +447,7 @@ export function OffersView() {
         onConfirm={() => selecting && void select(selecting)}
       >
         <span className="block font-medium text-ink">{selecting?.name}</span>
-        <span className="mt-1 block">{SELECT_CONFIRMATION}</span>
+        <span className="mt-1 block">{SELECT_CONFIRMATION_TEXT}</span>
         {selecting && selecting.to_confirm.length > 0 ? (
           <span className="mt-1 block">
             {selecting.to_confirm.length === 1 ? "1 detail is" : `${selecting.to_confirm.length} details are`} still to fill in (see “Fill these in before you use this offer”).

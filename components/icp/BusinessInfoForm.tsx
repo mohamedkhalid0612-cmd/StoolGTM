@@ -4,9 +4,8 @@ import { useId, useRef, useState } from "react";
 import { FileText, X } from "lucide-react";
 import { extractPdfText, loadPdfLib } from "@/lib/ui/pdf-text";
 import { checkDocument, MAX_DOC_CHARS, MAX_DOCUMENTS, type BusinessInfoValues } from "@/lib/ui/icp-sections";
-import { Button } from "@/components/ui/Button";
 import { TextAreaField, TextField } from "@/components/ui/Field";
-import { Alert } from "@/components/ui/States";
+import { Notice } from "./parts";
 
 /**
  * The optional "Tell us more" fields. Nothing here is required. Everything you add is marked From you, never "Verified on your website".
@@ -55,18 +54,20 @@ export function BusinessInfoForm({ values, onChange, disabled }: { values: Busin
   }
 
   return (
-    <fieldset className="space-y-4" disabled={disabled}>
-      <legend className="text-base font-medium text-ink">Tell us more (optional)</legend>
-      <p className="text-sm text-muted-aa">Add anything your website does not say. Put one idea per line. Everything you add is marked From you.</p>
+    <fieldset className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0" disabled={disabled}>
+      <legend className="mb-1 p-0 text-base font-semibold text-ink">Tell us more (optional)</legend>
+      <p className="m-0 text-sm text-ink-muted">Add anything your website does not say. Put one idea per line. Everything you add is marked From you.</p>
       <TextAreaField id={`${id}-offering`} label="What you offer" value={values.offering} onChange={(e) => set("offering", e.target.value)} maxLength={2000} />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 xl:grid-cols-2">
         <TextField id={`${id}-price`} label="Price range" value={values.price_range} onChange={(e) => set("price_range", e.target.value)} maxLength={300} autoComplete="off" />
         <TextField id={`${id}-vp`} label="Value proposition" value={values.value_proposition} onChange={(e) => set("value_proposition", e.target.value)} maxLength={1000} autoComplete="off" />
       </div>
-      <TextAreaField id={`${id}-diff`} label="What makes you different" value={values.differentiator} onChange={(e) => set("differentiator", e.target.value)} maxLength={1000} />
-      <TextAreaField id={`${id}-best`} label="Your best customers" hint="Kinds of company, one per line. They become customer industries." value={values.best_customers} onChange={(e) => set("best_customers", e.target.value)} maxLength={2000} />
-      <TextAreaField id={`${id}-problems`} label="Problems your customers have" value={values.customer_problems} onChange={(e) => set("customer_problems", e.target.value)} maxLength={2000} />
-      <TextAreaField id={`${id}-testimonials`} label="Testimonials" value={values.testimonials} onChange={(e) => set("testimonials", e.target.value)} maxLength={2000} />
+      <div className="grid gap-4 xl:grid-cols-2">
+        <TextAreaField id={`${id}-diff`} label="What makes you different" value={values.differentiator} onChange={(e) => set("differentiator", e.target.value)} maxLength={1000} />
+        <TextAreaField id={`${id}-best`} label="Your best customers" hint="Kinds of company, one per line. They become customer industries." value={values.best_customers} onChange={(e) => set("best_customers", e.target.value)} maxLength={2000} />
+        <TextAreaField id={`${id}-problems`} label="Problems your customers have" value={values.customer_problems} onChange={(e) => set("customer_problems", e.target.value)} maxLength={2000} />
+        <TextAreaField id={`${id}-testimonials`} label="Testimonials" value={values.testimonials} onChange={(e) => set("testimonials", e.target.value)} maxLength={2000} />
+      </div>
       <TextAreaField
         id={`${id}-pasted`}
         label="Paste anything else"
@@ -80,7 +81,7 @@ export function BusinessInfoForm({ values, onChange, disabled }: { values: Busin
         <label htmlFor={`${id}-files`} className="block text-sm font-medium text-ink">
           Add files
         </label>
-        <p id={`${id}-files-hint`} className="text-sm text-muted-aa">
+        <p id={`${id}-files-hint`} className="m-0 text-sm text-ink-muted">
           PDF, .txt and .md files, up to {MAX_DOCUMENTS} files of 2 MB (the first {MAX_DOC_CHARS.toLocaleString("en-GB")} characters of each are used). They are read in your browser, only the text is sent, and the file is not stored. Scanned PDFs without text cannot be read.
         </p>
         <input
@@ -92,41 +93,49 @@ export function BusinessInfoForm({ values, onChange, disabled }: { values: Busin
           aria-describedby={`${id}-files-hint`}
           onChange={(e) => void onFiles(e.target.files)}
           disabled={values.documents.length >= MAX_DOCUMENTS}
-          className="block min-h-11 w-full text-sm text-ink file:mr-3 file:min-h-11 file:rounded-control file:border file:border-line file:bg-card file:px-4 file:text-sm file:font-medium file:text-primary"
+          className="block min-h-11 w-full text-sm text-ink-muted file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-control file:border-0 file:bg-surface-sunken file:px-4 file:text-sm file:font-medium file:text-ink hover:file:bg-line disabled:file:cursor-not-allowed disabled:file:opacity-45"
         />
         {fileErrors.length > 0 ? (
-          <Alert tone="danger" title="Some files were not added">
-            <ul className="list-disc pl-5">
+          <Notice tone="danger" title="Some files were not added">
+            <ul className="m-0 list-disc pl-5">
               {fileErrors.map((m) => (
                 <li key={m}>{m}</li>
               ))}
             </ul>
-          </Alert>
+          </Notice>
         ) : null}
         {fileNotes.length > 0 ? (
-          <Alert tone="warning" title="Files added with a limit">
-            <ul className="list-disc pl-5">
+          <Notice tone="warn" title="Files added with a limit">
+            <ul className="m-0 list-disc pl-5">
               {fileNotes.map((m) => (
                 <li key={m}>{m}</li>
               ))}
             </ul>
-          </Alert>
+          </Notice>
         ) : null}
         {values.documents.length > 0 ? (
-          <ul className="space-y-2" aria-label="Files added">
+          <>
+          <p className="m-0 pt-1 text-sm font-medium text-ink">Files added</p>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Files added">
             {values.documents.map((d) => (
-              <li key={d.name} className="flex items-center justify-between gap-3 rounded-control border border-line bg-background px-3 py-1">
+              <li key={d.name} className="flex items-center justify-between gap-3 rounded-control bg-surface py-0.5 pr-0.5 pl-3 shadow-[inset_0_0_0_1px_var(--p-line)]">
                 <span className="flex min-w-0 items-center gap-2 text-sm text-ink">
-                  <FileText aria-hidden className="size-4 shrink-0 text-secondary" />
+                  <FileText aria-hidden className="size-4 shrink-0 text-link" />
                   <span className="truncate">{d.name}</span>
-                  <span className="shrink-0 text-muted-aa">{d.text.length.toLocaleString("en-GB")} characters</span>
+                  <span className="shrink-0 text-ink-muted">{d.text.length.toLocaleString("en-GB")} characters</span>
                 </span>
-                <Button variant="ghost" aria-label={`Remove ${d.name}`} onClick={() => set("documents", values.documents.filter((x) => x.name !== d.name))}>
+                <button
+                  type="button"
+                  aria-label={`Remove ${d.name}`}
+                  onClick={() => set("documents", values.documents.filter((x) => x.name !== d.name))}
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-link transition-colors hover:bg-surface-sunken"
+                >
                   <X aria-hidden className="size-4" />
-                </Button>
+                </button>
               </li>
             ))}
           </ul>
+          </>
         ) : null}
       </div>
     </fieldset>

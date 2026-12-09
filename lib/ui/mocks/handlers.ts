@@ -20,6 +20,7 @@ import { mentionsHandlers } from "./mentions";
 import { notificationsHandlers } from "./notifications";
 import { icpHandlers } from "./icp";
 import { dashboardHandlers } from "./dashboard";
+import { icpCr012Handlers } from "./icp-cr012";
 import { discoveryHandlers } from "./discovery";
 import { discoverCr012Handlers } from "./discover-cr012";
 import { offersHandlers } from "./offers";
@@ -88,6 +89,7 @@ export function createHandlers(db: MockDb = mockDb) {
       db.members.splice(i, 1);
       return new HttpResponse(null, { status: 204 });
     }),
+    ...icpCr012Handlers(db, guard, fail as never), // CR-012: website reads, offer drafts, saver email; in front of the originals on purpose
     ...icpHandlers(db, guard, fail as never, fieldsFrom),
     ...offersHandlers(db, guard, fail as never),
     ...discoveryHandlers(db, guard, fail as never),

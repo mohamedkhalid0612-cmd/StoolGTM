@@ -18,22 +18,45 @@ const STEPS: { id: IcpStep; title: string }[] = [
 
 const ORDER: StepperStep[] = ["info", "icp", "review", "offers", "discover"];
 
-// Pill steps joined by short connector lines (approved UI preview 2026-11-30). The row scrolls sideways on narrow screens.
-const BASE = "flex min-h-12 no-underline items-center gap-2.5 rounded-full border py-1.5 pr-4 pl-2 text-left text-sm font-medium whitespace-nowrap transition-colors";
-const tone = (current: boolean) =>
-  current ? "border-primary bg-primary text-white hover:text-white" : "border-line bg-card text-ink hover:border-primary hover:text-ink";
-const ITEM = "flex shrink-0 items-center gap-2 before:h-0.5 before:w-5 before:rounded-full before:bg-line first:before:hidden";
+/**
+ * The step bar of the G3 boards (ICP choice P2 + Style): the pills sit in a grey track and wrap onto as many lines as they need (no sideways scroll),
+ * so every step and its note stay visible. The current step is the dark pill of the top navigation; a finished step has a green tick; a step that cannot
+ * be used yet is a muted pill with its reason underneath ("Choose an offer first").
+ */
+const STEP = "relative inline-flex min-h-11 items-center gap-2 rounded-[12px] py-0 pr-3.5 pl-2 text-left text-sm font-medium no-underline transition-colors";
+const LOOK = {
+  current: "bg-nav-active text-on-nav-active",
+  done: "text-ink hover:bg-surface",
+  todo: "text-ink-muted hover:bg-surface hover:text-ink",
+  off: "cursor-not-allowed text-ink-muted",
+} as const;
+type Look = keyof typeof LOOK;
 
-function Num({ n, current, done }: { n: number; current: boolean; done?: boolean }) {
+function Num({ n, look, ticked }: { n: number; look: Look; ticked: boolean }) {
   return (
     <span
       aria-hidden
       className={cx(
-        "flex size-7.5 shrink-0 items-center justify-center rounded-full text-[13px] font-bold",
-        current ? "bg-accent text-primary" : done ? "bg-lime-soft text-primary" : "bg-line text-ink",
+        "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+        look === "current" ? "bg-on-nav-active text-nav-active" : ticked ? "bg-success text-on-brand" : "bg-surface text-ink-muted shadow-[inset_0_0_0_1px_var(--p-line-strong)]",
+        look === "off" && "opacity-60",
       )}
     >
-      {done ? <Check className="size-4" strokeWidth={2.6} /> : n}
+      {ticked ? <Check className="size-3.5" strokeWidth={3} /> : n}
+    </span>
+  );
+}
+
+/** Label with an optional second line (the reason or "Offer selected"). `sr` is read out only: "(done)". */
+function Label({ title, note, sr, look }: { title: string; note?: string | null; sr?: string; look: Look }) {
+  if (!note && !sr) return <span>{title}</span>;
+  return (
+    <span className="flex flex-col leading-tight">
+      <span>
+        {title}
+        {sr ? <span className="sr-only"> ({sr})</span> : null}
+      </span>
+      {note ? <span className={cx("text-[11.5px] font-medium", look === "current" ? "opacity-90" : "text-ink-muted")}>{note}</span> : null}
     </span>
   );
 }
@@ -93,81 +116,69 @@ export function IcpStepper({
 }) {
   const done = useOffersDone(offersDone);
   const blocked = useMissing(missing);
+  const offersCurrent = step === "offers";
+  const discoverCurrent = step === "discover";
+  const offersLook: Look = offersCurrent ? "current" : done ? "done" : "todo";
   return (
-    <nav aria-label="ICP steps" className="relative -mx-1 mb-6 overflow-x-auto px-1 pb-1">
-      <ol className="flex w-max items-center gap-2">
+    <nav aria-label="ICP steps" className="relative w-fit max-w-full">
+      <ol className="m-0 flex list-none flex-wrap gap-1.5 rounded-[16px] bg-surface-sunken p-1">
         {STEPS.map((s, n) => {
           const disabled = s.id !== "info" && !reviewEnabled;
           const current = s.id === step;
           const passed = reviewEnabled && ORDER.indexOf(s.id) < ORDER.indexOf(step);
+          const look: Look = disabled ? "off" : current ? "current" : passed ? "done" : "todo";
           const inner = (
             <>
-              <Num n={n + 1} current={current} done={passed} />
-              {s.title}
-              {passed ? <span className="sr-only"> (done)</span> : null}
+              <Num n={n + 1} look={look} ticked={passed} />
+              <Label title={s.title} sr={passed ? "done" : undefined} look={look} />
             </>
           );
           return (
-            <li key={s.id} className={ITEM}>
+            <li key={s.id} className="relative flex">
               {onStep ? (
-                <button
-                  type="button"
-                  disabled={disabled}
-                  aria-current={current ? "step" : undefined}
-                  onClick={() => onStep(s.id)}
-                  className={cx(BASE, tone(current), "disabled:cursor-not-allowed disabled:opacity-60")}
-                >
+                <button type="button" disabled={disabled} aria-current={current ? "step" : undefined} onClick={() => onStep(s.id)} className={cx(STEP, LOOK[look])}>
                   {inner}
                 </button>
               ) : disabled ? (
-                <button type="button" disabled className={cx(BASE, tone(false), "disabled:cursor-not-allowed disabled:opacity-60")}>
+                <button type="button" disabled className={cx(STEP, LOOK.off)}>
                   {inner}
                 </button>
               ) : (
-                <Link href="/icp" className={cx(BASE, tone(false))}>
+                <Link href="/icp" className={cx(STEP, LOOK[look])}>
                   {inner}
                 </Link>
               )}
             </li>
           );
         })}
-        <li className={ITEM}>
+        <li className="relative flex">
           {reviewEnabled && blocked ? (
-            <button type="button" disabled className={cx(BASE, tone(false), "disabled:cursor-not-allowed disabled:opacity-60")}>
-              <Num n={4} current={false} />
-              <span>
-                Offers
-                <span className="block text-xs font-normal">{blocked}</span>
-              </span>
+            <button type="button" disabled className={cx(STEP, LOOK.off)}>
+              <Num n={4} look="off" ticked={false} />
+              <Label title="Offers" note={blocked} look="off" />
             </button>
           ) : reviewEnabled ? (
-            <Link href="/offers" aria-current={step === "offers" ? "step" : undefined} className={cx(BASE, tone(step === "offers"))}>
-              <Num n={4} current={step === "offers"} done={done} />
-              <span>
-                Offers
-                {done ? <span className={cx("block text-xs font-normal", step === "offers" ? "text-white/80" : "text-muted-aa")}>Offer selected<span className="sr-only"> (done)</span></span> : null}
-              </span>
+            <Link href="/offers" aria-current={offersCurrent ? "step" : undefined} className={cx(STEP, LOOK[offersLook])}>
+              <Num n={4} look={offersLook} ticked={done} />
+              <Label title="Offers" note={done ? "Offer selected" : null} sr={done ? "done" : undefined} look={offersLook} />
             </Link>
           ) : (
-            <button type="button" disabled className={cx(BASE, tone(false), "disabled:cursor-not-allowed disabled:opacity-60")}>
-              <Num n={4} current={false} />
-              Offers
+            <button type="button" disabled className={cx(STEP, LOOK.off)}>
+              <Num n={4} look="off" ticked={false} />
+              <Label title="Offers" look="off" />
             </button>
           )}
         </li>
-        <li className={ITEM}>
+        <li className="relative flex">
           {done && !blocked ? (
-            <Link href="/discover" aria-current={step === "discover" ? "step" : undefined} className={cx(BASE, tone(step === "discover"))}>
-              <Num n={5} current={step === "discover"} />
-              Find companies
+            <Link href="/discover" aria-current={discoverCurrent ? "step" : undefined} className={cx(STEP, LOOK[discoverCurrent ? "current" : "todo"])}>
+              <Num n={5} look={discoverCurrent ? "current" : "todo"} ticked={false} />
+              <Label title="Find companies" look={discoverCurrent ? "current" : "todo"} />
             </Link>
           ) : (
-            <button type="button" disabled className={cx(BASE, "border-dashed border-muted bg-transparent text-muted-aa disabled:cursor-not-allowed")}>
-              <Num n={5} current={false} />
-              <span>
-                Find companies
-                <span className="block text-xs">{blocked ?? "Choose an offer first"}</span>
-              </span>
+            <button type="button" disabled className={cx(STEP, LOOK.off)}>
+              <Num n={5} look="off" ticked={false} />
+              <Label title="Find companies" note={blocked ?? "Choose an offer first"} look="off" />
             </button>
           )}
         </li>
