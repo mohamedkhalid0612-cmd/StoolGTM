@@ -43,44 +43,57 @@ export interface InsightsStore {
 /** Outcomes that count as "finished": every result except FAILED (CANCELLED is not a result). */
 const FINISHED = ResearchOutcome.options.filter((s) => s !== "FAILED");
 
-type Fail = (where: string, error: { code?: string } | null) => never;
-type CountResult = PromiseLike<{ count: number | null; error: { code?: string } | null }>;
+type DbResult<T> = PromiseLike<{ data: T[] | null; error: { code?: string } | null }>;
+type Row = Record<string, unknown>;
 
-/** The Supabase half. Head counts through the caller's session: every role reads its own organisation's rows (rls-matrix.md); no row is returned. */
-export function createInsightsMethods(h: { userClient: () => Promise<SupabaseClient>; fail: Fail }): InsightsStore {
+/**
+ * The Supabase half, through the caller's session: every role reads its own organisation's rows (rls-matrix.md).
+ * Six plain reads of narrow columns, counted here. Not 23 exact counts: on a live check 15 counts sent at once took between 0.2 s and 24 s
+ * from one run to the next, while one `select` of the same rows took 0.2 to 0.7 s every time. Only ids, statuses and times are read.
+ */
+export function createInsightsMethods(h: {
+  userClient: () => Promise<SupabaseClient>;
+  fetchAll: <T>(where: string, build: (from: number, to: number) => DbResult<T>) => Promise<T[]>;
+}): InsightsStore {
   return {
     async insightCounts(orgId, w) {
       const db = await h.userClient();
-      const head = { count: "exact", head: true } as const;
-      const n = async (where: string, q: CountResult): Promise<number> => {
-        const { count, error } = await q;
-        if (error) h.fail(`insightCounts.${where}`, error);
-        return count ?? 0;
-      };
-      const companies = () => db.from("companies").select("id", head).eq("org_id", orgId);
-      const runs = () => db.from("research_runs").select("id", head).eq("org_id", orgId);
-      const statuses = CompanyStatus.options;
-      const [byStatus, added7, added30, running, finished, failed, retryable, holds, imports] = await Promise.all([
-        Promise.all(statuses.map((s) => n("status", companies().eq("status", s)))),
-        n("added7d", companies().gte("created_at", w.since7d)),
-        n("added30d", companies().gte("created_at", w.since30d)),
-        n("running", runs().in("status", [...ACTIVE_RUN_STATUSES])),
-        n("finished", runs().in("status", FINISHED).gte("ended_at", w.since30d)),
-        n("failed", runs().eq("status", "FAILED").gte("ended_at", w.since30d)),
-        n("retryable", runs().eq("status", "FAILED").lt("attempts", MAX_RUN_ATTEMPTS)),
-        n("holds", db.from("holds").select("id", head).eq("org_id", orgId).is("released_at", null)),
-        n("imports", db.from("import_jobs").select("id", head).eq("org_id", orgId).eq("status", "completed").gte("created_at", w.since30d)),
+      const at = (t: unknown, from: string): boolean => typeof t === "string" && Date.parse(t) >= Date.parse(from);
+      const [companies, running, ended, retryable, holds, imports] = await Promise.all([
+        h.fetchAll<Row>("insightCounts.companies", (from, to) =>
+          db.from("companies").select("id, status, created_at").eq("org_id", orgId).order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
+        ),
+        h.fetchAll<Row>("insightCounts.running", (from, to) =>
+          db.from("research_runs").select("id").eq("org_id", orgId).in("status", [...ACTIVE_RUN_STATUSES]).order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
+        ),
+        h.fetchAll<Row>("insightCounts.ended", (from, to) =>
+          db.from("research_runs").select("id, status").eq("org_id", orgId).in("status", [...FINISHED, "FAILED"]).gte("ended_at", w.since30d).order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
+        ),
+        h.fetchAll<Row>("insightCounts.retryable", (from, to) =>
+          db.from("research_runs").select("id").eq("org_id", orgId).eq("status", "FAILED").lt("attempts", MAX_RUN_ATTEMPTS).order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
+        ),
+        h.fetchAll<Row>("insightCounts.holds", (from, to) =>
+          db.from("holds").select("id").eq("org_id", orgId).is("released_at", null).order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
+        ),
+        h.fetchAll<Row>("insightCounts.imports", (from, to) =>
+          db.from("import_jobs").select("id").eq("org_id", orgId).eq("status", "completed").gte("created_at", w.since30d).order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
+        ),
       ]);
+      const companiesByStatus = Object.fromEntries(CompanyStatus.options.map((s) => [s, 0])) as Record<CompanyStatus, number>;
+      for (const c of companies) {
+        const status = c.status as CompanyStatus;
+        if (status in companiesByStatus) companiesByStatus[status] += 1;
+      }
       return {
-        companiesByStatus: Object.fromEntries(statuses.map((s, i) => [s, byStatus[i] ?? 0])) as Record<CompanyStatus, number>,
-        companiesAdded7d: added7,
-        companiesAdded30d: added30,
-        researchRunning: running,
-        researchFinished30d: finished,
-        researchFailed30d: failed,
-        researchRetryable: retryable,
-        holdsOpen: holds,
-        importsCompleted30d: imports,
+        companiesByStatus,
+        companiesAdded7d: companies.filter((c) => at(c.created_at, w.since7d)).length,
+        companiesAdded30d: companies.filter((c) => at(c.created_at, w.since30d)).length,
+        researchRunning: running.length,
+        researchFinished30d: ended.filter((r) => r.status !== "FAILED").length,
+        researchFailed30d: ended.filter((r) => r.status === "FAILED").length,
+        researchRetryable: retryable.length,
+        holdsOpen: holds.length,
+        importsCompleted30d: imports.length,
       };
     },
   };

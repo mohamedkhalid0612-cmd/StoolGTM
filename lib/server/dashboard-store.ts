@@ -40,7 +40,7 @@ export interface DashboardDbHelpers {
 
 type Row = Record<string, unknown>;
 
-export function createDashboardMethods({ userDb, fail, fetchAll }: DashboardDbHelpers): DashboardStore {
+export function createDashboardMethods({ userDb, fetchAll }: DashboardDbHelpers): DashboardStore {
   return {
     async loadActivitySources(orgId, sinceIso, untilIso) {
       if (sinceIso >= untilIso) return emptySources();
@@ -84,18 +84,27 @@ export function createDashboardMethods({ userDb, fail, fetchAll }: DashboardDbHe
 
     async loadDashboardCounts(orgId) {
       const db = await userDb();
-      const count = async (where: string, query: PromiseLike<{ count: number | null; error: { code?: string } | null }>) => {
-        const { count: n, error } = await query;
-        if (error) fail(where, error);
-        return n ?? 0;
-      };
-      const head = (table: string) => db.from(table).select("id", { count: "exact", head: true }).eq("org_id", orgId);
-      const [perStatus, holdsOpen, researchActive] = await Promise.all([
-        Promise.all(CompanyStatus.options.map(async (s) => [s, await count("loadDashboardCounts.companies", head("companies").eq("status", s))] as const)),
-        count("loadDashboardCounts.holds", head("holds").is("released_at", null)),
-        count("loadDashboardCounts.runs", head("research_runs").in("status", [...ACTIVE_RUN_STATUSES])),
+      /**
+       * Three plain reads of one narrow column each, counted here. Not 17 exact counts: on a live check 15 counts sent at once took
+       * between 0.2 s and 24 s from one run to the next, while one `select` of the same rows took 0.2 to 0.7 s every time.
+       */
+      const [companies, holds, runs] = await Promise.all([
+        fetchAll<Row>("loadDashboardCounts.companies", (from, to) =>
+          db.from("companies").select("id, status").eq("org_id", orgId).order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
+        ),
+        fetchAll<Row>("loadDashboardCounts.holds", (from, to) =>
+          db.from("holds").select("id").eq("org_id", orgId).is("released_at", null).order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
+        ),
+        fetchAll<Row>("loadDashboardCounts.runs", (from, to) =>
+          db.from("research_runs").select("id").eq("org_id", orgId).in("status", [...ACTIVE_RUN_STATUSES]).order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
+        ),
       ]);
-      return { byStatus: Object.fromEntries(perStatus), holdsOpen, researchActive };
+      const byStatus: Partial<Record<CompanyStatus, number>> = {};
+      for (const c of companies) {
+        const status = c.status as CompanyStatus;
+        if ((CompanyStatus.options as readonly string[]).includes(status)) byStatus[status] = (byStatus[status] ?? 0) + 1;
+      }
+      return { byStatus, holdsOpen: holds.length, researchActive: runs.length };
     },
   };
 }

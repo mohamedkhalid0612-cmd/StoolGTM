@@ -1048,7 +1048,7 @@ export function createStore(): Store {
     ...createDashboardMethods({ userDb: userClient, fail, fetchAll }),
     ...createSupabaseNotificationsMethods({ db: serviceClient, fail, fetchAll }), // CR-012 bell: service role, filtered by organization and user
     ...createHeldListMethods(userClient, fail), // CR-012 decision 15: who placed each open hold
-    ...createInsightsMethods({ userClient, fail }), // CR-012 AI box (insights-store.ts)
+    ...createInsightsMethods({ userClient, fetchAll }), // CR-012 AI box (insights-store.ts)
 
     async audit(event: AuditEvent) {
       try {
