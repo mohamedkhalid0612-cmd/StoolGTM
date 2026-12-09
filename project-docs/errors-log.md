@@ -1432,6 +1432,20 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | (1) Each replacement asserted exactly one match and none of the touched lines holds a regex or a backslash; the result was checked line by line with `git diff`, then typecheck and tests. (2) The case now checks UTC (both on 29 February) and Asia/Kolkata (one rolls to 1 March); the code was right |
 | Prevention | Shared files are edited with the Edit tool only; time zone expectations are worked out with the offset written next to each instant |
 | Related | ERR-BE-007, ERR-CO-018 |
+### ERR-BE-009: the bell's second page started again from the newest event (CR-012)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-08 |
+| Milestone | CR-012 (notifications) |
+| Reported by | WS-BE |
+| Tags | #tests #paging #cr-012 |
+| Symptom | First run of `lib/server/cr012-notifications-api.test.ts`: paging `GET /api/notifications?limit=4` returned the 4 newest events, then the 3 events NEWER than the cursor, then stopped (`expected [ …(7) ] to deeply equal [ …(9) ]`); `lib/domain/notifications.test.ts` failed the same way |
+| Where | `pageAfter` in `lib/domain/notifications.ts` |
+| Root cause | The filter kept the items with `newestFirst(after, item) > 0`, which are the items that sort BEFORE the cursor; it must keep those that sort after it (`< 0`) |
+| Fix | Comparison turned round, with a comment saying which side is kept |
+| Verified by | Both test files (51 passed), including the walk through every page with ties on the same time |
+| Prevention | Every paging helper gets a test that walks all pages and compares with the full list (kept in `notifications.test.ts`) |
+| Related | CR-012 kickoff decision 4 |
 
 ## Research & AI pipeline (ERR-AI-xxx)
 

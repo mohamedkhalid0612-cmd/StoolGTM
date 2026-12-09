@@ -1,0 +1,222 @@
+/**
+ * LIVE tests for notification_cursors and notification_reads, the bell's read state (WS-SEC CR-012, plan 4.6; AC68 security half;
+ * NFR-SEC-1/2/3). Proves through the Data API and direct server writes that: NO user session (even an admin, even for their own rows) and no
+ * anonymous caller can read, insert, update or delete either table (the routes use the service role, filtered by the signed-in person and
+ * organization); the server can write read state only for a person with an ACTIVE membership of that organization (never a member of another
+ * organization, an invited or removed member); a read's key must be `kind:uuid` with a known kind; a row never moves to another person or
+ * organization; the server cannot delete a cursor (no DELETE grant); and (when APP_BASE_URL is set) POST /api/notifications/read answers a key
+ * naming another organization's row with the same 404 as an unknown key, writes nothing and audits CROSS_ORG_ACCESS_DENIED.
+ *
+ * NEEDS COORDINATOR RUN: skipped without NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY.
+ * Run after the be and sec CR-012 migrations are applied (20261208010100, 20261208030000, 20261208030100; the route part also needs
+ * 20261208010200 discovery_runs.finished_at, which the bell reads); tests skip cleanly when a probe finds the tables missing, and the guard
+ * tests skip (with a warning) when the guard is not applied yet.
+ * ASSUMPTIONS: columns as in 20261208010100_be_cr012_notifications.sql; research_runs (org_id, company_id, status, ended_at) for the route seed.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { expectCrossOrgDenied } from "../support/assertions";
+import { announceSkip, appBase, live, skipReason } from "../support/env";
+import { createHarness, type Harness, type TestClient, type TestUser } from "../support/supabase";
+
+const skip = skipReason(false);
+announceSkip("rls-cr012", skip);
+
+const ZERO = "00000000-0000-4000-8000-0000000000ff";
+const TABLES = ["notification_cursors", "notification_reads"] as const;
+
+describe.skipIf(!!skip)("CR-012 bell read state: server only, one person in one organization (live)", () => {
+  let h: Harness;
+  let adminA: TestClient;
+  let researcherA: TestClient;
+  let adminB: TestClient;
+  let invited: TestUser;
+  let removed: TestUser;
+  let orgA = "";
+  let orgB = "";
+  let tables = false;
+  let guard = false;
+  let n = 0;
+
+  const key = (kind = "research_finished") => `${kind}:${crypto.randomUUID()}`;
+  const cursor = (org: string, user: string, over: Record<string, unknown> = {}) => ({ org_id: org, user_id: user, read_all_at: new Date().toISOString(), ...over });
+  const readRow = (org: string, user: string, over: Record<string, unknown> = {}) => ({ org_id: org, user_id: user, event_key: key(), event_at: new Date(Date.now() - ++n * 1000).toISOString(), ...over });
+  const insC = (row: Record<string, unknown>) => h.service("POST", "/notification_cursors", row, "return=representation");
+  const insR = (row: Record<string, unknown>) => h.service("POST", "/notification_reads", row, "return=representation");
+  const refused = (r: { status: number; text: string }, why: string) => expect(r.status, `${why}: ${r.text.slice(0, 120)}`).toBeGreaterThanOrEqual(400);
+  const none = (r: { status: number; json: unknown }) => (r.status === 200 && Array.isArray(r.json) ? r.json.length : 0);
+  const count = async (table: string, query: string) => ((await h.service("GET", `/${table}?select=org_id&${query}`)).json as unknown[]).length;
+
+  beforeAll(async () => {
+    h = createHarness(live!, { appBase });
+    orgA = (await h.createTestOrg("cr12a")).id;
+    orgB = (await h.createTestOrg("cr12b")).id;
+    adminA = h.clientFor(await h.createTestUser(orgA, ["admin"]));
+    researcherA = h.clientFor(await h.createTestUser(orgA, ["researcher"]));
+    adminB = h.clientFor(await h.createTestUser(orgB, ["admin"]));
+    invited = await h.createTestUser(null, ["researcher"]);
+    await h.addMembership(orgA, invited, ["researcher"], "invited");
+    removed = await h.createTestUser(orgA, ["researcher"]);
+    await h.service("PATCH", `/memberships?org_id=eq.${orgA}&user_id=eq.${removed.id}`, { status: "removed" });
+    tables = (await h.service("GET", "/notification_cursors?select=org_id&limit=1")).status === 200 && (await h.service("GET", "/notification_reads?select=org_id&limit=1")).status === 200;
+    if (tables) {
+      const probe = await insR(readRow(orgA, adminA.user.id));
+      tables = probe.status === 201;
+      if (!tables) console.warn(`[rls-cr012] seed rejected (columns differ from the BE migration?): ${probe.text.slice(0, 160)}; tests SKIP`);
+      else {
+        const bad = await insR(readRow(orgA, adminA.user.id, { event_key: "probe:not-a-key" }));
+        guard = bad.status >= 400;
+        if (!guard) console.warn("[rls-cr012] sec CR-012 guard not applied: guard tests SKIP until 20261208030000 and 20261208030100 are applied");
+      }
+    } else console.warn("[rls-cr012] notification tables not found: tests SKIP");
+  }, 180_000);
+
+  afterAll(async () => {
+    await h?.cleanup();
+  }, 120_000);
+
+  it("no user session (admin or researcher) can read, insert, update or delete read state, not even their own rows", async (ctx) => {
+    if (!tables) return ctx.skip();
+    expect((await insC(cursor(orgA, adminA.user.id))).status).toBe(201);
+    expect((await insR(readRow(orgA, researcherA.user.id))).status).toBe(201);
+    for (const client of [adminA, researcherA]) {
+      const me = client.user.id;
+      for (const t of TABLES) {
+        const r = await client.rest("GET", `/${t}?select=*`);
+        expect(none(r), `${t}: no user read`).toBe(0);
+      }
+      refused(await client.rest("POST", "/notification_cursors", cursor(orgA, me), "return=representation"), "no user cursor insert");
+      refused(await client.rest("POST", "/notification_reads", readRow(orgA, me), "return=representation"), "no user read insert");
+      expect(none(await client.rest("PATCH", `/notification_cursors?org_id=eq.${orgA}&user_id=eq.${me}`, { read_all_at: "2000-01-01T00:00:00Z" }, "return=representation")), "no user cursor update").toBe(0);
+      for (const t of TABLES) {
+        expect(none(await client.rest("DELETE", `/${t}?org_id=eq.${orgA}&user_id=eq.${me}`, undefined, "return=representation")), `${t}: no user delete`).toBe(0);
+      }
+    }
+    expect(await count("notification_cursors", `org_id=eq.${orgA}&user_id=eq.${adminA.user.id}`), "the cursor is still there").toBe(1);
+    const still = (await h.service("GET", `/notification_cursors?select=read_all_at&org_id=eq.${orgA}&user_id=eq.${adminA.user.id}`)).json as { read_all_at: string }[];
+    expect(still[0].read_all_at.startsWith("2000")).toBe(false);
+    expect(await count("notification_reads", `org_id=eq.${orgA}&user_id=eq.${researcherA.user.id}`), "the read is still there").toBeGreaterThanOrEqual(1);
+  });
+
+  it("another organization's admin sees none of Org A's read state", async (ctx) => {
+    if (!tables) return ctx.skip();
+    await insR(readRow(orgA, adminA.user.id));
+    for (const t of TABLES) expect(none(await adminB.rest("GET", `/${t}?select=*&org_id=eq.${orgA}`)), t).toBe(0);
+  });
+
+  it("anon can neither read nor write either table", async (ctx) => {
+    if (!tables) return ctx.skip();
+    for (const t of TABLES) {
+      const r = await fetch(`${live!.url}/rest/v1/${t}?select=*`, { headers: { apikey: live!.publishable } });
+      expect(r.status === 200 ? await r.json() : []).toEqual([]);
+      const w = await fetch(`${live!.url}/rest/v1/${t}`, { method: "POST", headers: { apikey: live!.publishable, "content-type": "application/json" }, body: JSON.stringify(t === "notification_reads" ? readRow(orgA, adminA.user.id) : cursor(orgA, adminA.user.id)) });
+      expect(w.status).toBeGreaterThanOrEqual(400);
+    }
+  });
+
+  describe("guard trigger and grants (needs the sec CR-012 migrations)", () => {
+    it("the server writes read state for an active member of the organization", async (ctx) => {
+      if (!tables || !guard) return ctx.skip();
+      expect((await insC(cursor(orgA, researcherA.user.id))).status).toBe(201);
+      for (const kind of ["research_finished", "discovery_finished", "discovery_failed", "discovery_confirmed", "import_finished", "import_failed", "hold_placed", "hold_released", "offer_selected"]) {
+        const r = await insR(readRow(orgA, researcherA.user.id, { event_key: key(kind) }));
+        expect(r.status, `${kind}: ${r.text.slice(0, 120)}`).toBe(201);
+      }
+    });
+
+    it("refuses read state for a person who is not an active member of that organization", async (ctx) => {
+      if (!tables || !guard) return ctx.skip();
+      const people: [string, string][] = [["a member of another organization", adminB.user.id], ["an invited member", invited.id], ["a removed member", removed.id], ["no such person", ZERO]];
+      for (const [who, id] of people) {
+        refused(await insC(cursor(orgA, id)), `cursor: ${who}`);
+        refused(await insR(readRow(orgA, id)), `read: ${who}`);
+      }
+      refused(await insC(cursor(orgB, adminA.user.id)), "cursor: Org A's admin in Org B");
+      refused(await insR(readRow(orgB, adminA.user.id)), "read: Org A's admin in Org B");
+      expect(await count("notification_cursors", `org_id=eq.${orgB}&user_id=eq.${adminA.user.id}`)).toBe(0);
+      for (const id of [invited.id, removed.id]) expect(await count("notification_reads", `org_id=eq.${orgA}&user_id=eq.${id}`)).toBe(0);
+    });
+
+    it("refuses a key that is not kind:uuid with a known kind and a lower-case uuid", async (ctx) => {
+      if (!tables || !guard) return ctx.skip();
+      const u = crypto.randomUUID();
+      const bad: [string, string][] = [
+        ["unknown kind", `company_updated:${u}`], ["upper-case kind", `RESEARCH_FINISHED:${u}`], ["upper-case uuid", `research_finished:${u.toUpperCase()}`],
+        ["not a uuid", "research_finished:not-a-uuid"], ["no kind", `:${u}`], ["no id", "research_finished:"], ["leading space", ` research_finished:${u}`],
+        ["trailing text", `research_finished:${u}x`], ["two keys", `research_finished:${u},hold_placed:${u}`], ["newline", `research_finished:${u}\n`],
+        ["empty", ""], ["over 80 characters", `research_finished:${u}${"a".repeat(40)}`],
+      ];
+      for (const [name, event_key] of bad) refused(await insR(readRow(orgA, adminA.user.id, { event_key })), name);
+      refused(await insR(readRow(orgA, adminA.user.id, { event_key: null })), "null key");
+    });
+
+    it("a row never moves to another person or organization, even for the server", async (ctx) => {
+      if (!tables || !guard) return ctx.skip();
+      const r = readRow(orgA, adminA.user.id);
+      expect((await insR(r)).status).toBe(201);
+      const at = `org_id=eq.${orgA}&user_id=eq.${adminA.user.id}&event_key=eq.${encodeURIComponent(r.event_key as string)}`;
+      refused(await h.service("PATCH", `/notification_reads?${at}`, { user_id: researcherA.user.id }, "return=representation"), "read: to a teammate");
+      refused(await h.service("PATCH", `/notification_reads?${at}`, { org_id: orgB, user_id: adminB.user.id }, "return=representation"), "read: to Org B");
+      refused(await h.service("PATCH", `/notification_reads?${at}`, { event_key: "not-a-key" }, "return=representation"), "read: to a bad key");
+      await insC(cursor(orgA, adminA.user.id));
+      refused(await h.service("PATCH", `/notification_cursors?org_id=eq.${orgA}&user_id=eq.${adminA.user.id}`, { user_id: researcherA.user.id }, "return=representation"), "cursor: to a teammate");
+      expect(await count("notification_reads", at)).toBe(1);
+      const moved = await h.service("PATCH", `/notification_cursors?org_id=eq.${orgA}&user_id=eq.${adminA.user.id}`, { read_all_at: new Date().toISOString() }, "return=representation");
+      expect(moved.status, `the server can move the time: ${moved.text.slice(0, 120)}`).toBe(200);
+    });
+
+    it("the server cannot delete a cursor (no DELETE grant) but can prune reads", async (ctx) => {
+      if (!tables || !guard) return ctx.skip();
+      await insC(cursor(orgA, researcherA.user.id));
+      refused(await h.service("DELETE", `/notification_cursors?org_id=eq.${orgA}&user_id=eq.${researcherA.user.id}`, undefined, "return=representation"), "no cursor delete");
+      expect(await count("notification_cursors", `org_id=eq.${orgA}&user_id=eq.${researcherA.user.id}`)).toBe(1);
+      const r = readRow(orgA, researcherA.user.id);
+      await insR(r);
+      const del = await h.service("DELETE", `/notification_reads?org_id=eq.${orgA}&user_id=eq.${researcherA.user.id}&event_key=eq.${encodeURIComponent(r.event_key as string)}`, undefined, "return=representation");
+      expect(del.status, del.text.slice(0, 120)).toBe(200);
+    });
+  });
+
+  describe.skipIf(!appBase)("routes (needs APP_BASE_URL): POST /api/notifications/read", () => {
+    let runB: string | null = null;
+
+    beforeAll(async () => {
+      if (!tables) return;
+      try {
+        const c = await h.seed<{ id: string }[]>("companies", { org_id: orgB, name: "CR012 Org B Secret Co", domain_normalized: `cr012-${Date.now()}.example`, country: "GB", source_of_record: "seed", collected_on: "2026-12-01" });
+        const r = await h.service("POST", "/research_runs", { org_id: orgB, company_id: c[0].id, status: "RESEARCHED", ended_at: new Date().toISOString() }, "return=representation");
+        runB = r.status === 201 ? (r.json as { id: string }[])[0].id : null;
+        if (!runB) console.warn(`[rls-cr012] research_run seed failed: ${r.text.slice(0, 140)}`);
+      } catch (e) {
+        console.warn(`[rls-cr012] route seed failed: ${String(e).slice(0, 140)}`);
+      }
+    }, 60_000);
+
+    it("Org A naming Org B's research run gets the same 404 as an unknown key, writes nothing, and is audited", async (ctx) => {
+      if (!tables || !runB) return ctx.skip();
+      const before = await count("notification_reads", `org_id=eq.${orgA}&user_id=eq.${adminA.user.id}`);
+      const foreign = `research_finished:${runB}`;
+      const real = await adminA.app("POST", "/api/notifications/read", { keys: [foreign] });
+      const unknown = await adminA.app("POST", "/api/notifications/read", { keys: [`research_finished:${ZERO}`] });
+      expectCrossOrgDenied(real, unknown);
+      expect(real.text).not.toContain(runB);
+      expect(await count("notification_reads", `org_id=eq.${orgA}&user_id=eq.${adminA.user.id}`), "nothing was written").toBe(before);
+      expect(await count("notification_reads", `org_id=eq.${orgB}`), "nothing was written in Org B").toBe(0);
+      const audits = (await h.auditEvents(orgA, "CROSS_ORG_ACCESS_DENIED")).filter((a) => a.target_id === foreign);
+      expect(audits.length).toBe(1);
+      expect(audits[0].target_type).toBe("notification");
+      expect(audits[0].actor).toBe(adminA.user.id);
+      expect(JSON.stringify(audits[0].details ?? {})).not.toContain("Secret");
+    });
+
+    it("Org A's bell never lists Org B's events, and a body naming another organization is refused", async (ctx) => {
+      if (!tables || !runB) return ctx.skip();
+      const list = await adminA.app("GET", "/api/notifications");
+      expect(list.status, list.text.slice(0, 120)).toBe(200);
+      expect(list.text).not.toContain(runB);
+      expect(list.text).not.toContain("Org B Secret");
+      const forged = await adminA.app("POST", "/api/notifications/read-all", { org_id: orgB });
+      expect(forged.status).toBe(400);
+      expect(await count("notification_cursors", `org_id=eq.${orgB}`)).toBe(0);
+    });
+  });
+});
