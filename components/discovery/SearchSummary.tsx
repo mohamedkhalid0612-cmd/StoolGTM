@@ -1,68 +1,64 @@
+"use client";
+
+import { useState } from "react";
 import { Search } from "lucide-react";
 import type { DiscoveryRun } from "@/lib/contracts/discovery";
-import { searchFunnel, signalsText, type FunnelKey } from "@/lib/ui/discovery";
-import { cx } from "@/lib/ui/cx";
+import { funnelSteps, funnelSummary, searchTermsText } from "@/lib/ui/discover-cr012";
+import { BentoCard } from "@/components/ui/bento/BentoCard";
+import { ChartTable } from "@/components/ui/charts/ChartTable";
+import { FunnelChart } from "@/components/ui/charts/FunnelChart";
 
-const SWATCH: Record<FunnelKey, string> = {
-  sites: "bg-[#c9d6cd]",
-  excluded: "bg-[#b0c2b8]",
-  no_match: "bg-[#93aa9d]",
-  duplicates: "bg-muted-aa",
-  other: "bg-[#dfe7e1]",
-  shortlisted: "bg-accent",
-};
-
-/** "What was searched": the searches as pills, then the server's counts as one stacked bar and a tile per number (approved preview 2026-12-03). */
-export function SearchSummary({ run }: { run: Pick<DiscoveryRun, "queries" | "signals" | "counts"> }) {
-  const { total, parts } = searchFunnel(run.counts);
-  const signals = signalsText(run.signals);
-  const tiles = [{ key: "total" as const, label: "results looked at", count: total }, ...parts];
+/**
+ * "What was searched" (Find companies board; choices F1 funnel numbers and Q1 "search terms"): the search terms as pills, then the funnel of this search
+ * (Search results, Company websites, Not excluded, Showed a match, Shortlisted) with "22 shortlisted │ 37% of search results" on the last step, a spoken summary
+ * and "Show as table" listing why each step dropped. The counts are the server's own, grouped by `searchFunnel`; nothing is invented. The table starts open
+ * from 768 px (as the board draws it) and closed on phones, where it is a list.
+ * `title` is "What the filters removed" when the search found no company.
+ */
+export function SearchSummary({ run, title = "What was searched" }: { run: Pick<DiscoveryRun, "queries" | "signals" | "counts">; title?: string }) {
+  const { total, rows } = funnelSteps(run.counts);
+  const meta = searchTermsText(run);
+  // Read once on mount: this card only appears after the page has its data, so it never renders on the server.
+  const [wide] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches);
   return (
-    <section aria-labelledby="queries-h" className="space-y-4 rounded-card border border-line bg-card p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="queries-h" className="text-base font-semibold">
-          What was searched
-        </h2>
-        <p className="text-sm text-muted-aa">
-          {run.queries.length} {run.queries.length === 1 ? "search" : "searches"}
-          {signals ? ` · signals: ${signals}` : ""}
-        </p>
-      </div>
+    <BentoCard
+      title={title}
+      description={<span className="md:hidden">{meta}</span>}
+      actions={<span className="hidden text-[13px] whitespace-nowrap text-ink-muted md:inline">{meta}</span>}
+    >
       {run.queries.length > 0 ? (
-        <ul aria-label="Searches sent" className="flex flex-wrap gap-2">
+        <ul aria-label="Search terms sent" className="m-0 flex list-none flex-wrap gap-2 p-0">
           {run.queries.map((q) => (
-            <li key={`${q.industry}|${q.country}`} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-background px-3 py-1 text-[13px] break-words text-ink">
-              <Search aria-hidden className="size-3.5 shrink-0 text-secondary" />
-              {q.text}
+            <li key={`${q.industry}|${q.country}`} className="inline-flex min-h-[34px] max-w-full items-center gap-[7px] rounded-full bg-surface-sunken px-3 py-1.5 text-[13px] leading-snug text-ink">
+              <Search aria-hidden className="size-3.5 shrink-0 text-brand" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{q.text}</span>
             </li>
           ))}
         </ul>
       ) : null}
       {total > 0 ? (
-        <div
-          role="img"
-          aria-label={`${total} results looked at: ${parts.map((p) => `${p.count} ${p.label}`).join(", ")}.`}
-          className="flex h-4 gap-0.5 overflow-hidden rounded-full bg-line"
-        >
-          {parts.map((p) =>
-            p.count > 0 ? <span key={p.key} className={cx("h-full", SWATCH[p.key])} style={{ flexGrow: p.count, flexBasis: 0 }} /> : null,
-          )}
-        </div>
+        <>
+          <FunnelChart
+            label="What was searched"
+            summary={funnelSummary(total, rows)}
+            steps={rows.map((r) => ({ key: r.key, label: r.label, count: r.count }))}
+            height={290}
+            table={false}
+          />
+          <p className="m-0 text-xs leading-snug text-ink-muted">The steps group the counts from this search. They are not the order the search ran in.</p>
+          <ChartTable
+            caption="Why each step of the search dropped companies"
+            defaultOpen={wide}
+            columns={[
+              { key: "step", header: "Step" },
+              { key: "left", header: "Left after this step", numeric: true },
+              { key: "removed", header: "Removed at this step", numeric: true },
+              { key: "why", header: "Why" },
+            ]}
+            rows={rows.map((r) => ({ step: r.label, left: r.count, removed: r.removed === null ? "–" : r.removed, why: r.why ?? "–" }))}
+          />
+        </>
       ) : null}
-      <ul aria-label="What the filters removed" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
-        {tiles.map((t) => {
-          const kept = t.key === "shortlisted";
-          return (
-            <li key={t.key} className={cx("flex min-w-0 flex-col gap-0.5 rounded-xl px-4 py-3", kept ? "bg-primary text-white" : "bg-background")}>
-              <span className="flex items-center gap-2 text-2xl font-bold tracking-[-0.03em]">
-                {t.key !== "total" ? <span aria-hidden className={cx("size-2.5 shrink-0 rounded-[3px]", SWATCH[t.key])} /> : null}
-                {t.count}
-              </span>
-              <span className={cx("text-[13px] leading-snug", kept ? "text-white/80" : "text-muted-aa")}>{t.label}</span>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    </BentoCard>
   );
 }

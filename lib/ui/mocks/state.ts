@@ -151,10 +151,10 @@ export async function applyMockQuery(): Promise<void> {
     saveMockDb();
     return;
   }
-  // `?mock-seed=m4b` adds a complete ICP with a selected offer (ready to find companies); `m4b-shortlist` also has a finished shortlist; `m4b-empty` and `m4b-failed` make the next search find nothing or fail; `m4b-stale` has a shortlist for an older ICP version.
+  // `?mock-seed=m4b` adds a complete ICP with a selected offer (ready to find companies); `m4b-shortlist` also has a finished shortlist; `m4b-empty` and `m4b-failed` make the next search find nothing or fail; `m4b-stale` has a shortlist for an older ICP version. More names for the Find companies states (CR-012): see mocks/discover-cr012.ts.
   if (seed.startsWith("m4b") && mockDb.icpVersions.length === 0) {
-    const { seedM4b } = await import("./discovery");
-    seedM4b(mockDb, seed);
+    const { seedDiscoverCr012 } = await import("./discover-cr012");
+    seedDiscoverCr012(mockDb, seed);
     saveMockDb();
     return;
   }

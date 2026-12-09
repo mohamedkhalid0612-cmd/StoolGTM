@@ -21,6 +21,7 @@ import { notificationsHandlers } from "./notifications";
 import { icpHandlers } from "./icp";
 import { dashboardHandlers } from "./dashboard";
 import { discoveryHandlers } from "./discovery";
+import { discoverCr012Handlers } from "./discover-cr012";
 import { offersHandlers } from "./offers";
 import { researchHandlers } from "./research";
 import { mockDb, saveMockDb, type MockDb } from "./state";
@@ -90,6 +91,7 @@ export function createHandlers(db: MockDb = mockDb) {
     ...discoveryHandlers(db, guard, fail as never),
     ...dashboardHandlers(db, guard, fail as never),
     ...companiesCr012Handlers(db),
+    ...discoverCr012Handlers(db, guard, fail as never),
     ...m2Handlers(db),
     ...researchHandlers(db),
     ...evidenceHandlers(db),
