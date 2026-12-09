@@ -62,7 +62,7 @@ const FALLBACK_MESSAGES: Record<number, string> = {
   429: "Too many requests. Please wait a moment and try again.",
 };
 
-async function request<S extends z.ZodType>(method: string, path: string, schema: S | null, body?: unknown): Promise<z.infer<S>> {
+export async function request<S extends z.ZodType>(method: string, path: string, schema: S | null, body?: unknown): Promise<z.infer<S>> {
   let res: Response;
   try {
     res = await fetch(`${baseUrl}${path}`, {

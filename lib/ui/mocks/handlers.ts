@@ -17,6 +17,7 @@ import { manualRow, normalizeDomain, processRow, runImport } from "./intake";
 import { evidenceHandlers } from "./evidence";
 import { mentionsHandlers } from "./mentions";
 import { icpHandlers } from "./icp";
+import { dashboardHandlers } from "./dashboard";
 import { discoveryHandlers } from "./discovery";
 import { offersHandlers } from "./offers";
 import { researchHandlers } from "./research";
@@ -85,6 +86,7 @@ export function createHandlers(db: MockDb = mockDb) {
     ...icpHandlers(db, guard, fail as never, fieldsFrom),
     ...offersHandlers(db, guard, fail as never),
     ...discoveryHandlers(db, guard, fail as never),
+    ...dashboardHandlers(db, guard, fail as never),
     ...m2Handlers(db),
     ...researchHandlers(db),
     ...evidenceHandlers(db),
