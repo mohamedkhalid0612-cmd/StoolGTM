@@ -44,11 +44,16 @@ export function NicheCard({ version, canEdit, onSaved }: { version: IcpVersion; 
     // Follow the saved value of the version that is shown.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setEditing(!version.criteria.niche);
-    if (focusAfterSave.current && version.criteria.niche) {
-      focusAfterSave.current = false;
-      requestAnimationFrame(() => changeRef.current?.focus());
-    }
   }, [version.version, version.criteria.niche]);
+
+  // After our own save the picker closes and the Change button appears: focus it once it is on the page (the effect above only asks for the picker to close,
+  // so this runs after that render, not on a guess of when the next frame comes).
+  useEffect(() => {
+    if (!editing && focusAfterSave.current && version.criteria.niche) {
+      focusAfterSave.current = false;
+      changeRef.current?.focus();
+    }
+  }, [editing, version.criteria.niche]);
 
   function startEditing() {
     setEditing(true);
