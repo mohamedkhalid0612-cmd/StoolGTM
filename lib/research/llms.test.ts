@@ -1,0 +1,184 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  fetchLlmsFile,
+  fetchLlmsTxt,
+  LLMS_FULL_TXT_MAX_BYTES,
+  LLMS_FULL_TXT_MAX_CHARS,
+  LLMS_TXT_MAX_CHARS,
+  llmsFileUrl,
+  llmsFullTxtUrl,
+  llmsTxtUrl,
+} from "./llms";
+import { allowAll, PRODUCT_USER_AGENT, type FetchLike, type RobotsPolicy } from "./robots";
+
+const HOST = "generic.example";
+const BODY = "# Generic Co\n> We build scheduling software for dental clinics in Leeds.";
+
+const denyAll: RobotsPolicy = { outcome: "BLOCKED", disallowAll: true, isAllowed: () => false, crawlDelayMs: 0 };
+/** A readable robots.txt that forbids exactly llms-full.txt. */
+const noFull: RobotsPolicy = { outcome: "RULES", disallowAll: false, isAllowed: (u) => !u.endsWith("/llms-full.txt"), crawlDelayMs: 0 };
+const open = allowAll("NO_ROBOTS_FILE");
+
+const text = (body: string, init: ResponseInit = {}): Response => new Response(body, { status: 200, headers: { "content-type": "text/plain; charset=utf-8" }, ...init });
+
+function recorder(answer: (url: string) => Response | Promise<Response>): { fetch: FetchLike; calls: { url: string; init?: Parameters<FetchLike>[1] }[] } {
+  const calls: { url: string; init?: Parameters<FetchLike>[1] }[] = [];
+  return {
+    calls,
+    fetch: (async (url: string, init?: Parameters<FetchLike>[1]) => {
+      calls.push({ url, init });
+      return answer(url);
+    }) as FetchLike,
+  };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("llms file addresses", () => {
+  it("are on the company's own host", () => {
+    expect(llmsTxtUrl(HOST)).toBe("https://generic.example/llms.txt");
+    expect(llmsFullTxtUrl(HOST)).toBe("https://generic.example/llms-full.txt");
+    expect(llmsFileUrl(HOST, "llms.txt")).toBe(llmsTxtUrl(HOST));
+  });
+});
+
+describe("fetchLlmsFile: what is requested and how", () => {
+  it("sends one plain request with our honest user agent and never follows a redirect", async () => {
+    const r = recorder(() => text(BODY));
+    expect(await fetchLlmsFile(HOST, "llms.txt", { fetch: r.fetch, robots: open })).toBe(BODY);
+    expect(r.calls).toHaveLength(1);
+    expect(r.calls[0].url).toBe("https://generic.example/llms.txt");
+    expect(r.calls[0].init?.redirect).toBe("manual");
+    expect(r.calls[0].init?.headers?.["User-Agent"]).toBe(PRODUCT_USER_AGENT);
+  });
+
+  it("asks for llms-full.txt at its own address", async () => {
+    const r = recorder(() => text(BODY));
+    expect(await fetchLlmsFile(HOST, "llms-full.txt", { fetch: r.fetch, robots: open })).toBe(BODY);
+    expect(r.calls[0].url).toBe("https://generic.example/llms-full.txt");
+  });
+});
+
+describe("fetchLlmsFile: robots.txt", () => {
+  it("is obeyed per file when it could be read: a file it forbids is not requested", async () => {
+    const r = recorder(() => text(BODY));
+    expect(await fetchLlmsFile(HOST, "llms-full.txt", { fetch: r.fetch, robots: noFull })).toBeNull();
+    expect(r.calls).toHaveLength(0);
+    expect(await fetchLlmsFile(HOST, "llms.txt", { fetch: r.fetch, robots: noFull })).toBe(BODY); // the other file is allowed
+    expect(r.calls).toHaveLength(1);
+  });
+
+  it("a disallow-all policy means no request when robots.txt is known", async () => {
+    const r = recorder(() => text(BODY));
+    expect(await fetchLlmsFile(HOST, "llms.txt", { fetch: r.fetch, robots: denyAll })).toBeNull();
+    expect(await fetchLlmsFile(HOST, "llms-full.txt", { fetch: r.fetch, robots: denyAll, robotsUnknown: false })).toBeNull();
+    expect(r.calls).toHaveLength(0);
+  });
+
+  it("CR-013: when robots.txt was refused or unreadable (robotsUnknown) the files are requested without a robots check", async () => {
+    const r = recorder(() => text(BODY));
+    expect(await fetchLlmsFile(HOST, "llms.txt", { fetch: r.fetch, robots: denyAll, robotsUnknown: true })).toBe(BODY);
+    expect(await fetchLlmsFile(HOST, "llms-full.txt", { fetch: r.fetch, robots: denyAll, robotsUnknown: true })).toBe(BODY);
+    expect(r.calls.map((c) => c.url)).toEqual([llmsTxtUrl(HOST), llmsFullTxtUrl(HOST)]);
+  });
+});
+
+describe("fetchLlmsFile: answers that are dropped", () => {
+  it.each([
+    ["a redirect (a different place)", () => new Response("", { status: 301, headers: { location: "https://elsewhere.example/llms.txt" } })],
+    ["404", () => new Response("Not found", { status: 404 })],
+    ["403", () => new Response("Forbidden", { status: 403 })],
+    ["500", () => new Response("error", { status: 500 })],
+    ["an HTML content type", () => new Response(`<html><body>${BODY}</body></html>`, { status: 200, headers: { "content-type": "text/html" } })],
+    ["an HTML page with a text content type", () => text("<!DOCTYPE html><html><body>Welcome to our website, the page you asked for</body></html>")],
+    ["an XML answer", () => text('<?xml version="1.0"?><root>something that is not a text file for AI readers</root>')],
+    ["a body shorter than 40 characters", () => text("# Tiny")],
+    ["an empty body", () => text("   \n  ")],
+  ])("%s", async (_name, answer) => {
+    for (const kind of ["llms.txt", "llms-full.txt"] as const) {
+      const r = recorder(answer);
+      expect(await fetchLlmsFile(HOST, kind, { fetch: r.fetch, robots: open })).toBeNull();
+    }
+  });
+
+  it("a failed request or a timeout is null, never an error", async () => {
+    const boom: FetchLike = async () => {
+      throw new TypeError("fetch failed");
+    };
+    const aborted: FetchLike = async () => {
+      throw Object.assign(new Error("aborted"), { name: "AbortError" });
+    };
+    expect(await fetchLlmsFile(HOST, "llms.txt", { fetch: boom, robots: open })).toBeNull();
+    expect(await fetchLlmsFile(HOST, "llms-full.txt", { fetch: aborted, robots: open })).toBeNull();
+  });
+});
+
+describe("fetchLlmsFile: size limits (owner decision D10)", () => {
+  it("llms.txt: the first 20,000 characters are used; a body above 256 KB is dropped (unchanged)", async () => {
+    const long = "word ".repeat(10_000); // 50,000 chars
+    expect((await fetchLlmsFile(HOST, "llms.txt", { fetch: recorder(() => text(long)).fetch, robots: open }))?.length).toBeLessThanOrEqual(LLMS_TXT_MAX_CHARS);
+    expect(LLMS_TXT_MAX_CHARS).toBe(20_000);
+    const huge = "x".repeat(256 * 1024 + 1);
+    expect(await fetchLlmsFile(HOST, "llms.txt", { fetch: recorder(() => text(huge)).fetch, robots: open })).toBeNull();
+  });
+
+  it("llms-full.txt: the first 40,000 characters are used", async () => {
+    const long = "word ".repeat(30_000); // 150,000 chars
+    const got = await fetchLlmsFile(HOST, "llms-full.txt", { fetch: recorder(() => text(long)).fetch, robots: open });
+    expect(LLMS_FULL_TXT_MAX_CHARS).toBe(40_000);
+    expect(got).toHaveLength(LLMS_FULL_TXT_MAX_CHARS);
+    expect(got).toBe(long.trim().slice(0, LLMS_FULL_TXT_MAX_CHARS));
+  });
+
+  it("llms-full.txt: at most 1 MB is downloaded; the rest of a huge file is never read", async () => {
+    const chunk = new TextEncoder().encode("a".repeat(64 * 1024));
+    let sent = 0;
+    const total = 5 * 1024 * 1024; // the site offers 5 MB
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent >= total) return controller.close();
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    const got = await fetchLlmsFile(HOST, "llms-full.txt", { fetch: recorder(() => new Response(stream, { status: 200, headers: { "content-type": "text/plain" } })).fetch, robots: open });
+    expect(got).toHaveLength(LLMS_FULL_TXT_MAX_CHARS); // not dropped for being large: cut
+    expect(LLMS_FULL_TXT_MAX_BYTES).toBe(1024 * 1024);
+    expect(sent).toBeLessThan(2 * 1024 * 1024); // far below the 5 MB offered (a stream may read one chunk ahead)
+  });
+});
+
+describe("fetchLlmsFile: time limits (8 s for llms.txt, 15 s for llms-full.txt)", () => {
+  /** A request that never answers until it is aborted. */
+  const hanging: FetchLike = (_url, init) =>
+    new Promise<Response>((_res, rej) => {
+      init?.signal?.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { name: "AbortError" })));
+    });
+
+  it.each([
+    ["llms.txt", 8000],
+    ["llms-full.txt", 15_000],
+  ] as const)("%s gives up after %i ms", async (kind, limit) => {
+    vi.useFakeTimers();
+    let settled = false;
+    const p = fetchLlmsFile(HOST, kind, { fetch: hanging, robots: open }).then((v) => {
+      settled = true;
+      return v;
+    });
+    await vi.advanceTimersByTimeAsync(limit - 1);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(await p).toBeNull();
+  });
+});
+
+describe("fetchLlmsTxt (what Find companies uses): behaviour unchanged", () => {
+  it("reads llms.txt when robots.txt allows it and never when it does not", async () => {
+    const r = recorder(() => text(BODY));
+    expect(await fetchLlmsTxt(HOST, { fetch: r.fetch, robots: open })).toBe(BODY);
+    expect(await fetchLlmsTxt(HOST, { fetch: r.fetch, robots: denyAll })).toBeNull();
+    expect(r.calls).toHaveLength(1);
+  });
+});

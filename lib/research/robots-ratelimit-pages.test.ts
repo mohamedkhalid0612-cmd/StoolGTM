@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createMockRobotsFetch } from "./fetch/mock";
 import { ALL_SITES, type FixtureSite } from "./__fixtures__/sites";
-import { selectCandidatePages, extractMarkdownLinks, baselineUrls } from "./pages";
+import { selectCandidatePages, selectLinkedPages, extractMarkdownLinks, baselineUrls } from "./pages";
 import { DomainRateLimiter, PageBudget, type Clock } from "./rate-limit";
 import { fetchRobotsPolicy, PRODUCT_USER_AGENT } from "./robots";
 
@@ -166,3 +166,63 @@ describe("candidate page selection", () => {
     expect(pages.every((p) => p.startsWith("https://a.example"))).toBe(true);
   });
 });
+
+describe("linked pages from llms.txt / llms-full.txt (CR-013)", () => {
+  const none = new Set<string>();
+
+  it("only the company's own site: other domains, mailto:, javascript: and non-text files are never chosen", () => {
+    const md = [
+      "- [About us](/about-us): who we are",
+      "- [Their docs](https://other.example/docs): not ours",
+      "- [Mail](mailto:info@generic.example)",
+      "- [Script](javascript:alert(1))",
+      "- [Brochure](/files/brochure.pdf)",
+      "- [Logo](/img/logo.png)",
+      "- [Blog on a subdomain](https://blog.generic.example/post-1): same site",
+    ].join("\n");
+    expect(selectLinkedPages("generic.example", [md], none, 10)).toEqual(["https://generic.example/about-us", "https://blog.generic.example/post-1"]);
+  });
+
+  it("resolves relative links against the company's host", () => {
+    expect(selectLinkedPages("generic.example", ["[Team](team/leads) [Home](/)"], none, 10)).toEqual(["https://generic.example/team/leads", "https://generic.example/"]);
+  });
+
+  it("links about the usual topics come first, the rest follow in file order", () => {
+    const md = ["[Alpha](/alpha)", "[Pricing](/pricing)", "[Our services](/x1)", "[Zeta](/careers-info)", "[Beta](/beta)"].join("\n");
+    expect(selectLinkedPages("generic.example", [md], none, 10)).toEqual([
+      "https://generic.example/x1", // text "services"
+      "https://generic.example/careers-info", // path "career"
+      "https://generic.example/alpha",
+      "https://generic.example/pricing",
+      "https://generic.example/beta",
+    ]);
+  });
+
+  it("never returns a page that was already attempted (any spelling: slash, query, fragment) or one twice", () => {
+    const md = ["[Home](/)", "[About](/about)", "[About again](/about/#team)", "[News](/news?page=2)", "[Contact](/contact)", "[Contact](/contact)"].join("\n");
+    const attempted = new Set(["https://generic.example/", "https://generic.example/about", "https://generic.example/news"]);
+    expect(selectLinkedPages("generic.example", [md], attempted, 10)).toEqual(["https://generic.example/contact"]);
+  });
+
+  it("an llms file's own address is not a linked page once it is in the attempted set", () => {
+    const attempted = new Set(["https://generic.example/llms.txt", "https://generic.example/llms-full.txt"]);
+    expect(selectLinkedPages("generic.example", ["[Full](/llms-full.txt) [Index](/llms.txt) [About](/about-us)"], attempted, 10)).toEqual(["https://generic.example/about-us"]);
+  });
+
+  it("reads several texts and de-duplicates across them", () => {
+    expect(selectLinkedPages("generic.example", ["[About](/about-us)", "[About](/about-us) [Team](/team)"], none, 10)).toEqual(["https://generic.example/about-us", "https://generic.example/team"]);
+  });
+
+  it("returns at most what is left of the page budget, and nothing when none is left (hard cap 10)", () => {
+    const md = Array.from({ length: 30 }, (_, i) => `[Page ${i}](/p${i})`).join("\n");
+    expect(selectLinkedPages("generic.example", [md], none, 3)).toHaveLength(3);
+    expect(selectLinkedPages("generic.example", [md], none, 99)).toHaveLength(10);
+    expect(selectLinkedPages("generic.example", [md], none, 0)).toEqual([]);
+    expect(selectLinkedPages("generic.example", [md], none, -4)).toEqual([]);
+  });
+
+  it("a host that is not a website name gives nothing", () => {
+    expect(selectLinkedPages("localhost", ["[About](/about-us)"], none, 5)).toEqual([]);
+  });
+});
+

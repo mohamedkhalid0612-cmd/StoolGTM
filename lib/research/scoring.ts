@@ -189,6 +189,16 @@ function signalCriterion(id: "C3_expansion" | "C4_hiring", signal: "expansion" |
   return { id, result: "UNKNOWN", fact_ids: [], explanation: why, basis: "NONE" };
 }
 
+/**
+ * How many usable verified facts these findings give: the SAME count `computeScore` uses for the "fewer than 2" rule
+ * (freshness applied, conflicts marked, contact details excluded). `today` is a calendar day, `YYYY-MM-DD`.
+ * Used by the research pipeline to decide whether the llms.txt fallback is needed (CR-013); it changes no scoring rule.
+ */
+export function countUsableFacts(findings: Finding[], today: string, freshnessMonths: number): number {
+  const day = new Date(`${today}T00:00:00Z`);
+  return markConflicts(applyFreshness(findings, day, freshnessMonths), factValue).filter(isUsable).length;
+}
+
 export function computeScore(input: ScoringInput): ScoringOutcome {
   const today = new Date(`${input.today}T00:00:00Z`);
   const findings = markConflicts(applyFreshness(input.findings, today, input.icp.freshness_months), factValue);

@@ -19,6 +19,7 @@
 import { HOMEPAGE_CHECKS_PER_RUN } from "@/lib/contracts";
 import { getRegistrableDomain, hostOf } from "@/lib/research/domain";
 import { createFirecrawlFetcher, FIRECRAWL_SCRAPE_URL, ResearchFetchError, type PageFetcher } from "@/lib/research/fetch/firecrawl";
+import { createScrapePacer, type ScrapePacer } from "@/lib/research/fetch/pacer";
 import { DomainRateLimiter, systemClock, type Clock } from "@/lib/research/rate-limit";
 import { fetchLlmsTxt } from "@/lib/research/llms";
 import { fetchRobotsPolicy, type FetchLike, type RobotsPolicy } from "@/lib/research/robots";
@@ -57,6 +58,8 @@ export interface DiscoveryPageReaderOptions {
   fetchFullPage?: PageFetcher;
   /** The plan's Firecrawl allowance, scrapes per rolling minute (the real account allows 10: with more, every extra call is a 429). Default: no limit (tests). */
   scrapesPerMinute?: number;
+  /** The server's shared Firecrawl allowance (research uses the same one). When set, it replaces `scrapesPerMinute`. */
+  pacer?: ScrapePacer;
 }
 
 export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageReader {
@@ -65,18 +68,9 @@ export function createDiscoveryPageReader(o: DiscoveryPageReaderOptions): PageRe
   const max = Math.min(o.maxReads ?? HOMEPAGE_CHECKS_PER_RUN, HOMEPAGE_CHECKS_PER_RUN);
   const assertPublic = o.assertPublic ?? assertPublicHost;
   const fetchPage = o.fetchPage ?? createFirecrawlFetcher({ apiKey: o.apiKey, fetch: o.fetch, ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}) });
-  const perMinute = o.scrapesPerMinute && o.scrapesPerMinute > 0 ? Math.floor(o.scrapesPerMinute) : Infinity;
-  const sent: number[] = []; // when each Firecrawl scrape was sent, for the rolling minute
-  const waitForAllowance = async (): Promise<void> => {
-    if (perMinute === Infinity) return;
-    for (;;) {
-      const now = clock.now();
-      while (sent.length > 0 && now - sent[0]! >= 60_000) sent.shift();
-      if (sent.length < perMinute) break;
-      await clock.sleep(Math.max(250, 60_000 - (now - sent[0]!) + 100));
-    }
-    sent.push(clock.now());
-  };
+  // The plan's rolling-minute allowance: the server's shared pacer when given (research uses the same one, CR-013), else this reader's own window (tests).
+  const pacer = o.pacer ?? createScrapePacer(o.scrapesPerMinute, clock);
+  const waitForAllowance = (): Promise<void> => pacer.acquire();
   const fetchFull = o.fetchFullPage ?? (o.fetchPage ? o.fetchPage : createFirecrawlFetcher({ apiKey: o.apiKey, fetch: o.fetch, fullPage: true, ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}) }));
   let reads = 0;
   let extraReads = 0;

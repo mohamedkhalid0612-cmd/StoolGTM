@@ -7,6 +7,7 @@ import type { ReachabilityEstimator } from "../research/discovery/contact";
 import { layaEstimatorFromEnv } from "./laya-client";
 import type { IcpSignal, LeadGenContext } from "@/lib/contracts";
 import { createDiscoveryPageReader, type PageReader } from "./discovery-page-reader";
+import { sharedFirecrawlPacer } from "./firecrawl-pacer";
 import { DiscoveryError, type DiscoveryErrorCode } from "@/lib/research/discovery/errors";
 import { resolveDiscoverySearch, type DiscoverySearch } from "@/lib/research/discovery/provider";
 import { runDiscovery, type DiscoveryOutcome } from "@/lib/research/discovery/run";
@@ -57,9 +58,9 @@ export function pageReaderForRun(env: Record<string, string | undefined> = proce
   if ((env.DISCOVERY_PROVIDER ?? "").trim().toLowerCase() === "mock") return createMockPageReader(); // the mock provider has mock homepages (the search provider guard already refused the mock in production)
   const key = (env.FIRECRAWL_API_KEY ?? "").trim();
   if ((env.DISCOVERY_PROVIDER ?? "").trim().toLowerCase() !== "firecrawl" || env.DISCOVERY_ALLOW_REAL !== "1" || !key) return undefined;
-  // the Firecrawl plan allows 10 scrapes a minute (a real run showed 429 after the 10th); FIRECRAWL_SCRAPES_PER_MINUTE follows a bigger plan
-  const perMinute = Number(env.FIRECRAWL_SCRAPES_PER_MINUTE) > 0 ? Number(env.FIRECRAWL_SCRAPES_PER_MINUTE) : 10;
-  return createDiscoveryPageReader({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit), scrapesPerMinute: perMinute });
+  // the Firecrawl plan allows 10 scrapes a minute (a real run showed 429 after the 10th); FIRECRAWL_SCRAPES_PER_MINUTE follows a bigger plan.
+  // CR-013: the allowance is the server's shared one, so company research (which reads through the same account) and this reader take turns.
+  return createDiscoveryPageReader({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit), pacer: sharedFirecrawlPacer(env) });
 }
 
 /** `ownDomains`: the client's own website (the organization's saved address): its domain never reaches the shortlist. */

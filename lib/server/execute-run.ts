@@ -13,10 +13,12 @@ import { createQueueBatchExtractor } from "@/lib/ai/queue-extractor";
 import { createMockExtractor, FIXTURE_PROPOSALS } from "@/lib/ai/mock";
 import { createFirecrawlFetcher, type PageFetcher } from "@/lib/research/fetch/firecrawl";
 import { createMockPageFetcher, createMockRobotsFetch } from "@/lib/research/fetch/mock";
+import { withScrapePacing } from "@/lib/research/fetch/pacer";
 import { systemClock, type Clock } from "@/lib/research/rate-limit";
 import type { FetchLike } from "@/lib/research/robots";
 import { executeRun as realExecuteRun } from "@/lib/research/run-executor";
 import { ApiError } from "./errors";
+import { sharedFirecrawlPacer } from "./firecrawl-pacer";
 import { withMentions } from "./mentions-step";
 
 /** What the executor needs besides the store: the page reader, the robots reader and the clock (and, from M4, an extractor). */
@@ -112,9 +114,12 @@ export function resolveRunDeps(env: Record<string, string | undefined> = process
   if (!key) throw new ApiError("AI_NOT_CONFIGURED", "Reading websites is not set up on this server yet. The administrator needs to add the website reader key.");
   const extractor = resolveExtractor(env);
   const batch = resolveBatchExtractor(env);
+  // CR-013: every Firecrawl scrape takes a slot from the plan's rolling-minute allowance (shared with Find companies) and a 429 from Firecrawl itself
+  // is retried once after a minute, so several runs started together wait for each other instead of ending "Unreachable".
+  const pacer = sharedFirecrawlPacer(env);
   return {
-    fetchPage: createFirecrawlFetcher({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit) }),
-    fetchFullPage: createFirecrawlFetcher({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit), fullPage: true }),
+    fetchPage: withScrapePacing(createFirecrawlFetcher({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit) }), pacer, systemClock),
+    fetchFullPage: withScrapePacing(createFirecrawlFetcher({ apiKey: key, fetch: (input, init) => fetch(input, init as RequestInit), fullPage: true }), pacer, systemClock),
     fetchRobots: ((input, init) => fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(10_000) })) as FetchLike,
     clock: systemClock,
     ...(extractor ? { extractor } : {}),

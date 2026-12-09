@@ -13,6 +13,9 @@
  *   redirect to another registrable domain, or body > 512 KiB (RFC minimum parse size) -> disallow all
  * A disallow-all policy means ZERO pages are fetched and the company status is RESTRICTED with a
  * ROBOTS_DISALLOWED warning. Allowed paths are still fetched minimally: robots.txt is not permission (§13.2).
+ * CR-013 (owner decision 2026-12-09): the pipeline's llms.txt / llms-full.txt fallback may still ask for those two files (and the same-site pages
+ * they link to) when robots.txt was BLOCKED (401/403/429) or UNREACHABLE (timeout, 5xx): its rules are unknown there. Never for INVALID, never
+ * after a connection failure, and a readable robots.txt that forbids a file is always obeyed. `allowAll` is exported for that second fetcher.
  */
 import robotsParser from "robots-parser";
 import { isSameSite } from "./domain";
@@ -49,7 +52,7 @@ const denyAll = (outcome: RobotsOutcome, detail: string): RobotsPolicy => ({
   detail,
 });
 
-const allowAll = (outcome: RobotsOutcome): RobotsPolicy => ({
+export const allowAll = (outcome: RobotsOutcome): RobotsPolicy => ({
   outcome,
   disallowAll: false,
   isAllowed: () => true,

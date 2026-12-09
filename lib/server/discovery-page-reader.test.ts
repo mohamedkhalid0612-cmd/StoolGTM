@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { PAGE_TEXT_MAX, createDiscoveryPageReader } from "./discovery-page-reader";
 import { FIRECRAWL_SCRAPE_URL, ResearchFetchError } from "@/lib/research/fetch/firecrawl";
+import { createScrapePacer } from "@/lib/research/fetch/pacer";
 import type { FetchLike } from "@/lib/research/robots";
 import type { Clock } from "@/lib/research/rate-limit";
 
@@ -131,6 +132,28 @@ describe("homepage reader", () => {
     const before = t;
     expect("text" in (await flaky.read("https://flaky.example"))).toBe(true);
     expect(t - before).toBeGreaterThanOrEqual(30_000);
+  });
+
+  it("CR-013: readers given the SAME pacer share one Firecrawl allowance (research and Find companies take turns); the pacer wins over scrapesPerMinute", async () => {
+    let t = 0;
+    const clock: Clock = { now: () => t, sleep: async (ms) => void (t += ms) };
+    const times: number[] = [];
+    const inner = stub().fetchLike;
+    const fetchLike: FetchLike = async (input, init) => {
+      if (input === FIRECRAWL_SCRAPE_URL) times.push(t);
+      return inner(input, init);
+    };
+    const pacer = createScrapePacer(2, clock);
+    const mk = (extra: Partial<Parameters<typeof createDiscoveryPageReader>[0]> = {}) =>
+      createDiscoveryPageReader({ apiKey: "k", fetch: fetchLike, clock, assertPublic: async () => undefined, pacer, ...extra });
+    const a = mk();
+    const b = mk({ scrapesPerMinute: 100 }); // ignored: the shared pacer decides
+    await a.read("https://one.example");
+    await b.read("https://two.example");
+    await a.read("https://three.example");
+    expect(times).toHaveLength(3);
+    expect(times[1]! - times[0]!).toBeLessThan(60_000); // two slots were free
+    expect(times[2]! - times[0]!).toBeGreaterThanOrEqual(60_000); // the third, from the other reader, waits for the minute to pass
   });
 
   it("readFull asks Firecrawl for the whole page (header and footer); read keeps the main content only", async () => {

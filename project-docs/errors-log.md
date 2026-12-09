@@ -62,6 +62,8 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | ERR-CO-054 | Six companies shown "Site not reachable" in the same minute although every site answers (one network failure was final) | Research pipeline | #research #network #retry |
 | ERR-CO-053 | Run ended RESEARCHED with no findings: extraction not enabled, restart missed STOOL_ALLOW_DEV_PROVIDERS | Process / deploy | #process #env #extraction |
 | ERR-CO-052 | A merge replaced the Discover polish (summary infographic, filter tiles) with an inline rewrite; owner's UI "disappeared" | Frontend merge | #merge #ui |
+| ERR-CO-055 | "Site not reachable" for six companies was our own Firecrawl rate limit (API 429), and the llms.txt fallback never ran on failed reads; corrects ERR-CO-054 | Research pipeline | #research #firecrawl #rate-limit #llms #false-negative |
+| ERR-CO-056 | Test edit script with a non-raw Python string turned backslash-n into real newlines again (fourth time); caught by the test run | Process | #process #python |
 | ERR-CO-017 | Invited member cannot resolve own membership | RLS bootstrap lookup | #rls |
 | ERR-CO-012 | `403` on Actions / check-runs / status API | GitHub token scope | #github #ci #token |
 | ERR-CO-011 | `TS2307 Cannot find module 'npm:...'` / `TS2304 Cannot find name 'Deno'` | Typecheck of Edge Functions | #typescript #deno |
@@ -802,6 +804,7 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | Not verified from the run logs (the log table was not readable with the key used). Six runs failing in one minute and all sites fine afterwards points to a temporary network failure on our side. The pipeline treated the first network-level failure of robots.txt as final: it tried only the twin name once, with no pause. UNREACHABLE is not a robots.txt block. |
 | Fix | `lib/research/pipeline.ts`: when both names fail at network level, wait 3 s and try both once more before UNREACHABLE. A robots.txt timeout or 5xx still means "disallow all" (PRD rule, existing test). Test added in `pipeline.test.ts`. |
 | Prevention | Never report a site as unreachable after a single failed attempt. The six companies keep the old status until researched again. |
+| Correction (2026-12-09) | The root cause above was a guess and it was wrong: the six runs were stopped by our own Firecrawl rate limit (API answer 429), not by a network failure. See ERR-CO-055. The retry described here is harmless but does not address that cause. |
 
 ### ERR-CO-053: Run finished RESEARCHED with no findings: extraction not enabled (restart missing STOOL_ALLOW_DEV_PROVIDERS)
 | Field | Value |
@@ -826,6 +829,30 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | Commit 97818d7 (pacing change) deleted `SearchSummary.tsx` and `CriteriaFilter.tsx` and rewrote `DiscoverView.tsx` inline while resolving an earlier merge; nothing compared the result with the FE branch. |
 | Fix | Restored the FE branch files and re-applied the contact panel, spinner and llms label on top; the infographic and contact panel also show on the confirmed page. |
 | Prevention | After merging an FE branch, diff `components/` and `lib/ui/` against the FE branch tip; only the intended additions may differ. |
+
+### ERR-CO-055: "Site not reachable" for six companies was our own Firecrawl rate limit, and the llms.txt fallback never ran on failed reads (corrects ERR-CO-054)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-013 |
+| Reported by | Owner (asked for the research part to be fixed); found by the coordinator's read-only investigation (Phase 1) |
+| Tags | #research #firecrawl #rate-limit #llms #false-negative |
+| Symptom | The six "Site not reachable" companies of ERR-CO-054. Also seen: a site that blocked us after some pages were read ended Restricted although the pages already read held facts; a site whose pages gave too little evidence ended No evidence; no run ever used llms.txt. |
+| Root cause | (1) All seven runs of 2026-12-03 started within 15 seconds (confirming a shortlist starts every accepted company at once). robots.txt answered 200 for each; after the first page read, Firecrawl answered 429, the plan's limit of 10 scrapes a minute. `lib/research/fetch/firecrawl.ts` maps an API-level 429 to FETCH_FAILED (our account, not retried) and two failures in a row end the run UNREACHABLE. The per-minute pacing existed only in Find companies. The "temporary network failure" of ERR-CO-054 was a guess; that entry itself said the cause was not verified from the run logs. (2) The llms.txt fallback (pipeline step 7b) started only when nothing was read AND robots.txt forbade every page or the first page was blocked. It did not start after failed reads, a refused or unreadable robots.txt, a block after some pages, or too little evidence; llms-full.txt and the links in llms.txt were never used; a skipped or failed attempt was not logged. |
+| Fix | CR-013: one shared Firecrawl pacer for research and Find companies (`lib/research/fetch/pacer.ts`, `lib/server/firecrawl-pacer.ts`) with one retry after a Firecrawl 429; the fallback now also covers failed reads, a refused or unreadable robots.txt, a block partway and too little evidence, with both llms files and the pages they link to. Offline tests on mocked sites (`pipeline.test.ts`, `llms.test.ts`, `fetch/pacer.test.ts`, `lib/server/research-llms-fallback-join.test.ts`). |
+| Prevention | Read the run log of a failed run before naming a cause, and write "not verified" next to a guess (ERR-CO-048). Every reader that calls Firecrawl takes its slots from `lib/server/firecrawl-pacer.ts`. The six companies keep their old status until researched again. |
+
+### ERR-CO-056: A test edit script turned backslash-n into real newlines again (fourth time)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-013 |
+| Reported by | Coordinator (caught by the first test run: `PARSE_ERROR Unterminated string`) |
+| Tags | #process #python |
+| Symptom | `lib/research/robots-ratelimit-pages.test.ts` did not parse after tests were appended with a Python heredoc: four `.join("\n")` calls had been split across lines. |
+| Root cause | Repeat of ERR-CO-049 (and ERR-CO-018, ERR-CO-019, ERR-CO-035): `\\n` inside a heredoc Python string reached the file as a real newline. I used the heredoc although ERR-CO-049 says not to. |
+| Fix | Rejoined the four lines with a small script written to a file that builds the backslash with `chr(92)`; the file then parsed and its tests ran. |
+| Prevention | As ERR-CO-049: write test code with the Write or Edit tool; if a script must insert code, put the code in a file and read it, and run the tests straight after. |
 
 ## Frontend (ERR-FE-xxx)
 

@@ -76,6 +76,48 @@ export function selectCandidatePages(domain: string, homeMarkdown?: string, max:
   return result;
 }
 
+/**
+ * Pages that the company's own llms.txt / llms-full.txt link to (CR-013). Same site only (never another registrable domain), no non-text files,
+ * never a page that was already attempted, at most `remaining` (what is left of the 10-page limit).
+ * Links whose text or path suggests the usual topics (KEYWORDS above) come first; the others follow in file order.
+ * `attempted` holds URLs in any form (query and fragment are ignored when comparing).
+ */
+export function selectLinkedPages(domain: string, texts: string[], attempted: ReadonlySet<string>, remaining: number): string[] {
+  const cap = Math.max(0, Math.min(Math.floor(remaining), MAX_PAGES_PER_COMPANY));
+  if (cap === 0 || !getRegistrableDomain(domain)) return [];
+  const base = `https://${domain}/`;
+  const done = new Set<string>();
+  for (const a of attempted) {
+    try {
+      done.add(canonical(new URL(a)));
+    } catch {
+      /* not a URL: cannot match a link */
+    }
+  }
+  const preferred: string[] = [];
+  const others: string[] = [];
+  for (const text of texts) {
+    for (const link of extractMarkdownLinks(text, base)) {
+      let u: URL;
+      try {
+        u = new URL(link.url);
+      } catch {
+        continue;
+      }
+      if (u.protocol !== "https:" && u.protocol !== "http:") continue;
+      if (!isSameSite(u.hostname, domain)) continue; // never other domains
+      if (SKIP_EXT.test(u.pathname)) continue;
+      u.hash = "";
+      u.search = "";
+      const key = canonical(u);
+      if (done.has(key)) continue;
+      done.add(key);
+      (KEYWORDS.test(link.text) || KEYWORDS.test(u.pathname) ? preferred : others).push(u.toString());
+    }
+  }
+  return [...preferred, ...others].slice(0, cap);
+}
+
 function safePath(url: string): string {
   try {
     return new URL(url).pathname;

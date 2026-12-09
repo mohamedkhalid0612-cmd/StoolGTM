@@ -32,12 +32,13 @@ import { isSameSite, normalizeDomain } from "./domain";
 import { ResearchFetchError, type PageFetcher } from "./fetch/firecrawl";
 import { createPoliteFetcher } from "./fetch/polite";
 import { injectionWarning, type ResearchWarning } from "./injection";
-import { selectCandidatePages } from "./pages";
+import { selectCandidatePages, selectLinkedPages } from "./pages";
 import { DomainRateLimiter, PageBudget, MAX_PAGES_PER_COMPANY, type Clock } from "./rate-limit";
 import { extractContactDetails, type ContactDetail } from "./contact-details";
-import { fetchLlmsTxt, llmsTxtUrl } from "./llms";
-import { fetchRobotsPolicy, type FetchLike } from "./robots";
+import { fetchLlmsFile, llmsFileUrl, type LlmsFileKind } from "./llms";
+import { allowAll, fetchRobotsPolicy, type FetchLike } from "./robots";
 import { markNameConflict } from "./names";
+import { countUsableFacts } from "./scoring";
 import { markConflicts } from "./verify";
 
 /** Statuses a caller may pass in `blocked` (the gate check itself is the caller's job). */
@@ -237,12 +238,18 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
       addWarning({ code: "SITE_INACCESSIBLE" });
       return finish("UNREACHABLE", true, ids);
     }
+    // CR-013 (owner decision 2026-12-09): a robots.txt that was REFUSED (401/403/429) or could not be read (timeout, 5xx) leaves the site's rules
+    // unknown. No page is read the normal way then (as before), but the site's own llms.txt / llms-full.txt, and the pages they link to, may still
+    // be asked for (the fallback below). An INVALID robots.txt (redirect to another site, too large) and a connection failure stay as they were.
+    let robotsUnknown = false;
     if (robots.disallowAll) {
       emit({ step: "robots", outcome: "stopped", code: robots.outcome, event: "ROBOTS_DISALLOWED", url: robotsUrl, httpStatus: robots.httpStatus });
       addWarning({ code: "ROBOTS_DISALLOWED" });
-      return finish("RESTRICTED", false, ids);
+      if (robots.outcome !== "BLOCKED" && robots.outcome !== "UNREACHABLE") return finish("RESTRICTED", false, ids);
+      robotsUnknown = true;
+    } else {
+      emit({ step: "robots", outcome: "ok", code: robots.outcome, url: robotsUrl, httpStatus: robots.httpStatus });
     }
-    emit({ step: "robots", outcome: "ok", code: robots.outcome, url: robotsUrl, httpStatus: robots.httpStatus });
 
     // 4-5. Page choice and polite fetch. The home page comes first because its links refine the list.
     const budget = new PageBudget(input.limits.max_pages);
@@ -256,12 +263,22 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
       fetchPage: counting,
       isCancelled: deps.isCancelled,
     });
+    // Pages linked from llms.txt / llms-full.txt when robots.txt could not be used (robotsUnknown): the same guards (own site, page budget,
+    // 1 request a second, cancel check), only without robots rules to apply because there are none to read.
+    const politeUnknownRobots = createPoliteFetcher({
+      allowedDomain: host,
+      robots: allowAll("NO_ROBOTS_FILE"),
+      limiter,
+      budget,
+      fetchPage: counting,
+      isCancelled: deps.isCancelled,
+    });
 
     const attempted = new Set<string>();
-    let queue = selectCandidatePages(host, undefined, budget.max);
-    emit({ step: "page_choice", outcome: "ok", count: queue.length });
+    let queue = robotsUnknown ? [] : selectCandidatePages(host, undefined, budget.max);
+    if (!robotsUnknown) emit({ step: "page_choice", outcome: "ok", count: queue.length });
     // `Disallow: /` is a rule set, not a disallow-all policy: if robots forbids every candidate page, stop before any request.
-    // The only thing that can still be read then is the site's own llms.txt, and only if robots.txt allows that exact URL (see ./llms).
+    // The only things that can still be read then are the site's own llms.txt / llms-full.txt, and only if robots.txt allows those exact URLs (see ./llms).
     let allDisallowed = false;
     if (queue.length > 0 && queue.every((u) => !robots.isAllowed(u))) {
       emit({ step: "robots", outcome: "stopped", code: "ALL_PAGES_DISALLOWED", event: "ROBOTS_DISALLOWED" });
@@ -419,18 +436,127 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
       await processText(url, label, page.finalUrl || url, page.markdown);
     }
 
-    // 7b. llms.txt fallback (owner request 2026-12-03): only when NOTHING could be read because robots.txt forbids every page or the site blocks
-    // automated reading (403/429/401, captcha, login wall). Never after a redirect to another site. robots.txt must allow /llms.txt itself.
-    const blockedByRobots = allDisallowed && pagesRead === 0;
-    const blockedBySite = pagesRead === 0 && stop !== null && stop.status === "RESTRICTED" && blockedCode === "RESTRICTED";
-    if (blockedByRobots || blockedBySite) {
-      const text = await fetchLlmsTxt(host, { fetch: deps.fetchRobots, robots });
-      if (text !== null) {
+    // 7b. llms.txt / llms-full.txt fallback (owner requests 2026-12-03 and 2026-12-09, CR-010 and CR-013). The same steps for every website.
+    // It asks for the site's own llms.txt and llms-full.txt (plain text published for AI readers), then reads the same-site pages they link to
+    // within what is left of the 10-page limit. Everything it reads goes through the normal steps (contact details by code, injection scan,
+    // extraction, quote check, labels, scoring). It never works around a block: it starts only
+    //   T1: nothing could be read because robots.txt forbids every page, robots.txt could not be used (refused or unreadable), or the site blocked us;
+    //   T2: nothing could be read because the reads failed;
+    //   T3: reading stopped partway (the site blocked us, or reads kept failing after some pages were read);
+    //   T4: (below, after extraction) the pages gave fewer than 2 usable verified facts.
+    // Never after a cancel, a redirect to another site or a failed extraction, and never for an INVALID robots.txt or a connection failure.
+    let fallbackTried = false;
+    /** Source URLs of every text the fallback read (the files and the pages they link to). */
+    const fallbackUrls = new Set<string>();
+    /** What the run was before the fallback read anything (a block or unreachable site); it comes back when the fallback gave no usable fact. */
+    let originalStop = null as { status: CompanyStatus; retryable: boolean } | null;
+
+    /** Returns how many texts the fallback read. Changes `stop` only for a cancel or a failed extraction (never for what the files or links do). */
+    const runLlmsFallback = async (): Promise<number> => {
+      const cancelled = async (): Promise<boolean> => Boolean(deps.isCancelled && (await deps.isCancelled()));
+      // The run may already carry a stop (the block or the failed reads that started the fallback). Only a stop set DURING the fallback (a cancel,
+      // a failed extraction) ends it early.
+      const stopAtStart = stop;
+      const stoppedHere = (): boolean => stop !== stopAtStart;
+      const texts: string[] = [];
+      let read = 0;
+      for (const kind of ["llms.txt", "llms-full.txt"] as LlmsFileKind[]) {
+        if (await cancelled()) {
+          emit({ step: "cancel_check", outcome: "stopped", code: "CANCELLED" });
+          stop = { status: "CANCELLED", retryable: false };
+          return read;
+        }
+        await limiter.acquire(host); // the same 1 request a second per site as every page
+        if (await cancelled()) {
+          emit({ step: "cancel_check", outcome: "stopped", code: "CANCELLED" });
+          stop = { status: "CANCELLED", retryable: false };
+          return read;
+        }
+        const url = llmsFileUrl(host, kind);
+        attempted.add(url);
+        const text = await fetchLlmsFile(host, kind, { fetch: deps.fetchRobots, robots, robotsUnknown });
+        if (text === null) continue;
+        read += 1;
         pagesRead += 1;
-        stop = null;
-        emit({ step: "fetch", outcome: "ok", page: `${host}/llms.txt`, url: llmsTxtUrl(host), code: "LLMS_TXT_FALLBACK", httpStatus: 200 });
-        await processText(llmsTxtUrl(host), `${host}/llms.txt`, llmsTxtUrl(host), text);
-      } else if (blockedByRobots) {
+        fallbackUrls.add(url);
+        texts.push(text);
+        emit({ step: "fetch", outcome: "ok", page: `${host}/${kind}`, url, code: kind === "llms.txt" ? "LLMS_TXT_FALLBACK" : "LLMS_FULL_TXT_FALLBACK", httpStatus: 200 });
+        await processText(url, `${host}/${kind}`, url, text);
+        if (stoppedHere()) return read; // extraction failed or was cancelled: read nothing more
+      }
+      if (read === 0) return 0;
+
+      // The pages the files link to: same site only, within the page limit, robots.txt obeyed per page (unless it could not be used at all).
+      const fetcher = robotsUnknown ? politeUnknownRobots : polite;
+      let failedInARow = 0;
+      for (const url of selectLinkedPages(host, texts, attempted, budget.remaining)) {
+        if (stoppedHere()) break;
+        if (attempted.has(url)) continue;
+        attempted.add(url);
+        const label = logPage(url);
+        const base = { page: label, url: logUrl(url) };
+        const started = deps.clock.now();
+        const took = (): number => Math.max(0, deps.clock.now() - started);
+        let page;
+        try {
+          page = await fetcher(url);
+          pagesFetched += 1;
+          failedInARow = 0;
+        } catch (e) {
+          if (!(e instanceof ResearchFetchError)) throw e;
+          if (e.code === "CANCELLED") {
+            emit({ step: "fetch", outcome: "stopped", ...base, code: "CANCELLED" });
+            stop = { status: "CANCELLED", retryable: false };
+            break;
+          }
+          if (e.code === "RESTRICTED") {
+            emit({ step: "fetch", outcome: "stopped", ...base, code: "RESTRICTED", event: "SITE_INACCESSIBLE", httpStatus: e.details.status, ms: took(), retries: e.details.retries ?? 0 });
+            break; // the site blocks us: no more linked pages
+          }
+          if (e.code === "DOMAIN_REDIRECT") {
+            emit({ step: "fetch", outcome: "stopped", ...base, code: "DOMAIN_REDIRECT", event: "DOMAIN_REDIRECT_BLOCKED", httpStatus: e.details.status, ms: took(), retries: e.details.retries ?? 0, redirectHost: e.details.finalUrl ? hostOnly(e.details.finalUrl) : undefined });
+            break;
+          }
+          if (e.code === "FETCH_FAILED") {
+            failedInARow += 1;
+            emit({ step: "fetch", outcome: "error", ...base, code: "FETCH_FAILED", event: "SITE_INACCESSIBLE", httpStatus: e.details.status, ms: took(), retries: e.details.retries ?? 0 });
+            if (failedInARow >= maxFailures) break;
+            continue;
+          }
+          if (e.code === "BUDGET_EXHAUSTED") {
+            emit({ step: "fetch", outcome: "stopped", ...base, code: "BUDGET_EXHAUSTED" });
+            break;
+          }
+          emit({ step: "fetch", outcome: "skipped", ...base, code: e.code, event: e.code === "ROBOTS_DISALLOWED" ? "ROBOTS_DISALLOWED" : undefined });
+          continue;
+        }
+        if (page.status === 404 || page.markdown.trim() === "") {
+          emit({ step: "fetch", outcome: "skipped", ...base, code: "EMPTY_OR_404", httpStatus: page.status, ms: took(), retries: page.retries ?? 0 });
+          continue;
+        }
+        pagesRead += 1;
+        read += 1;
+        fallbackUrls.add(url);
+        emit({ step: "fetch", outcome: "ok", ...base, httpStatus: page.status, ms: took(), retries: page.retries ?? 0 });
+        await processText(url, label, page.finalUrl || url, page.markdown);
+      }
+      return read;
+    };
+
+    const blockedByRobots = allDisallowed && pagesRead === 0;
+    const stoppedBySiteBlock = stop !== null && stop.status === "RESTRICTED" && blockedCode === "RESTRICTED"; // a block, not a redirect to another site
+    const stoppedByFailures = stop !== null && (stop.status === "UNREACHABLE" || stop.status === "RESEARCHED"); // the consecutive failed reads limit
+    const readsFailed = pagesRead === 0 && fetchFailures > 0;
+    const hardStop = stop !== null && !stoppedBySiteBlock && !stoppedByFailures; // cancelled, redirect to another site, failed extraction
+    if (!hardStop && (robotsUnknown || blockedByRobots || stoppedBySiteBlock || stoppedByFailures || readsFailed)) {
+      fallbackTried = true;
+      const resultBefore = robotsUnknown || blockedByRobots ? { status: "RESTRICTED" as CompanyStatus, retryable: false } : stop !== null && stop.status !== "RESEARCHED" ? stop : readsFailed ? { status: "UNREACHABLE" as CompanyStatus, retryable: true } : null;
+      const stopBefore = stop;
+      const read = await runLlmsFallback();
+      if (read > 0) {
+        originalStop = resultBefore;
+        if (stop === stopBefore) stop = null; // the block or the failed reads no longer end the run: the evidence decides (it may come back below)
+      } else if ((robotsUnknown || blockedByRobots) && stop === stopBefore) {
         return finish("RESTRICTED", false, ids);
       }
     }
@@ -453,9 +579,10 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
       }
     }
 
-    // 8b. Batch extraction (development queue): one request for every page read, only when the reading itself ended normally.
-    const readNormally = stop === null || stop.status === "RESEARCHED";
-    if (deps.batchExtractor && ai && batchPages.length > 0 && readNormally) {
+    // 8b. Batch extraction (development queue): one request for the pages read, only when the reading itself ended normally.
+    // (CR-013: the same code, now a function, so the T4 fallback below can ask once more for the texts it reads.)
+    const runBatch = async (pages: typeof batchPages): Promise<void> => {
+      if (!deps.batchExtractor || !ai || pages.length === 0) return;
       const now = new Date(deps.clock.now());
       try {
         const answers = await deps.batchExtractor.extractBatch(
@@ -463,12 +590,12 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
             companyName: input.company.name,
             criteria: input.icp.criteria,
             today: now.toISOString().slice(0, 10),
-            pages: batchPages.map((p) => ({ pageUrl: p.url, pageText: p.markdown })),
+            pages: pages.map((p) => ({ pageUrl: p.url, pageText: p.markdown })),
             meta: { orgId: input.org_id, runId: input.run_id, domain: host },
           },
-          { isCancelled: deps.isCancelled, onAwaiting: () => emit({ step: "awaiting_ai", outcome: "ok", code: "awaiting_ai", count: batchPages.length }) },
+          { isCancelled: deps.isCancelled, onAwaiting: () => emit({ step: "awaiting_ai", outcome: "ok", code: "awaiting_ai", count: pages.length }) },
         );
-        for (const p of batchPages) {
+        for (const p of pages) {
           // A normal stop (reading ended early after consecutive failures, `RESEARCHED`) still verifies the answers of the pages that WERE read: only a real stop (cancelled, restricted, failed) skips them (found by the first real research run, 2026-12-02).
           if (stop && stop.status !== "RESEARCHED") break;
           try {
@@ -484,6 +611,17 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
       } catch (e) {
         extractionFailed("", e);
       }
+    };
+    const readNormally = (): boolean => stop === null || stop.status === "RESEARCHED";
+    if (readNormally()) await runBatch(batchPages);
+
+    // 8c. T4: the pages were read but gave fewer than 2 usable verified facts (the rule behind NO_EVIDENCE). Same fallback, once, and only when nothing
+    // stopped the run. The texts it reads are extracted like any page (a second batch request in development), then the evidence decides as usual.
+    if (!options.skipExtraction && ai && !fallbackTried && readNormally() && countUsableFacts(findings, new Date(deps.clock.now()).toISOString().slice(0, 10), input.icp.freshness_months) < 2) {
+      fallbackTried = true;
+      const batchedBefore = batchPages.length;
+      await runLlmsFallback();
+      if (readNormally()) await runBatch(batchPages.slice(batchedBefore));
     }
 
     // 9. Cross-page conflicts over ALL findings of the company.
@@ -492,6 +630,14 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
     findings.length = 0;
     findings.push(...finalFindings);
     emit({ step: "conflicts", outcome: "ok", count: findings.filter((f) => f.label === "CONFLICTING").length });
+
+    // CR-013 decision D7: the fallback only changes the result when it gave at least one usable verified fact (the evidence then decides, as for
+    // any run). If it read texts but gave none, the run keeps the result it had before: Restricted or Unreachable. A cancel always stays a cancel.
+    // Without extraction (M3) there are no findings to judge: as for any page, reading a text is what counts.
+    if (!options.skipExtraction && originalStop !== null && !(stop !== null && stop.status === "CANCELLED")) {
+      const fromFallback = findings.filter((f) => f.source_url !== undefined && fallbackUrls.has(f.source_url));
+      if (countUsableFacts(fromFallback, new Date(deps.clock.now()).toISOString().slice(0, 10), input.icp.freshness_months) === 0) stop = originalStop;
+    }
 
     if (stop && stop.status !== "RESEARCHED") {
       if (stop.status === "UNREACHABLE") addWarning({ code: "SITE_INACCESSIBLE" });

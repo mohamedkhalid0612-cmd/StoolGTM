@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ScoringInput } from "../contracts/evidence";
 import type { Finding } from "../contracts/research";
-import { computeScore } from "./scoring";
+import { computeScore, countUsableFacts } from "./scoring";
 
 const TODAY = "2026-11-25";
 const URL = "https://northwind.example/about";
@@ -379,3 +379,42 @@ describe("rule: an ICP without a size rule (CR-005)", () => {
     expect(withSize.status).toBe("NEEDS_RESOLUTION"); // with a size rule the same facts still need a reviewer (AC17, AC18)
   });
 });
+
+describe("countUsableFacts (CR-013: the same count computeScore uses for the 2-fact rule)", () => {
+  it("counts verified and registry facts, not user-supplied, hypothesis, stale, conflicting or contact details", () => {
+    const user = fact({ claim: "Has 120 employees", field: "employee_count", label: "USER_SUPPLIED", source_url: undefined, retrieved_at: undefined, snippet: undefined });
+    const guess = fact({ claim: "Probably logistics", field: "industry", label: "AI_HYPOTHESIS", source_url: undefined, retrieved_at: undefined, snippet: undefined });
+    const stale = expansion({ published_on: "2024-05-02" });
+    const email = fact({ claim: "Email: info@northwind.example", field: "contact_email" });
+    const findings = [industry(), staff(120, { label: "REGISTRY" }), user, guess, stale, email];
+    expect(countUsableFacts(findings, TODAY, 12)).toBe(2);
+  });
+
+  it("agrees with computeScore on every shape of input", () => {
+    const cases: Finding[][] = [
+      [],
+      [industry()],
+      [industry(), staff(120)],
+      [industry(), expansion({ published_on: "2024-05-02" })],
+      [staff(100), staff(300)], // two usable facts that disagree: both become CONFLICTING and no longer count
+      [industry(), staff(120), expansion(), hiring()],
+    ];
+    for (const findings of cases) {
+      expect(countUsableFacts(findings, TODAY, 12)).toBe(computeScore(input(findings)).usable_facts);
+    }
+  });
+
+  it("applies the freshness limit it is given", () => {
+    const dated = expansion({ published_on: "2026-03-01" }); // about 9 months old on the test day
+    expect(countUsableFacts([dated], TODAY, 12)).toBe(1);
+    expect(countUsableFacts([dated], TODAY, 6)).toBe(0);
+  });
+
+  it("does not change what it is given", () => {
+    const findings = [industry(), staff(100), staff(300)];
+    const copy = structuredClone(findings);
+    countUsableFacts(findings, TODAY, 12);
+    expect(findings).toEqual(copy);
+  });
+});
+
