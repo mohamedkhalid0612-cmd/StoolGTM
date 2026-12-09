@@ -1,20 +1,23 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Crosshair, Pencil } from "lucide-react";
+import { CircleCheck, Crosshair, Pencil, TriangleAlert, User } from "lucide-react";
 import type { IcpVersion } from "@/lib/contracts/icp";
 import { api } from "@/lib/ui/api";
 import { NICHE_HELP, NICHE_SPECIFIC_HINT, buildNicheSave, initialNicheChoice, nicheOptions, type NicheChoice } from "@/lib/ui/niche";
-import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
+import { Pill, PillButton } from "@/components/ui/Pill";
 import { FieldError, TextField } from "@/components/ui/Field";
-import { Alert } from "@/components/ui/States";
+import { Notice, PrimaryButton, TipChip } from "./parts";
 
 const OWN = "__own__";
 
+const RADIO_ROW =
+  "flex min-h-11 cursor-pointer items-center gap-3 rounded-control bg-surface px-3.5 text-sm text-ink shadow-[inset_0_0_0_1px_var(--p-line-strong)] has-[:checked]:bg-surface-sunken has-[:checked]:shadow-[inset_0_0_0_2px_var(--p-brand)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-link";
+
 /**
- * The required "Choose your niche" step on the Review page. Exactly one niche per ICP version: pick one of the customer industries the ICP already
+ * The required "Choose your niche" step on the ICP page. Exactly one niche per ICP version: pick one of the customer industries the ICP already
  * has, or type a more specific niche. What is picked or typed is From you. Saving posts the whole ICP unchanged plus the niche (a new version).
+ * Board: a card with the title, the green "Chosen" (or amber "Required") chip, the help text, and on the right the niche, "From you" and "Change".
  */
 export function NicheCard({ version, canEdit, onSaved }: { version: IcpVersion; canEdit: boolean; onSaved: (saved: IcpVersion) => void }) {
   const id = useId();
@@ -76,50 +79,63 @@ export function NicheCard({ version, canEdit, onSaved }: { version: IcpVersion; 
     }
   }
 
+  const showValue = !!niche && !editing;
   return (
-    <Card aria-labelledby={`${id}-h`} className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <Crosshair aria-hidden className="size-5 text-secondary" />
-        <h3 id={`${id}-h`} className="text-lg">
-          Choose your niche
-        </h3>
-        <span className="rounded-full border border-warning/40 bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning">{niche ? "Chosen" : "Required"}</span>
+    <section aria-labelledby={`${id}-h`} className="flex min-w-0 flex-col gap-4 rounded-card bg-surface p-5 text-ink shadow-card sm:p-6">
+      <div className={showValue ? "flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-6" : "flex flex-col gap-3"}>
+        <div className="min-w-0 space-y-2 md:max-w-[46rem]">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+            <Crosshair aria-hidden className="size-5 shrink-0 text-link" />
+            <h3 id={`${id}-h`} className="m-0 text-card-title font-medium">
+              Choose your niche
+            </h3>
+            {niche ? (
+              <Pill tone="success" icon={CircleCheck}>
+                Chosen
+              </Pill>
+            ) : (
+              <Pill tone="warning" icon={TriangleAlert}>
+                Required
+              </Pill>
+            )}
+          </div>
+          <p className="m-0 text-[13.5px] leading-normal text-ink-muted">{NICHE_HELP}</p>
+        </div>
+        {showValue ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 md:shrink-0">
+            <p className="m-0 flex min-w-0 flex-wrap items-center gap-2 text-base break-words">
+              <b className="font-semibold">{niche}</b>
+              <TipChip tone="info" icon={User} label="From you" description="You typed or supplied this. It has not been checked against your website." />
+            </p>
+            {canEdit ? (
+              <PillButton ref={changeRef} variant="sunken" icon={Pencil} onClick={startEditing}>
+                Change<span className="sr-only"> niche</span>
+              </PillButton>
+            ) : null}
+          </div>
+        ) : null}
       </div>
-      <p className="text-sm text-muted-aa">{NICHE_HELP}</p>
       {/* Always on the page, empty until a save finishes, so it is announced. */}
       <p role="status" aria-live="polite" className="sr-only">
         {saved}
       </p>
 
-      {niche && !editing ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="min-w-0 text-base break-words text-ink">
-            <span className="font-semibold">{niche}</span>{" "}
-            <span className="rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 text-xs font-medium text-secondary">From you</span>
-          </p>
-          {canEdit ? (
-            <Button ref={changeRef} variant="secondary" onClick={startEditing}>
-              <Pencil aria-hidden className="size-4" />
-              Change<span className="sr-only"> niche</span>
-            </Button>
-          ) : null}
-        </div>
-      ) : !canEdit ? (
-        <Alert tone="warning" title="No niche chosen yet">
+      {showValue ? null : !canEdit ? (
+        <Notice tone="warn" title="No niche chosen yet">
           Ask an admin to choose one. Offers and company search need it.
-        </Alert>
+        </Notice>
       ) : (
-        <form onSubmit={(e) => void submit(e)} noValidate className="space-y-4">
-          <fieldset ref={firstRef} className="space-y-2" aria-describedby={error ? `${id}-err` : undefined}>
-            <legend className="text-sm font-medium text-ink">Pick one niche</legend>
+        <form onSubmit={(e) => void submit(e)} noValidate className="flex max-w-[46rem] flex-col gap-4">
+          <fieldset ref={firstRef} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" aria-describedby={error ? `${id}-err` : undefined}>
+            <legend className="mb-1.5 p-0 text-[13px] font-semibold text-ink">Pick one niche</legend>
             {options.map((o) => (
-              <label key={o} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-control border border-line bg-card px-3 text-sm text-ink has-[:checked]:border-primary has-[:checked]:bg-primary/5">
-                <input type="radio" name={`${id}-niche`} value={o} checked={pick === o} onChange={() => setPick(o)} className="size-4 accent-primary" />
+              <label key={o} className={RADIO_ROW}>
+                <input type="radio" name={`${id}-niche`} value={o} checked={pick === o} onChange={() => setPick(o)} className="size-4 accent-brand" />
                 <span className="break-words">{o}</span>
               </label>
             ))}
-            <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-control border border-line bg-card px-3 text-sm text-ink has-[:checked]:border-primary has-[:checked]:bg-primary/5">
-              <input type="radio" name={`${id}-niche`} value={OWN} checked={pick === OWN} onChange={() => setPick(OWN)} className="size-4 accent-primary" />
+            <label className={RADIO_ROW}>
+              <input type="radio" name={`${id}-niche`} value={OWN} checked={pick === OWN} onChange={() => setPick(OWN)} className="size-4 accent-brand" />
               <span>Type my own, more specific niche</span>
             </label>
           </fieldset>
@@ -134,18 +150,18 @@ export function NicheCard({ version, canEdit, onSaved }: { version: IcpVersion; 
             />
           ) : null}
           <FieldError id={`${id}-err`} message={error} />
-          <div className="flex flex-wrap gap-3">
-            <Button type="submit" loading={busy}>
+          <div className="flex flex-wrap gap-2.5">
+            <PrimaryButton type="submit" loading={busy}>
               Save niche
-            </Button>
+            </PrimaryButton>
             {niche ? (
-              <Button variant="secondary" disabled={busy} onClick={() => setEditing(false)}>
+              <PillButton variant="sunken" disabled={busy} onClick={() => setEditing(false)}>
                 Cancel
-              </Button>
+              </PillButton>
             ) : null}
           </div>
         </form>
       )}
-    </Card>
+    </section>
   );
 }
