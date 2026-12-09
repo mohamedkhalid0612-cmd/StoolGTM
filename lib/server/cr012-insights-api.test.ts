@@ -210,7 +210,7 @@ describe("AC69: the question text is in no table and no audit row", () => {
 
 describe("AC69: every number shown comes from the fact sheet", () => {
   it("numbers_used is filled in by the server from the cited fact ids (in order, once each), with code-written labels and links", async () => {
-    store.holds.push({ id: "h1", org_id: ORG, company_id: "c1", reason: "MANUAL", note: "private note", placed_by: ADMIN, prior_status: "IMPORTED", released_at: null, released_by: null });
+    store.holds.push({ id: "h1", org_id: ORG, company_id: "c1", reason: "MANUAL", note: "private note", placed_by: ADMIN, placed_at: "2026-11-01T00:00:00.000Z", prior_status: "IMPORTED", released_at: null, released_by: null });
     respond = () => reply(["holds_open", "companies_total", "holds_open"], ["IMPORT_COMPANIES"]);
     const out = await askOk();
     const sheet = sheetOf();
@@ -258,7 +258,7 @@ describe("fact sheet: the organisation's own numbers, never names, notes, emails
   const importJob = (orgId: string, status: "completed" | "failed" | "processing", createdAt: string) =>
     store.importJobs.push({ org_id: orgId, id: `i${++seq}`, file_name: "crm-export-secret.csv", status, counts: { total: 1, accepted: 1, rejected_invalid: 0, duplicate: 0, suppressed: 0, blocked_existing_client: 0, on_hold: 0 }, attested_at: createdAt, created_at: createdAt });
   const hold = (orgId: string, released: boolean) =>
-    store.holds.push({ id: `h${++seq}`, org_id: orgId, company_id: "c", reason: "MANUAL", note: "private hold note", placed_by: ADMIN, prior_status: "IMPORTED", released_at: released ? ago(DAY) : null, released_by: released ? ADMIN : null });
+    store.holds.push({ id: `h${++seq}`, org_id: orgId, company_id: "c", reason: "MANUAL", note: "private hold note", placed_by: ADMIN, placed_at: "2026-11-01T00:00:00.000Z", prior_status: "IMPORTED", released_at: released ? ago(DAY) : null, released_by: released ? ADMIN : null });
 
   const criteria = { industries: ["Dental clinics"], countries: ["GB"], signals: [], exclusions: [], freshness_months: 12, niche: "Dental clinics", employees_min: 10, employees_max: 200 };
   const profile = {

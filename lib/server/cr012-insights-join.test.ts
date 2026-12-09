@@ -45,7 +45,7 @@ const company = (orgId: string, status: CompanyStatus) => {
   const id = `c${(++seq).toString().padStart(7, "0")}-0000-4000-8000-000000000000`;
   store.companies.push({ org_id: orgId, id, name: `Secret Clinic ${seq} Ltd`, domain: `secret-clinic-${seq}.example`, company_number: null, country: "GB", employees: 12, status, hold_reason: null, possible_duplicate_of: null, created_at: ago(DAY), source_of_record: "test", collected_on: "2026-11-01", notes: "private note" });
 };
-const hold = (orgId: string) => store.holds.push({ id: `h${++seq}`, org_id: orgId, company_id: "c", reason: "MANUAL", note: "private hold note", placed_by: ADMIN, prior_status: "IMPORTED", released_at: null, released_by: null });
+const hold = (orgId: string) => store.holds.push({ id: `h${++seq}`, org_id: orgId, company_id: "c", reason: "MANUAL", note: "private hold note", placed_by: ADMIN, placed_at: "2026-11-01T00:00:00.000Z", prior_status: "IMPORTED", released_at: null, released_by: null });
 
 /** Every file under the queue folder, as text (to prove the question is not kept). */
 const queueText = (): string =>
