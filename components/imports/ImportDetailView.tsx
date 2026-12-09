@@ -6,8 +6,9 @@ import { ArrowLeft } from "lucide-react";
 import type { ImportDetail } from "@/lib/contracts/company";
 import { api, ApiClientError } from "@/lib/ui/api";
 import { FadeIn, PageHeader } from "@/components/ui/Card";
-import { ErrorState, Skeleton } from "@/components/ui/States";
+import { ErrorBox } from "@/components/ui/ErrorBox";
 import { ImportSummaryView } from "./ImportSummaryView";
+import { BACK_LINK, SkeletonBlock } from "./parts";
 
 /** One earlier import with all of its rows. Another organization's id shows the same "not found" as a missing one. */
 export function ImportDetailView({ id }: { id: string }) {
@@ -31,17 +32,19 @@ export function ImportDetailView({ id }: { id: string }) {
 
   return (
     <FadeIn>
-      <Link href="/import" className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-secondary underline">
+      <Link href="/import" className={BACK_LINK}>
         <ArrowLeft aria-hidden className="size-4" />
         Back to imports
       </Link>
       <PageHeader title="Import result" />
       {error ? (
-        <ErrorState title={error.notFound ? "Import not found" : "Something went wrong"} message={error.message} onRetry={error.notFound ? undefined : () => void load()} />
+        <div className="flex justify-center">
+          <ErrorBox title={error.notFound ? "Import not found" : "Something went wrong"} message={error.message} onRetry={error.notFound ? undefined : () => void load()} />
+        </div>
       ) : !detail ? (
-        <div role="status" aria-label="Loading import" className="space-y-3">
-          <Skeleton className="h-40" />
-          <Skeleton className="h-64" />
+        <div role="status" aria-label="Loading import" className="flex flex-col gap-4">
+          <SkeletonBlock className="h-40" />
+          <SkeletonBlock className="h-64" />
         </div>
       ) : (
         <ImportSummaryView detail={detail} />
