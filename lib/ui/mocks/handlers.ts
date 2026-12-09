@@ -20,6 +20,7 @@ import { icpHandlers } from "./icp";
 import { discoveryHandlers } from "./discovery";
 import { offersHandlers } from "./offers";
 import { researchHandlers } from "./research";
+import { importCr012Handlers } from "./import-cr012";
 import { mockDb, saveMockDb, type MockDb } from "./state";
 
 function fail(status: number, code: ApiErrorCode, message: string, fields?: Record<string, string>) {
@@ -42,6 +43,7 @@ export function createHandlers(db: MockDb = mockDb) {
   const me = () => ({ user: db.user, org: { id: "org_1", name: db.orgName }, roles: db.roles });
 
   return [
+    ...importCr012Handlers(db),
     http.get("*/api/me", () => guard(false) ?? HttpResponse.json(me())),
     http.post("*/api/org", async ({ request }) => {
       if (!db.signedIn) return fail(401, "UNAUTHENTICATED", "Your session has ended. Please sign in again.");

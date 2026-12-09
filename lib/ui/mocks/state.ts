@@ -100,6 +100,15 @@ export function loadMockDb(): void {
 
 /** Browser only: `?mock-seed=icp` adds two sample ICP versions, so the history list can be seen and screenshotted. */
 export async function applyMockQuery(): Promise<void> {
+  // CR-012: the plain sample-set names for Import, Lists and Members (see mocks/import-cr012.ts).
+  {
+    const wanted = new URLSearchParams(window.location.search).get("mock-seed") ?? "";
+    const { applyImportCr012Seed } = await import("./import-cr012");
+    if (applyImportCr012Seed(mockDb, wanted)) {
+      saveMockDb();
+      return;
+    }
+  }
   // `?mock-seed=m2` runs a synthetic import through the mock gates so the M2 screens have data.
   if (new URLSearchParams(window.location.search).get("mock-seed") === "m2" && mockDb.companies.length === 0) {
     const { seedM2 } = await import("./intake");
