@@ -32,7 +32,7 @@ const FRIENDLY: Partial<Record<keyof ManualFormValues, string>> = {
   domain: "Enter the company's website domain, like harborsupply.example",
   country: "Enter the 2-letter country code, like GB",
   source_of_record: "Say where this information came from, like “Trade show list”",
-  collected_on: "Enter the date you collected it (YYYY-MM-DD)",
+  collected_on: "Enter the date you collected it",
   employees: "Enter a whole number, or leave it empty",
 };
 
