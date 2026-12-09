@@ -18,6 +18,7 @@ import { evidenceHandlers } from "./evidence";
 import { mentionsHandlers } from "./mentions";
 import { icpHandlers } from "./icp";
 import { discoveryHandlers } from "./discovery";
+import { discoverCr012Handlers } from "./discover-cr012";
 import { offersHandlers } from "./offers";
 import { researchHandlers } from "./research";
 import { mockDb, saveMockDb, type MockDb } from "./state";
@@ -85,6 +86,7 @@ export function createHandlers(db: MockDb = mockDb) {
     ...icpHandlers(db, guard, fail as never, fieldsFrom),
     ...offersHandlers(db, guard, fail as never),
     ...discoveryHandlers(db, guard, fail as never),
+    ...discoverCr012Handlers(db, guard, fail as never),
     ...m2Handlers(db),
     ...researchHandlers(db),
     ...evidenceHandlers(db),
