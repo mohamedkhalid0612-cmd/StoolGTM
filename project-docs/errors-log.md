@@ -1157,6 +1157,20 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Never use `&&` with a prop typed as `ReactNode` inside a class list; use a ternary |
 
 ### ERR-FE-023: ESLint `react-hooks/preserve-manual-memoization` on a `useCallback` in `useCompanyResearch`
+### ERR-FE-022: CR-012 landing and auth: accessibility findings in the new markup, found with axe in the built-in browser
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 (landing, sign in, create account, setup; `ws/fe/cr012-landing-auth`) |
+| Reported by | WS-FE (landing and auth builder) |
+| Tags | #a11y #axe #landing #auth |
+| Symptom | axe 4.14 on the first build of the new pages: (1) `aria-allowed-role` on the hero sample (`<figure role="img">`); (2) `region` for the skip link on the landing page, for the "Nothing is ever sent without a person approving it." line on sign in and create account, and for the logo above the setup card; the known finding (the giant footer watermark failing `color-contrast`) is gone |
+| Root cause | (1) `role="img"` is not allowed on `figure`; (2) these elements sat outside any landmark. The old watermark was a real text node at 5 % white on the brand colour |
+| Fix | (1) a `div` with `role="img"` and an `aria-label`; (2) the skip link moved inside the bar's `header`, the auth line wrapped in a `footer`, the setup logo wrapped in a `header`; the watermark is now generated content (`after:content-['StoolGTM']`) on an empty `aria-hidden` element, so no text node exists for a checker to measure. Result with axe 4.14 (wcag2a, 2aa, 21a, 21aa, 22aa and best-practice): 0 violations on `/` (1440 and 375 px, also with the menu open), `/sign-in` (1440 and 375 px, with the "Your session ended" notice and both field errors showing), `/sign-up` (1440 px) and `/onboarding` (375 px, with both field errors showing) |
+| Prevention | Run axe on every new page in the built-in browser before the commit; keep decorative text out of the DOM (generated content); put skip links and page-level lines inside a landmark |
+| Left open | axe still lists `color-contrast` as "incomplete" (needs review, not a failure): text on the gradient panel and the small phone card (a grain pseudo-element hides the real background from axe), the single character "0" ("content too short to determine") and, at 375 px, the call-to-action heading (the decorative ring partly overlaps it). Measured by hand from the tokens: white on the gradient 12.43:1 (darkest colour) and 6.46:1 (middle colour), 2.01:1 only on the light corner where no text sits; white on the brand colour and brand on white 10.38:1 |
+
+### ERR-FE-023: CR-012 landing and auth: assigned dev port was taken, the shared browser pane was driven by another builder, and edits were made with Python heredocs
 | Field | Value |
 |-------|-------|
 | Date | 2026-12-09 |
@@ -1255,6 +1269,13 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Root cause | The `&` detached the node process from the task, so the task ended while the server lived on |
 | Fix | Found the pid with `Get-NetTCPConnection` and `Get-CimInstance Win32_Process` (command line from this worktree) and stopped that one process with `Stop-Process` |
 | Prevention | Start the dev server with `run_in_background` and no `&`, so the task owns it and `TaskStop` ends it |
+| Reported by | WS-FE (landing and auth builder) |
+| Tags | #process #ports #browser #heredoc |
+| Symptom | (1) Port 3214 (assigned in the brief) was already listening: a static server for a board (`g5/companies-static.mjs 3214`) owned by another builder or the coordinator. (2) During the visual check the tab I was using was navigated by another builder to `http://localhost:3213/...` between two of my calls, so an axe run measured that page ("Error response", 404) instead of mine. (3) Several small edits and the two new test files' regex lines were changed with `python - <<EOF` replacements (rule ERR-CO-018) |
+| Root cause | (1) Port clash between parallel builders; (2) several builders share one Browser pane and a call without `tabId` goes to the fronted tab; (3) habit, as in ERR-FE-018 |
+| Fix | (1) Own dev server on port 3274 (free; none of the forbidden ports), stopped at the end; I did not touch the process on 3214. (2) Noticed because the page title and URL in the result were not mine; re-ran with an explicit `tabId` of my own tab. (3) Every changed file was checked with grep, typecheck, lint and the markup tests |
+| Prevention | Check the assigned port with `netstat` before starting; pass `tabId` on every Browser call and look at the URL in each result before trusting a measurement; use Edit for changes |
+| Related | ERR-FE-014, ERR-FE-018, ERR-CO-018 |
 
 ## Backend API + DB (ERR-BE-xxx)
 
