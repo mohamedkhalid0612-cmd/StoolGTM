@@ -83,7 +83,7 @@ export function buildEvidence(company: Pick<CompanyDetail, "id" | "domain" | "em
   const hiring = verified(d, "f_4", "/careers", { claim: "Hiring drivers and warehouse staff", signal_type: "hiring", published_on: "2026-11-02", snippet: "We are hiring HGV drivers and warehouse operatives at all sites." });
 
   if (scenario === "nothing") {
-    return { findings: [], injection: false, score: notScored("NO_EVIDENCE", "Fewer than 2 verified facts were found, so there is nothing to score and no draft can be written.", 0) };
+    return { findings: [], injection: false, score: notScored("NO_EVIDENCE", "Fewer than 2 verified facts were found, so there is nothing to score.", 0) };
   }
 
   if (scenario === "oldnews") {

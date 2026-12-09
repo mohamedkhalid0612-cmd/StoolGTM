@@ -62,7 +62,8 @@ const FALLBACK_MESSAGES: Record<number, string> = {
   429: "Too many requests. Please wait a moment and try again.",
 };
 
-async function request<S extends z.ZodType>(method: string, path: string, schema: S | null, body?: unknown): Promise<z.infer<S>> {
+/** Exported (CR-012) so the new route clients in `lib/ui/api-cr012-*.ts` reuse the same validation and 401 handling. */
+export async function request<S extends z.ZodType>(method: string, path: string, schema: S | null, body?: unknown): Promise<z.infer<S>> {
   let res: Response;
   try {
     res = await fetch(`${baseUrl}${path}`, {

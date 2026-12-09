@@ -1,8 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
+import { useTooltip } from "./useTooltip";
 
 export type BadgeTone = "success" | "info" | "neutral" | "warning" | "danger";
 
@@ -26,46 +26,30 @@ export interface BadgeProps {
 
 /**
  * Base badge: icon + text + explanation. The explanation is always in the DOM (visually hidden until hover/focus),
- * the badge is keyboard-focusable, and Escape dismisses the tooltip (WCAG 1.4.13).
+ * the badge is keyboard-focusable, and Escape dismisses the tooltip (WCAG 1.4.13). Near the right edge of the screen the
+ * tooltip ends at the badge's right edge instead of starting at its left edge (useTooltip edge flip; CR-012).
  */
 export function Badge({ tone, icon: Icon, label, description, className }: BadgeProps) {
-  const tipId = useId();
-  const [hover, setHover] = useState(false);
-  const [focus, setFocus] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
-  const open = (hover || focus) && !dismissed;
+  const tip = useTooltip();
 
   return (
-    <span
-      className={cx("relative inline-flex", className)}
-      onMouseEnter={() => {
-        setHover(true);
-        setDismissed(false);
-      }}
-      onMouseLeave={() => setHover(false)}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") setDismissed(true);
-      }}
-    >
+    <span className={cx("relative inline-flex", className)} {...tip.wrapperProps}>
       <span
         tabIndex={0}
-        aria-describedby={tipId}
-        onFocus={() => {
-          setFocus(true);
-          setDismissed(false);
-        }}
-        onBlur={() => setFocus(false)}
+        {...tip.triggerProps}
         className={cx("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap", TONES[tone])}
       >
         <Icon aria-hidden className="size-3.5 shrink-0" />
         {label}
       </span>
       <span
-        id={tipId}
-        role="tooltip"
+        {...tip.tooltipProps}
         className={
-          open
-            ? "absolute top-full left-0 z-20 mt-1 w-64 max-w-[80vw] rounded-control border border-line bg-card p-3 text-xs leading-relaxed font-normal whitespace-normal text-ink shadow-lift"
+          tip.open
+            ? cx(
+                "absolute top-full z-20 mt-1 w-64 max-w-[80vw] rounded-control border border-line bg-card p-3 text-xs leading-relaxed font-normal whitespace-normal text-ink shadow-lift",
+                tip.alignEnd ? "right-0" : "left-0",
+              )
             : "sr-only"
         }
       >

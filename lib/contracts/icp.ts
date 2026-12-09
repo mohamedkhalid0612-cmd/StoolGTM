@@ -4,6 +4,7 @@
  * Each criterion maps to one scoring criterion id (FR-ICP-2): C1_industry, C2_size, C3_expansion, C4_hiring.
  */
 import { z } from "zod";
+import { UsageLast24Hours } from "./status";
 
 /** The message when offers or company search are asked for before a niche is chosen. */
 export const NICHE_FIRST = "Choose your niche first";
@@ -233,6 +234,11 @@ export const IcpVersion = z.object({
   profile: IcpProfile.optional(),
   analysis: IcpAnalysis.optional(),
   created_by: z.string().nullable(),
+  /**
+   * CR-012 decision 15 (ICP choice H1): the email of the person who saved this version, so every role can see who saved it
+   * without the member list (admins only). Null when it is not known (no saver recorded, or the account is gone).
+   */
+  created_by_email: z.string().max(320).nullable().optional(),
   created_at: z.iso.datetime({ offset: true }),
 });
 export type IcpVersion = z.infer<typeof IcpVersion>;
@@ -244,6 +250,11 @@ export const IcpState = z.object({
   /** CR-007: a newer, incomplete version (industries or countries still missing), or null. The page asks the user for what is missing. */
   draft: IcpVersion.nullable().optional(),
   versions: z.array(IcpVersion),
+  /**
+   * CR-012 decision 15 (ICP choices "show website reads" and C1): website reads used in the last 24 hours out of the daily
+   * limit (`ICP_GENERATIONS_PER_DAY`). Sent to admins only; absent for other roles.
+   */
+  website_reads: UsageLast24Hours.optional(),
 });
 export type IcpState = z.infer<typeof IcpState>;
 

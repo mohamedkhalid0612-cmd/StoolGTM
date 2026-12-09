@@ -141,9 +141,24 @@ export function robotsText(decision: RunLogEntryView["robots_decision"]): string
   }
 }
 
-/** Log events are short labels from the server; make a stray snake_case one readable. */
+/**
+ * Plain words for the run steps the Company board draws (Company choice Y1): Run started, robots.txt read, Page read, Facts saved,
+ * Run ended. The server logs the step names on the left; any other step keeps its own words, made readable.
+ */
+const STEP_WORDS: Readonly<Record<string, string>> = {
+  start: "Run started",
+  robots: "robots.txt read",
+  fetch: "Page read",
+  findings: "Facts saved",
+  finish: "Run ended",
+};
+
+/** Log events are short labels from the server; the five approved steps get their plain words, a stray snake_case one is made readable. */
 export function eventText(event: string): string {
+  const known = STEP_WORDS[event];
+  if (known) return known;
   const s = event.replace(/[_-]+/g, " ").trim();
+  if (s.startsWith("robots.txt")) return s; // the file name is written in lower case, as the board draws it
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 

@@ -1,16 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { Building2, LoaderCircle, Mail, TriangleAlert, RefreshCw, Search, SearchX } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import type { IcpSignal } from "@/lib/contracts/icp";
-import { CONFIRM_RESEARCH_TEXT, SHORTLIST_NOTICE, type Candidate, type DiscoveryState } from "@/lib/contracts/discovery";
+import { CONFIRM_RESEARCH_TEXT, DISCOVERY_RUNS_PER_DAY, type Candidate, type DiscoveryState } from "@/lib/contracts/discovery";
 import type { LeadGenContext } from "@/lib/contracts/offers";
 import { api, ApiClientError } from "@/lib/ui/api";
 import {
   SEARCH_TAKES_LONG_MS,
   confirmOutcome,
-  countsLines,
   emptyAdvice,
   homepageLine,
   shortlistStrengthLine,
@@ -22,38 +20,46 @@ import {
   contactSummary,
   normalizeSignals,
   saveSignals,
-  signalsText,
   plural,
   pollDelayMs,
   previewQueries,
   researchStartedText,
   runsLeft,
-  runsTodayText,
   startBlockReason,
 } from "@/lib/ui/discovery";
-import { NICHE_SPECIFIC_HINT, isBroadNiche, isProgressGateMessage } from "@/lib/ui/niche";
-import { Button } from "@/components/ui/Button";
-import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
+import { activeCriteria, canBringBack, startedAtText } from "@/lib/ui/discover-cr012";
+import { isBroadNiche, isProgressGateMessage } from "@/lib/ui/niche";
+import { FadeIn, PageHeader } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
+import { ErrorBox } from "@/components/ui/ErrorBox";
+import { BentoCell, BentoGrid } from "@/components/ui/bento/BentoGrid";
 import { useSession } from "@/components/shell/SessionProvider";
 import { IcpStepper } from "@/components/icp/IcpStepper";
-import { CandidateCard } from "./CandidateCard";
+import { ActionButton } from "./ActionButton";
+import { Banner } from "./Banner";
+import { CandidateList } from "./CandidateCard";
+import { CheckCard } from "./CheckCard";
+import { ConfirmedCard } from "./ConfirmedCard";
 import { ContactPanel } from "./ContactPanel";
-import { CriteriaFilter } from "./CriteriaFilter";
+import { CardTitle, DCard } from "./DCard";
+import { DiscoverSkeleton } from "./DiscoverSkeleton";
+import { ReadyCard } from "./ReadyCard";
 import { SearchSummary } from "./SearchSummary";
+import { SearchesCard } from "./SearchesCard";
+import { ShortlistCard } from "./ShortlistCard";
 import { SignalPicker } from "./SignalPicker";
-
-const LINK_BUTTON = "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border px-5 no-underline text-sm font-semibold transition-colors";
-const LINK_PRIMARY = `${LINK_BUTTON} border-primary bg-primary text-white hover:border-secondary hover:bg-secondary`;
-const LINK_SECONDARY = `${LINK_BUTTON} border-line bg-card text-primary hover:border-primary`;
+import { EmptyResultCard, FailedCard, NotReadyCard, SearchingCard, StaleCard } from "./StateCards";
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /**
- * Discover page (CR-006, M4b), step 5 after Offers. Find companies from the ICP and the selected offer, check the shortlist, remove what you do not
- * want, and confirm: only then are companies created and research started. Everything a search result says is untrusted and shown as text.
+ * Discover page (CR-006, M4b; bento layout CR-012), step 5 after Offers. Find companies from the ICP and the selected offer, check the shortlist, remove what you do
+ * not want, and confirm: only then are companies created and research started. Everything a search result says is untrusted and shown as text.
  * The search runs on the server, so you can leave and come back (or reload): the page picks the run up from the server again.
+ *
+ * Layout (board "Find companies (Discover)"): from 1,280 px the state card takes 8 of 12 columns beside the "Searches" card (the allowance and the one place a
+ * new search starts after the first search); "What was searched" is full width; the shortlist takes 8 beside the contact panel (4). Below that one column in the
+ * same order. Before the first search one full-width "Ready to search" card holds its own "Searches" panel.
  */
 export function DiscoverView() {
   const { isAdmin } = useSession();
@@ -226,15 +232,88 @@ export function DiscoverView() {
   const blocked = state ? startBlockReason({ isAdmin, state, busy: starting || state.run?.status === "SEARCHING" }) : null;
   const candidates = state?.candidates ?? [];
   const kept = keptCount(candidates);
-  const lookingFor = signalsText(signals);
   const picker = (idPrefix: string) => <SignalPicker idPrefix={idPrefix} value={signals} onChange={changeSignals} disabled={starting} />;
   const preview = context ? previewQueries(context.criteria) : [];
+  const contacts = contactSummary(candidates);
+  const showPanel = contacts.checked > 0;
+  const filter = activeCriteria(criteriaFilter, state?.run);
+  const shown = filterCandidates(candidates, filter);
+  const reason = blocked ? <p className="m-0 text-[13.5px] text-pretty text-ink-muted">{blocked}</p> : null;
 
-  const findButton = (label: string, onClick: () => void) => (
-    <Button onClick={onClick} loading={starting} disabled={blocked !== null && !starting}>
-      <Search aria-hidden className="size-4" />
+  /** The button that starts a new search (disabled with the reason under it; it spins while the search is being started). */
+  const findButton = (label: string, onClick: () => void, icon = Search) => (
+    <ActionButton icon={icon} loading={starting} disabled={blocked !== null && !starting} onClick={onClick}>
       {label}
-    </Button>
+    </ActionButton>
+  );
+
+  /** What the Searches card holds under its line, in each state after the first search (choice S1). Researchers and reviewers see the allowance only, except while a search runs. */
+  function searchesSub(): React.ReactNode {
+    if (!state) return null;
+    if (view === "searching") {
+      return (
+        <>
+          <ActionButton icon={Search} disabled>
+            Find companies
+          </ActionButton>
+          {reason}
+        </>
+      );
+    }
+    if (!isAdmin) return null;
+    if (view === "shortlist") {
+      return (
+        <>
+          <p className="m-0 text-[15px] font-semibold text-ink">Not happy with this list?</p>
+          <p className="m-0 text-[13px] leading-normal text-pretty text-ink-muted">{blocked ?? `Search again for a new shortlist. It uses one of your ${state.runs_per_day} searches in the last 24 hours.`}</p>
+          <ActionButton variant="secondary" icon={RefreshCw} disabled={blocked !== null} onClick={() => setReplacing(true)}>
+            Find companies again
+          </ActionButton>
+        </>
+      );
+    }
+    if (view === "stale") {
+      return (
+        <>
+          <ActionButton icon={RefreshCw} disabled={blocked !== null} onClick={() => setReplacing(true)}>
+            Find companies again
+          </ActionButton>
+          {reason}
+        </>
+      );
+    }
+    const label = view === "failed" ? "Try again" : view === "empty" ? "Search again" : "Find more companies";
+    return (
+      <>
+        {picker(`signals-${view}`)}
+        {findButton(label, () => void start(), view === "confirmed" ? Search : RefreshCw)}
+        {reason}
+      </>
+    );
+  }
+
+  const searchesCard = state ? <SearchesCard state={state}>{searchesSub()}</SearchesCard> : null;
+  const pair = (left: React.ReactNode) => (
+    <BentoGrid>
+      <BentoCell span={{ xl: 8 }}>{left}</BentoCell>
+      <BentoCell span={{ xl: 4 }}>{searchesCard}</BentoCell>
+    </BentoGrid>
+  );
+  const full = (card: React.ReactNode) => (
+    <BentoGrid>
+      <BentoCell>{card}</BentoCell>
+    </BentoGrid>
+  );
+  /** A list beside the contact panel (8 + 4 from 1,280 px) once the contact check has run; full width before that. */
+  const withPanel = (list: React.ReactNode) => (
+    <BentoGrid>
+      <BentoCell span={{ xl: showPanel ? 8 : 12 }}>{list}</BentoCell>
+      {showPanel ? (
+        <BentoCell span={{ xl: 4 }}>
+          <ContactPanel summary={contacts} total={candidates.length} bringBack={canBringBack(isAdmin, view)} />
+        </BentoCell>
+      ) : null}
+    </BentoGrid>
   );
 
   return (
@@ -248,312 +327,119 @@ export function DiscoverView() {
         {announcement}
       </div>
       {error ? (
-        <ErrorState message={error} onRetry={() => void load()} />
-      ) : view === "loading" ? (
-        <div role="status" aria-label="Loading" className="space-y-4">
-          <Skeleton className="h-12" />
-          <Skeleton className="h-48" />
+        <div className="flex justify-center">
+          <ErrorBox message={error} onRetry={() => void load()} />
         </div>
+      ) : view === "loading" ? (
+        <DiscoverSkeleton />
       ) : (
         <>
           <IcpStepper step="discover" reviewEnabled offersDone={context !== null} />
-          <div className="space-y-6">
+          <div className="flex flex-col gap-4">
             {!isAdmin ? (
-              <Alert tone="info" title="View only">
+              <Banner tone="info" title="View only">
                 Only an admin can find companies, change the shortlist or confirm it.
-              </Alert>
+              </Banner>
             ) : null}
             {actionError ? (
-              <Alert tone="danger" title="That did not work">
+              <Banner tone="danger" title="That did not work">
                 {actionError}
-              </Alert>
+              </Banner>
             ) : null}
 
-            {view === "not_ready" ? (
-              gateMissing ? (
-                <EmptyState
-                  icon={Building2}
-                  title={gateMissing}
-                  action={
-                    <Link href="/icp" className={LINK_PRIMARY}>
-                      Go to your ICP
-                    </Link>
-                  }
-                >
-                  Finding companies needs a niche and a company size. Fill in what is missing on your ICP page, then come back here.
-                </EmptyState>
-              ) : (
-                <EmptyState
-                  icon={Building2}
-                  title="Choose an offer first"
-                  action={
-                    <Link href="/offers" className={LINK_PRIMARY}>
-                      Go to Offers
-                    </Link>
-                  }
-                >
-                  Finding companies uses your ICP and the offer you selected. Select an offer, then come back here.
-                </EmptyState>
-              )
-            ) : null}
+            {view === "not_ready"
+              ? full(
+                  gateMissing ? (
+                    <NotReadyCard title={gateMissing} href="/icp" linkLabel="Go to your ICP">
+                      Finding companies needs a niche and a company size. Fill in what is missing on your ICP page, then come back here.
+                    </NotReadyCard>
+                  ) : (
+                    <NotReadyCard title="Choose an offer first" href="/offers" linkLabel="Go to Offers">
+                      Finding companies uses your ICP and the offer you selected. Select an offer, then come back here.
+                    </NotReadyCard>
+                  ),
+                )
+              : null}
 
-            {view === "ready" && state ? (
-              <Card aria-labelledby="ready-h" className="space-y-4">
-                <h2 id="ready-h" className="text-lg">
-                  Ready to search
-                </h2>
-                {context?.criteria.niche ? (
-                  <p className="text-sm text-ink">
-                    Your niche: <span className="font-medium break-words">{context.criteria.niche}</span> <span className="rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 text-xs font-medium text-secondary">From you</span>
-                  </p>
-                ) : null}
-                {isBroadNiche(context?.criteria.niche) ? (
-                  <p className="flex items-start gap-2 text-sm text-warning">
-                    <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                    <span>This niche is a single broad word. {NICHE_SPECIFIC_HINT} You can change it on your ICP.</span>
-                  </p>
-                ) : null}
-                <p className="text-sm text-muted-aa">These searches will run. They are built from your niche (or your ICP&apos;s industries) and countries only.</p>
-                {preview.length > 0 ? (
-                  <ul aria-label="Searches that will run" className="space-y-2">
-                    {preview.map((q) => (
-                      <li key={`${q.industry}|${q.country}`} className="flex items-center gap-2 rounded-control border border-line bg-canvas px-3 py-2 text-sm break-words">
-                        <Search aria-hidden className="size-4 shrink-0 text-secondary" />
-                        {q.text}
-                        {lookingFor ? <span className="text-muted-aa"> (looking for: {lookingFor})</span> : null}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {isAdmin ? picker("signals-ready") : null}
-                <p className="text-sm text-muted-aa">
-                  {runsTodayText(state)}. {runsLeft(state)} left.
-                </p>
-                <div className="flex flex-wrap items-center gap-3">
-                  {findButton("Find companies", () => void start())}
-                  {blocked ? <p className="text-sm text-muted-aa">{blocked}</p> : null}
-                </div>
-              </Card>
-            ) : null}
+            {view === "ready" && state
+              ? full(
+                  <ReadyCard
+                    niche={context?.criteria.niche ?? null}
+                    broadNiche={isBroadNiche(context?.criteria.niche)}
+                    preview={preview}
+                    state={state}
+                    isAdmin={isAdmin}
+                    blocked={blocked}
+                    starting={starting}
+                    signals={signals}
+                    onSignals={changeSignals}
+                    onStart={() => void start()}
+                  />,
+                )
+              : null}
 
-            {view === "searching" && state?.run ? (
-              <div className="space-y-3 rounded-card border border-line bg-card p-5">
-                <p className="flex items-center gap-2 text-base font-medium text-ink">
-                  <LoaderCircle aria-hidden className="size-5 animate-spin text-secondary" />
-                  Searching the web for companies like your customers…
-                </p>
-                <p className="text-sm text-muted-aa">You can leave this page and come back. The search keeps running and the shortlist will be here.</p>
-                {state.run.queries.length > 0 ? (
-                  <ul aria-label="Searches sent" className="list-inside list-disc text-sm text-muted-aa">
-                    {state.run.queries.map((q) => (
-                      <li key={`${q.industry}|${q.country}`}>{q.text}</li>
-                    ))}
-                  </ul>
-                ) : null}
-                {now - Date.parse(state.run.created_at) > SEARCH_TAKES_LONG_MS ? (
-                  <Alert tone="warning" title="This is taking longer than usual">
-                    Keep this page open or come back later. If nothing changes, reload the page.
-                  </Alert>
-                ) : null}
-              </div>
-            ) : null}
+            {view === "searching" && state?.run
+              ? pair(<SearchingCard startedAt={startedAtText(state.run.created_at)} takesLong={now - Date.parse(state.run.created_at) > SEARCH_TAKES_LONG_MS} />)
+              : null}
 
             {(view === "shortlist" || view === "stale") && state?.run ? (
               <>
-                {view === "stale" ? (
-                  <Alert tone="warning" title="This shortlist is out of date">
-                    <span className="block">Your ICP or your selected offer changed after this search. You cannot confirm it. Find companies again to get a new shortlist.</span>
-                    {isAdmin ? (
-                      <Button className="mt-3" disabled={blocked !== null} onClick={() => setReplacing(true)}>
-                        <RefreshCw aria-hidden className="size-4" />
-                        Find companies again
-                      </Button>
-                    ) : null}
-                    {isAdmin && blocked ? <span className="mt-2 block">{blocked}</span> : null}
-                  </Alert>
-                ) : (
-                  <section aria-labelledby="check-h" className="overflow-hidden rounded-card border border-line bg-card">
-                    <div className="flex flex-wrap items-center gap-3 bg-tint px-5 py-4">
-                      <span className="rounded-full bg-primary px-3 py-1 text-xs font-semibold text-accent">{plural(kept, "company", "companies")} on the shortlist</span>
-                      <h2 id="check-h" className="min-w-60 flex-1 text-[15px] font-semibold text-ink">
-                        Check these companies
-                      </h2>
-                      <div className="w-full space-y-1 text-sm text-ink">
-                        <p className="font-medium">{shortlistStrengthLine(state.candidates)}</p>
-                        {homepageLine(state.run.counts) ? <p className="text-muted-aa">{homepageLine(state.run.counts)}</p> : null}
-                        <p className="text-muted-aa">{SHORTLIST_NOTICE}</p>
-                      </div>
-                    </div>
-                    {isAdmin ? (
-                      <div className="grid md:grid-cols-2">
-                        <div className="flex items-start gap-3.5 border-b border-line p-5 md:border-r md:border-b-0">
-                          <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-lime-soft text-primary">
-                            <Mail className="size-5" />
-                          </span>
-                          <div className="min-w-0 space-y-1.5">
-                            <p className="text-[15px] font-semibold text-ink">Check who can be reached</p>
-                            <p className="text-sm text-muted-aa">Reads each company&apos;s own pages for a contact page, email or phone and removes those with none. No new search. You can bring a company back.</p>
-                            <Button className="mt-1.5" disabled={reachBusy} aria-busy={reachBusy} onClick={checkReach}>
-                              {reachBusy ? <LoaderCircle aria-hidden className="size-4 animate-spin" /> : <Mail aria-hidden className="size-4" />}
-                              {reachBusy ? "Checking contact routes…" : "Check contact routes"}
-                            </Button>
-                            {reachBusy ? (
-                              <span role="status" className="mt-2.5 flex flex-col gap-1.5">
-                                <span aria-hidden className="relative block h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-line">
-                                  <span className="absolute inset-y-0 w-1/3 animate-[reach-slide_1.2s_ease-in-out_infinite] rounded-full bg-secondary" />
-                                </span>
-                                <span className="text-xs text-muted-aa">Reading each company&apos;s own site, one at a time. This can take a few minutes (the Firecrawl plan allows 10 reads a minute).</span>
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-                        <div className="flex items-start gap-3.5 p-5">
-                          <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-background text-primary">
-                            <RefreshCw className="size-5" />
-                          </span>
-                          <div className="min-w-0 space-y-1.5">
-                            <p className="text-[15px] font-semibold text-ink">Not happy with this list?</p>
-                            <p className="text-sm text-muted-aa">{blocked !== null ? blocked : "Search again for a new shortlist. It uses one of your searches for today."}</p>
-                            <div className="flex flex-wrap items-center gap-2.5 pt-1.5">
-                              <Button variant="secondary" disabled={blocked !== null} onClick={() => setReplacing(true)}>
-                                Find companies again
-                              </Button>
-                              <span className="rounded-full border border-line bg-background px-2.5 py-1 text-xs font-medium text-muted-aa">{runsLeft(state)} left today</span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    ) : null}
-                  </section>
+                {pair(
+                  view === "stale" ? (
+                    <StaleCard />
+                  ) : (
+                    <CheckCard
+                      pill={`${plural(kept, "company", "companies")} on the shortlist`}
+                      strength={shortlistStrengthLine(candidates)}
+                      homepage={homepageLine(state.run.counts)}
+                      isAdmin={isAdmin}
+                      busy={reachBusy}
+                      onCheck={() => void checkReach()}
+                    />
+                  ),
                 )}
-                <SearchSummary run={state.run} />
-                <div className={contactSummary(candidates).checked > 0 ? "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]" : undefined}>
-                  <div className="min-w-0 space-y-6">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h2 className="text-lg">
-                      Shortlist <span className="text-sm font-normal text-muted-aa">({plural(kept, "company stays", "companies stay")} of {candidates.length})</span>
-                    </h2>
-                    <p aria-live="polite" className="text-sm text-muted-aa">
-                      {criteriaFilter.length === 0 ? (
-                        "Showing all companies"
-                      ) : (
-                        <>
-                          Showing {filterCandidates(candidates, criteriaFilter).length} of {candidates.length} ·{" "}
-                          <button type="button" className="font-semibold text-primary underline" onClick={() => setCriteriaFilter([])}>
-                            Clear filter
-                          </button>
-                        </>
-                      )}
-                    </p>
-                  </div>
-                  <CriteriaFilter candidates={candidates} value={criteriaFilter} onChange={setCriteriaFilter} />
-                  {criteriaFilter.length > 0 && filterCandidates(candidates, criteriaFilter).length === 0 ? (
-                    <p className="text-sm text-muted-aa">No company matches all the ticked criteria. Untick one to see more.</p>
-                  ) : null}
-                  <ol aria-label="Shortlist, best match first" className="space-y-3">
-                    {filterCandidates(candidates, criteriaFilter).map((c) => (
-                      <CandidateCard key={c.id} candidate={c} canEdit={isAdmin && view === "shortlist"} pending={pending.has(c.id)} showOutcome={false} onToggle={(x) => void toggle(x)} />
-                    ))}
-                  </ol>
-                  {view === "shortlist" && isAdmin ? (
-                    <div className="space-y-2">
-                      <Button disabled={kept === 0} onClick={() => setConfirming(true)}>
-                        Confirm and start research for {plural(kept, "company", "companies")}
-                      </Button>
-                      {kept === 0 ? <p className="text-sm text-muted-aa">Bring back at least one company to continue.</p> : null}
-                      <p className="max-w-2xl text-sm text-muted-aa">{CONFIRM_RESEARCH_TEXT}</p>
-                    </div>
-                  ) : null}
-                  </div>
-                  {contactSummary(candidates).checked > 0 ? <ContactPanel summary={contactSummary(candidates)} total={candidates.length} /> : null}
-                </div>
+                {full(<SearchSummary run={state.run} />)}
+                {withPanel(
+                  <ShortlistCard
+                    run={state.run}
+                    candidates={candidates}
+                    shown={shown}
+                    filter={filter}
+                    onFilter={setCriteriaFilter}
+                    canEdit={isAdmin && view === "shortlist"}
+                    pendingIds={pending}
+                    onToggle={(c) => void toggle(c)}
+                    confirm={view === "shortlist" && isAdmin ? { kept, onConfirm: () => setConfirming(true) } : null}
+                  />,
+                )}
               </>
             ) : null}
 
-            {view === "confirmed" && state?.run
-              ? (() => {
-                  const out = confirmOutcome(candidates);
-                  return (
-                    <>
-                      <Card aria-labelledby="done-h" className="space-y-3">
-                        <h2 id="done-h" ref={headingRef} tabIndex={-1} className="text-lg outline-none">
-                          Shortlist confirmed
-                        </h2>
-                        <p className="text-base font-medium text-ink">{researchStartedText(out.researchStarted)}</p>
-                        <ul aria-label="What happened to each company" className="list-inside list-disc text-sm text-muted-aa">
-                          {out.results.map((r) => (
-                            <li key={r.result}>
-                              {r.label}: {r.count}
-                            </li>
-                          ))}
-                          {out.removed > 0 ? <li>Removed by you: {out.removed}</li> : null}
-                        </ul>
-                        {isAdmin ? picker("signals-done") : null}
-                        <div className="flex flex-wrap gap-3">
-                          <Link href="/companies" className={LINK_PRIMARY}>
-                            See your companies
-                          </Link>
-                          {isAdmin ? findButton("Find more companies", () => void start()) : null}
-                        </div>
-                        {isAdmin && blocked ? <p className="text-sm text-muted-aa">{blocked}</p> : null}
-                      </Card>
-                      <SearchSummary run={state.run} />
-                      <div className={contactSummary(candidates).checked > 0 ? "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]" : undefined}>
-                        <ol aria-label="Companies from this search" className="min-w-0 space-y-3">
-                          {candidates.map((c) => (
-                            <CandidateCard key={c.id} candidate={c} canEdit={false} pending={false} showOutcome onToggle={() => undefined} />
-                          ))}
-                        </ol>
-                        {contactSummary(candidates).checked > 0 ? <ContactPanel summary={contactSummary(candidates)} total={candidates.length} /> : null}
-                      </div>
-                    </>
-                  );
-                })()
-              : null}
-
-            {view === "empty" && state?.run ? (
-              <EmptyState
-                icon={SearchX}
-                title="No companies found"
-                action={
-                  <div className="flex flex-wrap justify-center gap-3">
-                    <Link href="/icp" className={LINK_SECONDARY}>
-                      Review your ICP
-                    </Link>
-                    {isAdmin ? findButton("Search again", () => void start()) : null}
-                  </div>
-                }
-              >
-                {state.run.message ?? "Nothing in the search results matched your ICP."} {homepageLine(state.run.counts)} {emptyAdvice(state.run.counts)}
-              </EmptyState>
-            ) : null}
-            {view === "empty" && state?.run ? (
-              <Card aria-labelledby="empty-h" className="space-y-2">
-                <h2 id="empty-h" className="text-base">
-                  What the filters removed
-                </h2>
-                <ul className="list-inside list-disc text-sm text-muted-aa">
-                  {countsLines(state.run.counts).map((l) => (
-                    <li key={l}>{l}</li>
-                  ))}
-                </ul>
-                {isAdmin ? picker("signals-empty") : null}
-                {isAdmin && blocked ? <p className="text-sm text-muted-aa">{blocked}</p> : null}
-              </Card>
+            {view === "confirmed" && state?.run ? (
+              <>
+                {pair(<ConfirmedCard outcome={confirmOutcome(candidates)} headingRef={headingRef} />)}
+                {full(<SearchSummary run={state.run} />)}
+                {withPanel(
+                  <DCard labelledBy="from-search-h">
+                    <CardTitle id="from-search-h">Companies from this search</CardTitle>
+                    <CandidateList label="Companies from this search" candidates={candidates} canEdit={false} pendingIds={pending} showOutcome onToggle={() => undefined} />
+                  </DCard>,
+                )}
+              </>
             ) : null}
 
-            {view === "failed" && state?.run ? (
-              <Alert tone="danger" title="The search did not finish">
-                <span className="block">{state.run.message ?? "Something went wrong while searching. Nothing was saved."}</span>
-                {isAdmin ? <div className="mt-3">{picker("signals-failed")}</div> : null}
-                {isAdmin ? (
-                  <div className="mt-3 flex flex-wrap items-center gap-3">
-                    {findButton("Try again", () => void start())}
-                    {blocked ? <span>{blocked}</span> : null}
-                  </div>
-                ) : null}
-              </Alert>
+            {view === "empty" && state?.run ? (
+              <>
+                {pair(
+                  <EmptyResultCard>
+                    {state.run.message ?? "Nothing in the search results matched your ICP."} {homepageLine(state.run.counts)} {emptyAdvice(state.run.counts)}
+                  </EmptyResultCard>,
+                )}
+                {full(<SearchSummary run={state.run} title="What the filters removed" />)}
+              </>
             ) : null}
+
+            {view === "failed" && state?.run ? pair(<FailedCard message={state.run.message ?? "Something went wrong while searching. Nothing was saved."} />) : null}
           </div>
         </>
       )}
@@ -582,7 +468,9 @@ export function DiscoverView() {
         onCancel={() => setReplacing(false)}
         onConfirm={() => void start()}
       >
-        <span className="block">A new search replaces this shortlist, including the companies you removed. It uses one of your searches for today ({state ? runsLeft(state) : 0} left).</span>
+        <span className="block">
+          A new search replaces this shortlist, including the companies you removed. It uses one of your {state?.runs_per_day ?? DISCOVERY_RUNS_PER_DAY} searches in the last 24 hours ({state ? runsLeft(state) : 0} left).
+        </span>
         <span className="mt-3 block">{picker("signals-again")}</span>
       </ConfirmDialog>
     </FadeIn>

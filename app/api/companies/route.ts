@@ -1,13 +1,13 @@
 import { CompanyListQuery, ManualCompanyInput } from "@/lib/contracts";
-import { listCompanies } from "@/lib/server/company-service";
+import { listCompaniesForPage } from "@/lib/server/cr012-fields";
 import { requireRole, requireUser } from "@/lib/server/auth";
 import { handle, json, parseBody, parseQuery } from "@/lib/server/http";
 import { createManualCompany } from "@/lib/server/import-service";
 
-/** GET /api/companies?status=&q=&page= (all roles). */
+/** GET /api/companies?status=&q=&page= (all roles). The held list (`status=ON_HOLD`) also says who placed each open hold and when (CR-012 decision 15). */
 export const GET = handle(async (req: Request) => {
   const ctx = await requireUser();
-  return json(await listCompanies(ctx, parseQuery(req, CompanyListQuery)));
+  return json(await listCompaniesForPage(ctx, parseQuery(req, CompanyListQuery)));
 });
 
 /**

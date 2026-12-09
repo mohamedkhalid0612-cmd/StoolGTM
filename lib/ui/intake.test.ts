@@ -82,7 +82,8 @@ describe("manual entry validation (same rules as one CSV row, attestation requir
       expect(r.errors.company_name).toBe("Enter the company name");
       expect(r.errors.domain).toContain("website domain");
       expect(r.errors.country).toContain("2-letter");
-      expect(r.errors.collected_on).toContain("YYYY-MM-DD");
+      // Import choice Y2: no format in the message (the date box shows its own); the CSV rule keeps YYYY-MM-DD.
+      expect(r.errors.collected_on).toBe("Enter the date you collected it");
       expect(r.errors.employees).toContain("whole number");
     }
   });

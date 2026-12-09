@@ -5,7 +5,8 @@ import type { CustomerType, IcpSection, IcpSignal, IcpVersion } from "@/lib/cont
 import { api, ApiClientError } from "@/lib/ui/api";
 import { buildSectionSave, CUSTOMER_TYPE_LABEL, initialEditor, SECTION_META, SIGNAL_LABEL, type EditorState } from "@/lib/ui/icp-sections";
 import { maxAfterMinChange, maxOptions, minOptions } from "@/lib/ui/size";
-import { Button } from "@/components/ui/Button";
+import { PillButton } from "@/components/ui/Pill";
+import { PrimaryButton } from "./parts";
 import { CheckboxGroup, FieldError, INPUT_CLASS, TextAreaField, TextField } from "@/components/ui/Field";
 
 const SIGNAL_OPTIONS: { value: IcpSignal; label: string; description: string }[] = [
@@ -99,7 +100,8 @@ export function SectionEditor({
         <TextField id={`${id}-f`} label={fieldLabel} placeholder={meta.placeholder} autoComplete="off" value={state.text} onChange={(e) => setState({ ...state, text: e.target.value })} error={error} />
       ) : meta.kind === "employees" ? (
         <fieldset className="space-y-1.5" aria-describedby={error ? errId : undefined}>
-          <legend className="text-sm font-medium text-ink">{fieldLabel}: choose the minimum and the maximum</legend>
+          {/* A custom label already says it ("... Choose the minimum and the maximum."), so the suffix goes only on the standard label. */}
+          <legend className="text-sm font-medium text-ink">{label ? fieldLabel : `${fieldLabel}: choose the minimum and the maximum`}</legend>
           <div className="grid gap-3 sm:grid-cols-2">
             <SizeSelect id={`${id}-min`} label="Minimum employees" value={state.min} options={minOptions(initialEditor(version, section).min)} onChange={(min) => setState({ ...state, min, max: maxAfterMinChange(min, state.max) })} invalid={!!error} />
             <SizeSelect id={`${id}-max`} label="Maximum employees" value={state.max} options={maxOptions(state.min, initialEditor(version, section).max)} onChange={(max) => setState({ ...state, max })} invalid={!!error} />
@@ -113,21 +115,21 @@ export function SectionEditor({
           <legend className="text-sm font-medium text-ink">{fieldLabel}</legend>
           {(["B2B", "B2C", "B2B2C", "OTHER"] as CustomerType[]).map((t) => (
             <label key={t} className="flex min-h-11 cursor-pointer items-center gap-3 px-1">
-              <input type="radio" name={`${id}-ctype`} className="size-5 accent-primary" checked={state.ctype === t} onChange={() => setState({ ...state, ctype: t })} />
+              <input type="radio" name={`${id}-ctype`} className="size-5 accent-brand" checked={state.ctype === t} onChange={() => setState({ ...state, ctype: t })} />
               <span className="text-sm text-ink">{CUSTOMER_TYPE_LABEL[t]}</span>
             </label>
           ))}
           <FieldError id={errId} message={error} />
         </fieldset>
       )}
-      <div className="flex flex-wrap gap-3">
-        <Button type="submit" loading={busy}>
+      <div className="flex flex-wrap gap-2.5">
+        <PrimaryButton type="submit" loading={busy}>
           {submitLabel}
-        </Button>
+        </PrimaryButton>
         {onCancel ? (
-          <Button variant="secondary" onClick={onCancel} disabled={busy}>
+          <PillButton variant="sunken" onClick={onCancel} disabled={busy}>
             Cancel
-          </Button>
+          </PillButton>
         ) : null}
       </div>
     </form>

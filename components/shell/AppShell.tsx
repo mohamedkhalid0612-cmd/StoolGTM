@@ -3,65 +3,71 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Building2, FileUp, House, ListChecks, LogOut, Menu, Pause, Plus, Search, Tag, Target, Users, X, type LucideIcon } from "lucide-react";
+import { motion } from "framer-motion";
+import { Menu, Search } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
 import { signOut } from "@/lib/ui/auth";
-import { Button } from "@/components/ui/Button";
+import { isSearchShortcut } from "@/lib/ui/shell-search";
+import { IconButton } from "@/components/ui/IconButton";
 import { LoadingState } from "@/components/ui/States";
 import { useSession } from "./SessionProvider";
 import { Wordmark } from "./Wordmark";
+import { AccountMenu } from "./AccountMenu";
+import { MenuSheet } from "./MenuSheet";
+import { NotificationsBell } from "./NotificationsBell";
+import { SearchDialog } from "./SearchDialog";
+import { isActive, navFor } from "./nav";
 
-interface NavItem {
-  href: string;
-  label: string;
-  icon: LucideIcon;
-  adminOnly?: boolean;
-}
-
-// Screens through M4d, in workflow order (ICP → Offers → Discover, as the ICP stepper). Later milestones add Approvals, Audit log and Usage.
-const NAV: NavItem[] = [
-  { href: "/dashboard", label: "Home", icon: House },
-  { href: "/icp", label: "ICP", icon: Target },
-  { href: "/offers", label: "Offers", icon: Tag },
-  { href: "/discover", label: "Discover", icon: Search },
-  { href: "/import", label: "Import", icon: FileUp },
-  { href: "/companies", label: "Companies", icon: Building2 },
-  { href: "/holds", label: "Holds", icon: Pause },
-  { href: "/lists", label: "Lists", icon: ListChecks },
-  { href: "/members", label: "Members", icon: Users, adminOnly: true },
-];
-
+/**
+ * The signed-in app frame (CR-012 shell board): a sticky top bar instead of the sidebar. From 1,280 px: logo, the pages
+ * as pills (the dark pill marks the current page and slides to the next one), search, the notifications bell and your
+ * initials. From 768 px to 1,279 px: logo, search, bell, initials and a Menu button. Below 768 px: logo, search, bell and
+ * the Menu button (your account is in the Menu). Once the page scrolls, a thin line and a soft shadow appear under the bar.
+ * Page content is up to 1,440 px wide.
+ *
+ * Search opens from its button and from Ctrl + K / ⌘ K on any page (companies and the pages this person can open); the
+ * bell lists what happened in the last 30 days. See SearchDialog and NotificationsBell.
+ */
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { state, me, isAdmin } = useSession();
+  const { state, me } = useSession();
   const router = useRouter();
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
 
   // Users without an organization finish setup first.
   useEffect(() => {
     if (state.status === "no-org") router.replace("/onboarding");
   }, [state.status, router]);
 
-  // Escape closes the mobile menu and returns focus to its button.
   useEffect(() => {
-    if (!open) return;
+    const onScroll = () => setScrolled(window.scrollY > 0);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Ctrl + K (Windows) or ⌘ K (Mac) opens search on any page, unless another dialog is already open.
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        menuButton.current?.focus();
-      }
+      if (!isSearchShortcut(e) || e.defaultPrevented) return;
+      e.preventDefault(); // the browser's own Ctrl + K (address bar search) must not also run
+      if (!document.querySelector("dialog[open]")) setSearchOpen(true);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, []);
 
   if (!me) return <LoadingState label="Opening setup…" className="min-h-screen justify-center" />;
 
-  const items = NAV.filter((i) => !i.adminOnly || isAdmin);
+  const items = navFor(me.roles);
 
   async function handleSignOut() {
+    if (signingOut) return;
     setSigningOut(true);
     try {
       await signOut();
@@ -72,119 +78,110 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const nav = (
-    <nav aria-label="Main" className="flex flex-col gap-1">
-      {items.map((item) => {
-        const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            aria-current={active ? "page" : undefined}
-            onClick={() => setOpen(false)}
-            className={cx(
-              "flex min-h-11 items-center gap-3 rounded-control px-3 text-sm font-medium no-underline transition-colors",
-              active ? "bg-primary text-white hover:text-white" : "text-ink hover:bg-primary/5 hover:text-primary",
-            )}
-          >
-            <item.icon aria-hidden className="size-[1.125rem] shrink-0" />
-            {item.label}
-            {active ? <span aria-hidden className="ml-auto size-1.5 rounded-full bg-accent" /> : null}
-          </Link>
-        );
-      })}
-    </nav>
-  );
+  function closeMenu() {
+    setMenuOpen(false);
+    menuButton.current?.focus();
+  }
 
   return (
-    <div className="min-h-screen md:grid md:grid-cols-[16rem_1fr]">
+    <div className="min-h-screen">
       <nav aria-label="Skip links" className="contents">
         <a
           href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-control focus:bg-primary focus:px-4 focus:py-2 focus:text-white"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-control focus:bg-brand focus:px-4 focus:py-2 focus:text-on-brand"
         >
           Skip to main content
         </a>
       </nav>
 
-      {/* Desktop and tablet sidebar */}
-      <aside className="hidden border-r border-line bg-card md:sticky md:top-0 md:flex md:h-screen md:flex-col md:gap-6 md:overflow-y-auto md:p-4">
-        <div className="flex h-11 items-center px-3">
-          <Wordmark />
-        </div>
-        {nav}
-        <div className="mt-auto space-y-3 rounded-panel bg-tint p-3">
-          <AccountBlock orgName={me.org.name} email={me.user.email} roles={me.roles} />
-          <Button variant="secondary" className="w-full" onClick={handleSignOut} loading={signingOut}>
-            <LogOut aria-hidden className="size-4" />
-            Sign out
-          </Button>
-        </div>
-      </aside>
+      <header
+        className={cx(
+          "sticky top-0 z-30 bg-canvas/85 backdrop-blur transition-shadow",
+          scrolled ? "shadow-[0_1px_0_var(--p-line),0_10px_24px_-16px_color-mix(in_srgb,var(--p-ink)_45%,transparent)]" : "",
+        )}
+      >
+        <div className="mx-auto flex h-16 w-full max-w-[90rem] items-center gap-2.5 px-3.5 md:h-18 md:px-6">
+          <Wordmark className="shrink-0" />
 
-      <div className="min-w-0">
-        {/* Mobile top bar */}
-        <header className="sticky top-0 z-30 border-b border-line bg-card md:hidden">
-          <div className="flex items-center justify-between px-4 py-2">
-            <Wordmark />
-            <Button
-              ref={menuButton}
-              variant="ghost"
-              aria-expanded={open}
-              aria-controls="mobile-menu"
-              onClick={() => setOpen((v) => !v)}
-              className="px-3"
-            >
-              {open ? <X aria-hidden className="size-5" /> : <Menu aria-hidden className="size-5" />}
-              <span>{open ? "Close menu" : "Menu"}</span>
-            </Button>
-          </div>
-          {open ? (
-            <div id="mobile-menu" className="space-y-4 border-t border-line p-4">
-              {nav}
-              <div className="space-y-3 border-t border-line pt-4">
-                <AccountBlock orgName={me.org.name} email={me.user.email} roles={me.roles} />
-                <Button variant="secondary" className="w-full" onClick={handleSignOut} loading={signingOut}>
-                  <LogOut aria-hidden className="size-4" />
-                  Sign out
-                </Button>
-              </div>
+          <nav aria-label="Main" className="ml-[22px] hidden items-center gap-0.5 xl:flex">
+            {items.map((item) => {
+              const active = isActive(pathname, item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cx(
+                    "relative inline-flex h-11 items-center rounded-[12px] px-3.5 text-[14.5px] font-medium whitespace-nowrap no-underline",
+                    active ? "text-on-nav-active hover:text-on-nav-active" : "text-ink hover:bg-surface/70 hover:text-ink",
+                  )}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="nav-active-pill"
+                      aria-hidden
+                      className="pill-active absolute inset-0 rounded-[12px]"
+                      transition={{ duration: 0.25, ease: "easeOut" }}
+                    />
+                  ) : null}
+                  <span className="relative">{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="ml-auto flex items-center gap-2">
+            <IconButton
+              ref={searchButton}
+              label="Search"
+              icon={Search}
+              aria-haspopup="dialog"
+              aria-keyshortcuts="Control+K Meta+K"
+              onClick={() => setSearchOpen(true)}
+            />
+            <NotificationsBell />
+            <div className="hidden md:block">
+              <AccountMenu orgName={me.org.name} email={me.user.email} roles={me.roles} signingOut={signingOut} onSignOut={handleSignOut} />
             </div>
-          ) : null}
-        </header>
+            <div className="xl:hidden">
+              <button
+                ref={menuButton}
+                type="button"
+                aria-label="Menu"
+                aria-expanded={menuOpen}
+                aria-haspopup="dialog"
+                onClick={() => setMenuOpen(true)}
+                className={cx(
+                  "inline-flex size-11 items-center justify-center gap-1.5 rounded-full border border-line bg-surface text-ink transition-colors hover:bg-surface-sunken",
+                  "md:w-auto md:border-0 md:bg-surface-sunken md:px-4 md:text-sm md:font-medium md:hover:bg-[color-mix(in_srgb,var(--p-surface-sunken)_70%,var(--p-line-strong))]",
+                  "md:aria-expanded:bg-nav-active md:aria-expanded:text-on-nav-active",
+                )}
+              >
+                <Menu aria-hidden className="size-[18px] md:size-4" strokeWidth={1.8} />
+                <span className="hidden md:inline">Menu</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
 
-        {/* Desktop and tablet top bar */}
-        <header className="sticky top-0 z-20 hidden min-h-17 items-center justify-end gap-3 border-b border-line bg-card/95 px-6 backdrop-blur md:flex lg:px-8">
-          <Link
-            href="/import"
-            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-accent bg-accent px-4 text-sm font-semibold text-primary no-underline transition-colors hover:border-accent-hover hover:bg-accent-hover hover:text-primary"
-          >
-            <Plus aria-hidden className="size-4" />
-            Add companies
-          </Link>
-          <span
-            aria-hidden
-            title={me.user.email}
-            className="flex size-10 items-center justify-center rounded-full bg-lime-soft text-sm font-bold text-primary uppercase"
-          >
-            {me.user.email.slice(0, 2)}
-          </span>
-        </header>
+      <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} returnFocusRef={searchButton} pages={items} />
 
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-          {children}
-        </main>
-      </div>
-    </div>
-  );
-}
+      <MenuSheet
+        open={menuOpen}
+        onClose={closeMenu}
+        items={items}
+        pathname={pathname}
+        orgName={me.org.name}
+        email={me.user.email}
+        roles={me.roles}
+        signingOut={signingOut}
+        onSignOut={handleSignOut}
+      />
 
-function AccountBlock({ orgName, email, roles }: { orgName: string; email: string; roles: string[] }) {
-  return (
-    <div className="space-y-0.5 px-1 text-sm">
-      <p className="font-medium text-ink">{orgName}</p>
-      <p className="text-muted-aa">{email}</p>
-      <p className="text-muted-aa capitalize">Role: {roles.join(", ")}</p>
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[90rem] px-4 pt-4 pb-10 sm:px-6 lg:px-8 lg:pt-6">
+        {children}
+      </main>
     </div>
   );
 }

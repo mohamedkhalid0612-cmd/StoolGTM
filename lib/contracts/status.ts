@@ -84,3 +84,17 @@ export type SignalType = z.infer<typeof SignalType>;
 
 export const ImportRowResult = z.enum(["ACCEPTED", "REJECTED_INVALID", "DUPLICATE", "SUPPRESSED", "BLOCKED_EXISTING_CLIENT", "ON_HOLD"]);
 export type ImportRowResult = z.infer<typeof ImportRowResult>;
+
+/**
+ * CR-012: who did something, as the person looking sees it: "you", "a teammate" or "automatically" (G4-2; Holds and Lists choice 2 A).
+ * `automatic` is for work StoolGTM did by itself, such as a hold an import placed.
+ */
+export const ActorKind = z.enum(["you", "teammate", "automatic"]);
+export type ActorKind = z.infer<typeof ActorKind>;
+
+/** CR-012 decision 15: how much of a daily allowance was used in the last 24 hours ("0 of 5 website reads used in the last 24 hours"). */
+export const UsageLast24Hours = z.object({
+  used: z.number().int().min(0),
+  limit: z.number().int().min(1),
+});
+export type UsageLast24Hours = z.infer<typeof UsageLast24Hours>;

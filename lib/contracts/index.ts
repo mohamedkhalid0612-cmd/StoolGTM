@@ -16,3 +16,6 @@ export * from "./org";
 export * from "./company";
 export * from "./run";
 export * from "./evidence";
+export * from "./dashboard";
+export * from "./notifications";
+export * from "./insights";

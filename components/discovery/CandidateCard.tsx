@@ -2,97 +2,249 @@ import { Check, ExternalLink, Minus, RotateCcw, X } from "lucide-react";
 import type { Candidate } from "@/lib/contracts/discovery";
 import { cx } from "@/lib/ui/cx";
 import { fitChips, fitCountText, removalReason, gateResultLabel, safeHttpUrl, sourceHost } from "@/lib/ui/discovery";
-import { Button } from "@/components/ui/Button";
+import { gateTone } from "@/lib/ui/discover-cr012";
+import { ActionButton } from "./ActionButton";
+import { Chip } from "./Chip";
 
 /**
- * One company on the shortlist: rank, name, domain, country, the quote that shows the match with a link to the page it came from, and the fit
- * the server counted. Name, domain and quote come from a search result and are untrusted: React renders them as text, never as HTML, and the
- * source link is only made when the URL is a plain http(s) URL.
+ * The shortlist, as the Find companies board draws it (choice M1: everything visible on phones). From 768 px it is a table, Rank | Company, quote and source |
+ * How it matches your criteria | the action, and below 768 px one card per company with the same content and the same buttons. Both are in the page and CSS
+ * shows one of them, so there is no layout jump and no script decides.
+ *
+ *   <CandidateList label="Shortlist, best match first" candidates={shown} canEdit pendingIds={pending} showOutcome={false} onToggle={toggle} />
+ *
+ * Name, domain and quote come from a search result and are untrusted: React renders them as text, never as HTML, and the source link is only made when
+ * the URL is a plain http(s) URL. Remove and Bring back are offered only while the shortlist waits (`canEdit`: admin, not stale, not confirmed). After
+ * the confirmation (`showOutcome`) the last column says what the gates decided for each company.
  */
-export function CandidateCard({
-  candidate: c,
-  canEdit,
-  pending,
-  showOutcome,
-  onToggle,
-}: {
+interface RowProps {
   candidate: Candidate;
-  /** Remove and bring back are only offered while the shortlist waits (admin, not stale, not confirmed). */
   canEdit: boolean;
   pending: boolean;
   /** After the confirmation: show what the gates decided instead of the remove button. */
   showOutcome: boolean;
   onToggle: (c: Candidate) => void;
-}) {
+}
+
+const REMOVED_BG = "bg-[color-mix(in_srgb,var(--p-surface-sunken)_55%,var(--p-surface))]";
+
+function Name({ c }: { c: Candidate }) {
+  return (
+    <div className="min-w-0">
+      <span className={cx("block text-[14.5px] leading-snug font-semibold [overflow-wrap:anywhere]", c.removed && "text-ink-muted line-through")}>{c.name}</span>
+      <span className="mt-0.5 block text-[12.5px] text-ink-muted [overflow-wrap:anywhere]">
+        {c.domain}
+        <span aria-hidden> · </span>
+        <span className="sr-only">, </span>
+        {c.country ?? "Country not shown"}
+      </span>
+    </div>
+  );
+}
+
+function Quote({ c }: { c: Candidate }) {
   const href = safeHttpUrl(c.source_url);
   const host = sourceHost(c.source_url);
   return (
-    <li className={cx("rounded-card border border-line bg-card p-4 transition-shadow hover:shadow-lift sm:p-5", c.removed && "bg-line/30")}>
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-        <span
-          aria-label={`Rank ${c.rank}`}
-          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-lime-soft text-sm font-semibold text-primary"
+    <figure className="m-0 flex flex-col gap-0.5 rounded-[14px] bg-surface-sunken px-3 pt-2.5 pb-0.5">
+      <blockquote className="m-0 text-[13px] leading-normal text-ink [overflow-wrap:anywhere]">&ldquo;{c.quote}&rdquo;</blockquote>
+      <figcaption>
+        {href && host ? (
+          <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-[5px] text-[12.5px] font-semibold [overflow-wrap:anywhere]">
+            Source: {host}
+            <ExternalLink aria-hidden className="size-3.5 shrink-0" />
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        ) : (
+          <span className="block pt-1.5 pb-2.5 text-xs text-ink-muted">Source link not shown because the address is not a normal web address.</span>
+        )}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The checks as a list: a tick or a dash plus words, never colour alone. */
+function FitList({ c }: { c: Candidate }) {
+  return (
+    <ul aria-label={`Why ${c.name} matches`} className="m-0 flex list-none flex-col gap-1 p-0 text-[12.5px] leading-snug">
+      {fitChips(c).map((chip) => (
+        <li key={chip.key} title={`Looked for: ${chip.value}`} className={cx("flex items-start gap-1.5", chip.matched ? "text-ink" : "text-ink-muted")}>
+          {chip.matched ? <Check aria-hidden className="mt-0.5 size-3.5 shrink-0 text-success" strokeWidth={2.4} /> : <Minus aria-hidden className="mt-0.5 size-3.5 shrink-0" strokeWidth={2.4} />}
+          <span>
+            {chip.label}
+            {chip.seen ? <em className="font-normal text-ink-muted not-italic"> ({chip.seen})</em> : null}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The same checks as pills (phones). */
+function FitChips({ c }: { c: Candidate }) {
+  return (
+    <ul aria-label={`Why ${c.name} matches`} className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+      {fitChips(c).map((chip) => (
+        <li
+          key={chip.key}
+          title={`Looked for: ${chip.value}`}
+          className={cx(
+            "inline-flex flex-wrap items-center gap-x-[5px] gap-y-0.5 rounded-[14px] px-2.5 py-[5px] text-xs leading-snug font-medium",
+            chip.matched ? "bg-accent-soft text-brand" : "bg-surface text-ink-muted shadow-[inset_0_0_0_1px_var(--p-line-strong)]",
+          )}
         >
-          {c.rank}
-        </span>
-        <div className="min-w-0 flex-1 basis-60 space-y-2">
-          <div>
-            <h3 className={cx("text-base font-semibold break-words", c.removed && "text-muted-aa line-through")}>{c.name}</h3>
-            <p className="text-sm break-all text-muted-aa">
-              {c.domain}
-              <span aria-hidden> · </span>
-              <span className="sr-only">, </span>
-              {c.country ?? "Country not shown"}
-            </p>
-          </div>
-          <figure className="space-y-1.5 rounded-xl bg-background p-3">
-            <blockquote className="text-sm break-words text-ink">&ldquo;{c.quote}&rdquo;</blockquote>
-            <figcaption className="text-xs text-muted-aa">
-              {href && host ? (
-                <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center gap-1 break-all">
-                  Source: {host}
-                  <ExternalLink aria-hidden className="size-3.5 shrink-0" />
-                  <span className="sr-only"> (opens in a new tab)</span>
-                </a>
-              ) : (
-                <span>Source link not shown because the address is not a normal web address.</span>
-              )}
-            </figcaption>
-          </figure>
-          <div className="space-y-1">
-            <ul aria-label={`Why ${c.name} matches`} className="flex flex-wrap gap-2">
-              {fitChips(c).map((chip) => (
-                <li
-                  key={chip.key}
-                  title={`Looked for: ${chip.value}`}
-                  className={cx(
-                    "inline-flex flex-wrap items-center gap-x-1 rounded-2xl border px-2.5 py-1 text-xs font-medium",
-                    chip.matched ? "border-primary/20 bg-lime-soft text-primary" : "border-line bg-transparent text-muted-aa",
-                  )}
-                >
-                  {chip.matched ? <Check aria-hidden className="size-3.5" /> : <Minus aria-hidden className="size-3.5" />}
-                  {chip.label}
-                  {chip.seen ? <span className="font-normal text-muted-aa">({chip.seen})</span> : null}
-                </li>
-              ))}
-            </ul>
-            <p className="text-xs text-muted-aa">{fitCountText(c)}</p>
-            {removalReason(c) ? <p className="text-xs font-medium text-ink">{removalReason(c)}</p> : null}
-          </div>
+          {chip.matched ? <Check aria-hidden className="size-3.5 shrink-0" strokeWidth={2.4} /> : <Minus aria-hidden className="size-3.5 shrink-0" strokeWidth={2.4} />}
+          <span>{chip.label}</span>
+          {chip.seen ? <em className="font-normal text-ink-muted not-italic">({chip.seen})</em> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CountAndWhy({ c }: { c: Candidate }) {
+  const why = removalReason(c);
+  return (
+    <>
+      <p className="m-0 mt-2 text-[12.5px] font-semibold text-ink">{fitCountText(c)}</p>
+      {why ? <p className="m-0 mt-1.5 text-[12.5px] leading-snug text-ink">{why}</p> : null}
+    </>
+  );
+}
+
+function Rank({ rank }: { rank: number }) {
+  return (
+    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-brand">
+      <span className="sr-only">Rank </span>
+      {rank}
+    </span>
+  );
+}
+
+/** The button column: Remove or Bring back (admin, shortlist waiting), or what the gates decided (after the confirmation). */
+function Action({ c, canEdit, pending, showOutcome, onToggle, block }: RowProps & { c: Candidate; block?: boolean }) {
+  if (c.removed && showOutcome) return <Chip tone="neutral">Removed</Chip>;
+  if (showOutcome) return <Chip tone={gateTone(c.gate_result)} wrap>{gateResultLabel(c.gate_result)}</Chip>;
+  if (!canEdit) return null;
+  return (
+    <ActionButton variant="secondary" icon={c.removed ? RotateCcw : X} loading={pending} onClick={() => onToggle(c)} aria-label={`${c.removed ? "Bring back" : "Remove"} ${c.name}`} className={block ? "w-full" : undefined}>
+      {c.removed ? "Bring back" : "Remove"}
+    </ActionButton>
+  );
+}
+
+/** One company as a table row (768 px and wider). */
+export function CandidateRow(props: RowProps) {
+  const c = props.candidate;
+  const cell = "border-t border-line px-3.5 py-3 align-top";
+  return (
+    <tr className={cx(c.removed && REMOVED_BG)}>
+      <td className={cell}>
+        <Rank rank={c.rank} />
+      </td>
+      <td className={cell}>
+        <div className="flex min-w-0 flex-col gap-2.5">
+          <Name c={c} />
+          {c.removed && !props.showOutcome ? <Chip tone="neutral" className="self-start">Removed</Chip> : null}
+          <Quote c={c} />
         </div>
-        <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
-          {c.removed ? <span className="rounded-full border border-muted/50 bg-line px-2.5 py-1 text-xs font-medium text-ink">Removed</span> : null}
-          {showOutcome && !c.removed ? (
-            <span className="rounded-full border border-secondary/30 bg-secondary/10 px-2.5 py-1 text-xs font-medium text-secondary">{gateResultLabel(c.gate_result)}</span>
-          ) : null}
-          {canEdit ? (
-            <Button variant="secondary" loading={pending} onClick={() => onToggle(c)} aria-label={`${c.removed ? "Bring back" : "Remove"} ${c.name}`}>
-              {c.removed ? <RotateCcw aria-hidden className="size-4" /> : <X aria-hidden className="size-4" />}
-              {c.removed ? "Bring back" : "Remove"}
-            </Button>
-          ) : null}
+      </td>
+      <td className={cell}>
+        <FitList c={c} />
+        <CountAndWhy c={c} />
+      </td>
+      {props.canEdit || props.showOutcome ? (
+        <td className={cell}>
+          <Action {...props} c={c} />
+        </td>
+      ) : null}
+    </tr>
+  );
+}
+
+/** One company as a card (below 768 px): everything visible, then the button across the card. */
+export function CandidateCard(props: RowProps) {
+  const c = props.candidate;
+  const hasAction = props.canEdit || props.showOutcome;
+  return (
+    <li className={cx("flex min-w-0 flex-col gap-3 rounded-card bg-surface p-[18px] shadow-card", c.removed && REMOVED_BG)}>
+      <div className="flex items-start gap-3">
+        <Rank rank={c.rank} />
+        <div className="min-w-0 flex-1">
+          <Name c={c} />
+          {c.removed && !props.showOutcome ? <Chip tone="neutral" className="mt-2">Removed</Chip> : null}
         </div>
       </div>
+      <Quote c={c} />
+      <div>
+        <FitChips c={c} />
+        <CountAndWhy c={c} />
+      </div>
+      {hasAction ? (
+        <div className="flex">
+          <Action {...props} c={c} block />
+        </div>
+      ) : null}
     </li>
+  );
+}
+
+/**
+ * The list in both layouts. The last column of the table is the button (header read out as "Actions"), or "What happened" after the confirmation. With
+ * nothing to show in it (view only, stale shortlist) the column is left out.
+ */
+export function CandidateList({
+  label,
+  candidates,
+  canEdit,
+  pendingIds,
+  showOutcome,
+  onToggle,
+}: {
+  label: string;
+  candidates: readonly Candidate[];
+  canEdit: boolean;
+  pendingIds: ReadonlySet<string>;
+  showOutcome: boolean;
+  onToggle: (c: Candidate) => void;
+}) {
+  if (candidates.length === 0) return null;
+  const hasAction = canEdit || showOutcome;
+  return (
+    <>
+      <div role="region" aria-label={label} tabIndex={0} className="relative hidden overflow-x-auto rounded-2xl shadow-[inset_0_0_0_1px_var(--p-line)] md:block">
+        <table className="w-full table-fixed border-collapse text-[13.5px]">
+          <caption className="sr-only">{label}</caption>
+          <colgroup>
+            <col className="w-[60px]" />
+            <col className="w-[40%]" />
+            <col />
+            {hasAction ? <col className={showOutcome ? "w-[220px]" : "w-[162px]"} /> : null}
+          </colgroup>
+          <thead>
+            <tr className="bg-surface-sunken text-left text-xs font-semibold text-ink-muted">
+              <th scope="col" className="px-3.5 py-3 font-semibold">Rank</th>
+              <th scope="col" className="px-3.5 py-3 font-semibold">Company, quote and source</th>
+              <th scope="col" className="px-3.5 py-3 font-semibold">How it matches your criteria</th>
+              {hasAction ? (
+                <th scope="col" className="px-3.5 py-3 font-semibold">
+                  {showOutcome ? "What happened" : <span className="sr-only">Actions</span>}
+                </th>
+              ) : null}
+            </tr>
+          </thead>
+          <tbody>
+            {candidates.map((c) => (
+              <CandidateRow key={c.id} candidate={c} canEdit={canEdit} pending={pendingIds.has(c.id)} showOutcome={showOutcome} onToggle={onToggle} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ol aria-label={label} className="m-0 flex list-none flex-col gap-3 p-0 md:hidden">
+        {candidates.map((c) => (
+          <CandidateCard key={c.id} candidate={c} canEdit={canEdit} pending={pendingIds.has(c.id)} showOutcome={showOutcome} onToggle={onToggle} />
+        ))}
+      </ol>
+    </>
   );
 }

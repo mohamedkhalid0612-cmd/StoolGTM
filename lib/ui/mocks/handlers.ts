@@ -14,12 +14,18 @@ import {
 } from "@/lib/contracts/company";
 import { FINAL_BLOCKING_STATUSES, type Role } from "@/lib/contracts/status";
 import { manualRow, normalizeDomain, processRow, runImport } from "./intake";
+import { companiesCr012Handlers } from "./companies-cr012";
 import { evidenceHandlers } from "./evidence";
 import { mentionsHandlers } from "./mentions";
+import { notificationsHandlers } from "./notifications";
 import { icpHandlers } from "./icp";
+import { dashboardHandlers } from "./dashboard";
+import { icpCr012Handlers } from "./icp-cr012";
 import { discoveryHandlers } from "./discovery";
+import { discoverCr012Handlers } from "./discover-cr012";
 import { offersHandlers } from "./offers";
 import { researchHandlers } from "./research";
+import { importCr012Handlers } from "./import-cr012";
 import { mockDb, saveMockDb, type MockDb } from "./state";
 
 function fail(status: number, code: ApiErrorCode, message: string, fields?: Record<string, string>) {
@@ -42,6 +48,7 @@ export function createHandlers(db: MockDb = mockDb) {
   const me = () => ({ user: db.user, org: { id: "org_1", name: db.orgName }, roles: db.roles });
 
   return [
+    ...importCr012Handlers(db),
     http.get("*/api/me", () => guard(false) ?? HttpResponse.json(me())),
     http.post("*/api/org", async ({ request }) => {
       if (!db.signedIn) return fail(401, "UNAUTHENTICATED", "Your session has ended. Please sign in again.");
@@ -82,13 +89,18 @@ export function createHandlers(db: MockDb = mockDb) {
       db.members.splice(i, 1);
       return new HttpResponse(null, { status: 204 });
     }),
+    ...icpCr012Handlers(db, guard, fail as never), // CR-012: website reads, offer drafts, saver email; in front of the originals on purpose
     ...icpHandlers(db, guard, fail as never, fieldsFrom),
     ...offersHandlers(db, guard, fail as never),
     ...discoveryHandlers(db, guard, fail as never),
+    ...dashboardHandlers(db, guard, fail as never),
+    ...companiesCr012Handlers(db),
+    ...discoverCr012Handlers(db, guard, fail as never),
     ...m2Handlers(db),
     ...researchHandlers(db),
     ...evidenceHandlers(db),
     ...mentionsHandlers(db),
+    ...notificationsHandlers(db),
   ];
 }
 

@@ -17,9 +17,9 @@ export function LogoMark({ className = "", tone = "dark" }: { className?: string
 }
 
 /** Logo mark plus the StoolGTM name in Inter. */
-export function Wordmark({ href = "/dashboard", className = "" }: { href?: string; className?: string }) {
+export function Wordmark({ href = "/dashboard", className = "", onClick }: { href?: string; className?: string; onClick?: () => void }) {
   return (
-    <Link href={href} className={cx("inline-flex items-center gap-2.5 text-xl font-semibold tracking-[-0.02em] whitespace-nowrap text-primary no-underline hover:text-primary", className)}>
+    <Link href={href} onClick={onClick} className={cx("inline-flex items-center gap-2.5 text-xl font-semibold tracking-[-0.02em] whitespace-nowrap text-primary no-underline hover:text-primary", className)}>
       <LogoMark />
       StoolGTM
     </Link>

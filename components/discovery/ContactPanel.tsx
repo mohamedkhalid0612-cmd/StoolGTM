@@ -1,54 +1,82 @@
-import { Mail, Phone, Globe, CircleCheck } from "lucide-react";
-import type { ContactSummary } from "@/lib/ui/discovery";
+"use client";
 
-const ICON: Record<string, typeof Mail> = { email: Mail, phone: Phone, "contact page": Globe };
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Globe, Mail, Phone, type LucideIcon } from "lucide-react";
+import type { ContactSummary } from "@/lib/ui/discovery";
+import { contactPanelNote } from "@/lib/ui/discover-cr012";
+import { cx } from "@/lib/ui/cx";
+import { DCard, CardTitle } from "./DCard";
+import { Chip } from "./Chip";
+
+const ICON: Record<string, LucideIcon> = { email: Mail, phone: Phone, "contact page": Globe };
 
 /**
- * The companies that can be contacted, in their own panel, with how many there are. The routes are kinds only ("email", "phone", "contact page"):
- * the server never stores the address or number itself. A Laya number, when present, is a model estimate shown for information.
+ * "Companies that can be contacted" (Find companies board): the companies with a confirmed contact route, in their own card beside the shortlist, with how many
+ * there are. The routes are kinds only ("email", "phone", "contact page"): the server never stores the address or number itself. A Laya number, when present,
+ * is a model estimate shown for information.
+ *
+ * - From 1,280 px the card stays below the top bar while the shortlist scrolls (4.25 rem bar + 1 rem gap), and its list scrolls inside it.
+ * - A soft fade at the bottom of the list shows only while more companies are below it. It goes once the list is scrolled to the end, so the last company reads
+ *   at full contrast.
+ * - `bringBack` says whether an admin can still bring companies back (choice T1): only then does the note say "(you can bring them back below)".
  */
-export function ContactPanel({ summary, total }: { summary: ContactSummary; total: number }) {
+export function ContactPanel({ summary, total, bringBack }: { summary: ContactSummary; total: number; bringBack: boolean }) {
   const n = summary.reachable.length;
+  const list = useRef<HTMLUListElement>(null);
+  const [more, setMore] = useState(false);
+  const measure = useCallback(() => {
+    const el = list.current;
+    if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+  }, []);
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const frame = requestAnimationFrame(measure);
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+    };
+  }, [measure, n]);
   return (
-    <aside aria-labelledby="contact-h" className="flex max-h-[70vh] flex-col overflow-hidden rounded-card border border-line bg-card xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)]">
-      <div className="flex shrink-0 flex-wrap items-center gap-3 bg-tint px-4 py-3.5">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-accent">
-          <CircleCheck aria-hidden className="size-3.5" />
-          {n} of {total} can be contacted
-        </span>
-        <h2 id="contact-h" className="min-w-0 flex-1 basis-40 text-base font-semibold">
-          Companies that can be contacted
-        </h2>
-      </div>
-      <p className="shrink-0 border-b border-line px-4 py-3 text-xs text-muted-aa">
-        Each one shows a contact page, a company email or a phone number on its own site{summary.removed > 0 ? `. ${summary.removed} without a confirmed route ${summary.removed === 1 ? "was" : "were"} removed (you can bring them back below)` : ""}
-        {summary.unconfirmed > 0 ? `. ${summary.unconfirmed} still on the list had no route confirmed` : ""}.
-      </p>
+    <DCard as="aside" labelledBy="contact-h" className="max-h-[70vh] flex-none gap-3 overflow-hidden xl:sticky xl:top-[5.25rem] xl:max-h-[calc(100vh-6.25rem)]">
+      <span className="inline-flex min-h-7 items-center gap-1.5 self-start rounded-full bg-brand px-3 text-[12.5px] font-semibold text-on-brand">
+        <Check aria-hidden className="size-3.5" strokeWidth={2.4} />
+        {n} of {total} can be contacted
+      </span>
+      <CardTitle id="contact-h">Companies that can be contacted</CardTitle>
+      <p className="m-0 text-[13px] leading-normal text-pretty text-ink-muted">{contactPanelNote(summary.removed, summary.unconfirmed, bringBack)}</p>
       {n === 0 ? (
-        <p className="px-4 py-4 text-sm text-muted-aa">No company on the list has a confirmed contact route yet.</p>
+        <p className="m-0 text-sm text-ink-muted">No company on the list has a confirmed contact route yet.</p>
       ) : (
-        <ul aria-label="Companies that can be contacted" tabIndex={0} className="grid min-h-0 flex-1 grid-cols-1 content-start gap-2.5 overflow-y-auto overscroll-contain p-4 focus-visible:outline-2 focus-visible:outline-secondary">
-          {summary.reachable.map((c) => (
-            <li key={c.id} className="flex min-w-0 flex-col gap-1.5 rounded-2xl bg-background px-4 py-3">
-              <b className="truncate text-sm font-semibold">{c.name}</b>
-              <span className="truncate text-xs text-muted-aa">{c.domain}</span>
-              <span className="flex flex-wrap gap-1.5">
-                {c.routes.split(", ").map((r) => {
-                  const Icon = ICON[r] ?? Globe;
-                  return (
-                    <span key={r} className="inline-flex items-center gap-1 rounded-full bg-lime-soft px-2.5 py-0.5 text-xs font-semibold text-primary">
-                      <Icon aria-hidden className="size-3" />
+        <div className="relative -mx-1 flex min-h-0 flex-1 flex-col overflow-hidden px-1">
+          <ul
+            ref={list}
+            aria-label="Companies that can be contacted"
+            tabIndex={0}
+            onScroll={measure}
+            className="m-0 flex min-h-0 flex-1 list-none flex-col gap-2.5 overflow-y-auto overscroll-contain p-0.5"
+          >
+            {summary.reachable.map((c) => (
+              <li key={c.id} className="flex min-w-0 shrink-0 flex-col gap-[5px] rounded-2xl bg-surface-sunken px-3.5 py-3">
+                <b className="truncate text-sm font-semibold">{c.name}</b>
+                <span className="truncate text-[12.5px] text-ink-muted">{c.domain}</span>
+                <span className="flex flex-wrap gap-1.5">
+                  {c.routes.split(", ").map((r) => (
+                    <Chip key={r} tone="accent" icon={ICON[r] ?? Globe} className="gap-[5px] pr-[9px] pl-[7px]">
                       {r}
-                    </span>
-                  );
-                })}
-                {c.viaLlms ? <span className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted-aa">from their llms.txt</span> : null}
-              </span>
-              {c.laya ? <span className="text-xs text-muted-aa">{c.laya.charAt(0).toUpperCase() + c.laya.slice(1)}</span> : null}
-            </li>
-          ))}
-        </ul>
+                    </Chip>
+                  ))}
+                  {c.viaLlms ? <Chip tone="neutral" className="bg-surface text-xs font-medium shadow-[inset_0_0_0_1px_var(--p-line)]">from their llms.txt</Chip> : null}
+                </span>
+                {c.laya ? <span className="text-xs text-ink-muted">{c.laya.charAt(0).toUpperCase() + c.laya.slice(1)}</span> : null}
+              </li>
+            ))}
+          </ul>
+          <div aria-hidden className={cx("pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-[linear-gradient(180deg,transparent,var(--p-surface))] transition-opacity", more ? "opacity-100" : "opacity-0")} />
+        </div>
       )}
-    </aside>
+    </DCard>
   );
 }

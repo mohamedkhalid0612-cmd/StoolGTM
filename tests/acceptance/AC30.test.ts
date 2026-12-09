@@ -28,6 +28,7 @@ const ORG_TABLES = [
   "memberships", "icp_versions", "import_jobs", "companies", "import_rows", "contacts",
   "suppression_entries", "client_entries", "holds", "research_runs", "run_log_entries",
   "findings", "scores", "drafts", "audit_events", "usage_counters",
+  "notification_cursors", "notification_reads", // CR-012: no user privilege at all (expect 401/403 or empty)
 ];
 
 interface World {

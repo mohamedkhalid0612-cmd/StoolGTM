@@ -1,85 +1,242 @@
 @import "tailwindcss";
 
 /*
- * StoolGTM design tokens: project-docs/design-direction.md section 2 (exact values).
- * Token -> Tailwind utility:  primary -> bg-primary / text-primary,  secondary -> *-secondary,  accent -> *-accent,
- * background -> bg-background,  card -> bg-card,  text-primary -> text-ink,  text-secondary -> text-muted,  border -> border-line.
+ * StoolGTM design system "Deep Teal & Jade" (CR-012; project-docs/design-direction.md section 2, approved at G1 and G2).
+ * Three layers:
+ *   1. :root --p-* palette: the only raw colours in the app (measured values, never the reference screenshots' colours).
+ *   2. @theme inline: semantic colour utilities (bg-canvas, text-ink-muted, bg-brand ...) plus the old names as aliases
+ *      (primary, secondary, accent, background, card, ink, muted, muted-aa, line, tint, lime-soft, accent-hover; G4-7),
+ *      so every existing screen takes the new colours without a rename.
+ *   3. @theme: shape, shadow and type tokens (24 px cards, 14 px controls, 44 px page titles, 56 px KPIs).
  *
- * Contrast (WCAG 1.4.3, measured): #718078 is 4.15:1 on white and 3.95:1 on #F7FAF7, so it FAILS 4.5:1 for small text.
- * Rule: text-muted (#718078) is used only for large text (>= 24px, or >= 18.66px bold) and non-text decoration.
- * Small supporting text uses text-muted-aa (#5B6B63, 5.36:1 on #F7FAF7, 5.63:1 on white): a PROPOSED darker variant
- * awaiting coordinator/owner approval (reported in the M1 FE report). The approved tokens are NOT changed.
- * Lime (#B7E34A) is never used as text on white (1.4:1); it appears only as a small decorative detail on dark green.
+ * Contrast rules (measured): ink on canvas 13.45:1; ink-muted on white 6.99:1 and on surface-sunken 5.67:1; link on white
+ * 6.60:1; white on brand 10.38:1; ink on accent 6.87:1; line-strong on white 3.62:1 (UI parts only); focus on canvas 5.64:1.
+ * ink-subtle (3.51:1 on white) is for large text and decoration only, never small text. Jade (accent) is a fill, never
+ * text on white; links use `link`.
  */
+:root {
+  /* Surfaces */
+  --p-canvas: #e6efee;
+  --p-surface: #ffffff;
+  --p-surface-raised: #ffffff;
+  --p-surface-sunken: #e1e9e9;
+  /* Text */
+  --p-ink: #11262a;
+  --p-ink-muted: #475d61;
+  --p-ink-subtle: #7a8c8f;
+  /* Lines */
+  --p-line: #d9e2e2;
+  --p-line-strong: #738b8d;
+  /* Brand */
+  --p-brand: #0b474d;
+  --p-brand-strong: #063237;
+  --p-on-brand: #ffffff;
+  --p-link: #0c676e;
+  /* Accent (jade) */
+  --p-accent: #3fbfa0;
+  --p-accent-strong: #2fae8f;
+  --p-on-accent: #11262a;
+  --p-accent-soft: #e5f1e5;
+  /* Navigation */
+  --p-nav-active: #0b474d;
+  --p-on-nav-active: #ffffff;
+  /* Charts (series also differ by pattern: solid, hatched, dotted) */
+  --p-chart-1: #0b474d;
+  --p-chart-2: #2d8a85;
+  --p-chart-3: #3fbfa0;
+  --p-chart-4: #aba48a;
+  --p-chart-5: #5d7478;
+  --p-chart-6: #c6d2d0;
+  --p-hatch: #0b474d;
+  /* Insight card */
+  --p-insight-1: #083a40;
+  --p-insight-2: #11696a;
+  --p-insight-3: #6cc7b2;
+  --p-on-insight: #ffffff;
+  /* Status */
+  --p-success: #1d6b5c;
+  --p-success-soft: #e6f0e3;
+  --p-danger: #b42318;
+  --p-danger-soft: #fcefec;
+  --p-warning: #8a4b08;
+  --p-warning-soft: #fbf2e0;
+  --p-info: #3d5a66;
+  --p-info-soft: #e8ebe4;
+  /* Focus */
+  --p-focus: #0c676e;
+  --p-focus-dark: #ffffff;
+}
+
+@theme inline {
+  --color-canvas: var(--p-canvas);
+  --color-surface: var(--p-surface);
+  --color-surface-raised: var(--p-surface-raised);
+  --color-surface-sunken: var(--p-surface-sunken);
+  --color-ink: var(--p-ink);
+  --color-ink-muted: var(--p-ink-muted);
+  --color-ink-subtle: var(--p-ink-subtle);
+  --color-line: var(--p-line);
+  --color-line-strong: var(--p-line-strong);
+  --color-brand: var(--p-brand);
+  --color-brand-strong: var(--p-brand-strong);
+  --color-on-brand: var(--p-on-brand);
+  --color-link: var(--p-link);
+  --color-accent: var(--p-accent);
+  --color-accent-strong: var(--p-accent-strong);
+  --color-on-accent: var(--p-on-accent);
+  --color-accent-soft: var(--p-accent-soft);
+  --color-nav-active: var(--p-nav-active);
+  --color-on-nav-active: var(--p-on-nav-active);
+  --color-chart-1: var(--p-chart-1);
+  --color-chart-2: var(--p-chart-2);
+  --color-chart-3: var(--p-chart-3);
+  --color-chart-4: var(--p-chart-4);
+  --color-chart-5: var(--p-chart-5);
+  --color-chart-6: var(--p-chart-6);
+  --color-hatch: var(--p-hatch);
+  --color-insight-1: var(--p-insight-1);
+  --color-insight-2: var(--p-insight-2);
+  --color-insight-3: var(--p-insight-3);
+  --color-on-insight: var(--p-on-insight);
+  --color-success: var(--p-success);
+  --color-success-soft: var(--p-success-soft);
+  --color-danger: var(--p-danger);
+  --color-danger-soft: var(--p-danger-soft);
+  --color-warning: var(--p-warning);
+  --color-warning-soft: var(--p-warning-soft);
+  --color-info: var(--p-info);
+  --color-info-soft: var(--p-info-soft);
+  --color-focus: var(--p-focus);
+  --color-focus-dark: var(--p-focus-dark);
+
+  /* Old names, kept as aliases of the new tokens (G4-7). */
+  --color-primary: var(--p-brand);
+  --color-secondary: var(--p-link);
+  --color-background: var(--p-canvas);
+  --color-card: var(--p-surface);
+  --color-muted: var(--p-ink-subtle);
+  --color-muted-aa: var(--p-ink-muted);
+  --color-tint: var(--p-surface-sunken);
+  --color-lime-soft: var(--p-accent-soft);
+  --color-accent-hover: var(--p-accent-strong);
+}
+
 @theme {
-  --color-primary: #064e3b;
-  --color-secondary: #0f766e;
-  --color-accent: #b7e34a;
-  --color-background: #f7faf7;
-  --color-card: #ffffff;
-  --color-ink: #17352d;
-  --color-muted: #718078;
-  --color-line: #e4ece6;
-
-  /* Supporting surfaces from the approved UI preview (2026-11-30): soft green panels behind product visuals,
-   * pale lime chips and the lime button's hover. Text on these surfaces stays ink or primary (AA). */
-  --color-tint: #e3eedc;
-  --color-lime-soft: #e6f4d7;
-  --color-accent-hover: #a6d43a;
-
-  /* PROPOSED (not yet approved): AA-safe supporting text. */
-  --color-muted-aa: #5b6b63;
-
-  /* Functional colours for errors and warnings. Brand green cannot signal danger; values are AA on white. */
-  --color-danger: #b42318;
-  --color-danger-soft: #fef3f2;
-  --color-warning: #8a4b08;
-  --color-warning-soft: #fdf6e7;
-
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
-  --radius-control: 12px;
-  --radius-card: 16px;
-  --radius-panel: 18px;
+  /* Shape (G2: R2 cards 24 px, controls 14 px). */
+  --radius-control: 14px;
+  --radius-card: 24px;
+  --radius-panel: 24px;
 
-  --shadow-card: 0 1px 2px rgb(23 53 45 / 0.04), 0 4px 16px rgb(23 53 45 / 0.05);
-  --shadow-lift: 0 2px 4px rgb(23 53 45 / 0.06), 0 10px 28px rgb(23 53 45 / 0.09);
+  /* A 1 px light top edge plus a soft, large shadow (the bento card). */
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.95), 0 16px 40px -20px rgb(17 38 42 / 0.25), 0 2px 6px rgb(17 38 42 / 0.05);
+  --shadow-lift: inset 0 1px 0 rgb(255 255 255 / 0.95), 0 22px 48px -20px rgb(17 38 42 / 0.32), 0 4px 10px rgb(17 38 42 / 0.07);
+  --shadow-pop: 0 18px 44px -16px rgb(17 38 42 / 0.35), 0 2px 8px rgb(17 38 42 / 0.08);
+
+  /* Type: page title 44 px, KPI 56 px, card title 20 px. */
+  --text-display: 2.75rem;
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.03em;
+  --text-kpi: 3.5rem;
+  --text-kpi--line-height: 1;
+  --text-kpi--letter-spacing: -0.04em;
+  --text-card-title: 1.25rem;
+  --text-card-title--line-height: 1.3;
+  --text-card-title--letter-spacing: -0.01em;
 }
 
 @layer base {
   html {
-    background: var(--color-background);
-    color: var(--color-ink);
+    background: var(--p-canvas);
+    color: var(--p-ink);
     -webkit-text-size-adjust: 100%;
-    /* Keep focused and linked-to elements clear of the sticky top bar (68px desktop, 60px phone). */
-    scroll-padding-top: 5rem;
+    /* Keep focused and linked-to elements clear of the sticky top bar. */
+    scroll-padding-top: 5.5rem;
   }
   body {
     min-height: 100vh;
     font-family: var(--font-sans);
+    font-optical-sizing: auto; /* Inter's display cut from 32 px (opsz axis) */
     line-height: 1.6;
-    background: var(--color-background);
-    color: var(--color-ink);
+    background: var(--p-canvas);
+    color: var(--p-ink);
     overflow-wrap: anywhere; /* long URLs and emails wrap instead of overflowing (PRD 6.8) */
   }
   h1,
   h2,
   h3 {
-    color: var(--color-primary);
+    color: var(--p-ink);
     font-weight: 500;
     letter-spacing: -0.01em;
     line-height: 1.25;
   }
-  /* Visible focus for everything (WCAG 2.4.7, 2.4.11). Teal ring has 5.4:1 against the page and card colours. */
+  /* Visible focus for everything (WCAG 2.4.7, 2.4.11): 5.64:1 on the canvas. Dark surfaces switch to focus-dark. */
   :focus-visible {
-    outline: 2px solid var(--color-secondary);
+    outline: 2px solid var(--p-focus);
     outline-offset: 2px;
+  }
+  .on-dark :focus-visible {
+    outline-color: var(--p-focus-dark);
   }
   /* Links in running text must not rely on colour alone (WCAG 1.4.1); navigation links opt out with no-underline. */
   a {
-    color: var(--color-secondary);
+    color: var(--p-link);
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer utilities {
+  /* Hatched fill for bars (two tints of one colour at -45 degrees). */
+  .hatch {
+    background: repeating-linear-gradient(-45deg, var(--p-chart-1) 0 3px, color-mix(in srgb, var(--p-chart-1) 72%, var(--p-surface)) 3px 6px);
+  }
+  .hatch-soft {
+    background: repeating-linear-gradient(-45deg, var(--p-chart-3) 0 3px, color-mix(in srgb, var(--p-chart-3) 55%, var(--p-surface)) 3px 6px);
+  }
+  /* Insight card: layered gradients of the insight tokens, with a grain texture drawn in code (no image file). */
+  .bg-insight {
+    background:
+      radial-gradient(75% 55% at 100% 100%, var(--p-insight-3) 0%, transparent 72%),
+      radial-gradient(90% 80% at 0% 0%, var(--p-insight-1) 10%, transparent 70%),
+      linear-gradient(150deg, var(--p-insight-1), var(--p-insight-2));
+  }
+  .grain {
+    position: relative;
+    isolation: isolate;
+  }
+  .grain::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.35;
+    mix-blend-mode: soft-light;
+    border-radius: inherit;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  /* Glossy dark pill for the current page in the navigation. */
+  .pill-active {
+    background: var(--p-nav-active);
+    color: var(--p-on-nav-active);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.22),
+      inset 0 -1px 0 rgb(0 0 0 / 0.25),
+      0 8px 18px -8px color-mix(in srgb, var(--p-nav-active) 70%, transparent);
+  }
+}
+
+/* Windows high contrast: bars and pills keep a visible edge. */
+@media (forced-colors: active) {
+  .hatch,
+  .hatch-soft,
+  .pill-active {
+    border: 1px solid CanvasText;
   }
 }
 
@@ -101,4 +258,30 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-\[reach-slide_1\.2s_ease-in-out_infinite\] { animation: none; left: 0; }
+}
+
+/*
+ * Chart patterns (CR-012 component library; lib/ui/chart-palette.ts). A series never differs by colour alone: each swatch
+ * is solid, hatched or dotted. The colour comes from `--sw` (a --p-* token), set next to the class, for example
+ * "pat-hatch [--sw:var(--p-chart-2)]". `--sw-mix` is the share of the colour in the light stripe (40% unless set).
+ */
+@layer utilities {
+  .pat-solid {
+    background: var(--sw, var(--p-chart-1));
+  }
+  .pat-hatch {
+    background: repeating-linear-gradient(-45deg, var(--sw, var(--p-chart-1)) 0 3px, color-mix(in srgb, var(--sw, var(--p-chart-1)) var(--sw-mix, 40%), var(--p-surface)) 3px 6px);
+  }
+  .pat-dots {
+    background-color: color-mix(in srgb, var(--sw, var(--p-chart-1)) 22%, var(--p-surface));
+    background-image: radial-gradient(var(--sw, var(--p-chart-1)) 1.7px, transparent 2px);
+    background-size: 6px 6px;
+  }
+}
+@media (forced-colors: active) {
+  .pat-solid,
+  .pat-hatch,
+  .pat-dots {
+    border: 1px solid CanvasText;
+  }
 }

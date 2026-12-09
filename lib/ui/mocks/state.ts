@@ -9,6 +9,7 @@ import type { CompanyDetail, ImportDetail, ListEntry } from "@/lib/contracts/com
 import type { RunDetail } from "@/lib/contracts/run";
 import type { Offer } from "@/lib/contracts/offers";
 import type { Candidate, DiscoveryRun } from "@/lib/contracts/discovery";
+import { Role as RoleSchema } from "@/lib/contracts/status";
 
 export interface MockDb {
   signedIn: boolean;
@@ -33,6 +34,9 @@ export interface MockDb {
   offerRuns: number;
   /** M4b: the latest discovery run with its shortlist, when each run was started (for the daily cap) and a poll counter that moves a search along. */
   discovery: MockDiscovery;
+  /** CR-012 Home: which activity the mock shows (set by `?mock-seed=activity*`; busy once there are companies, otherwise empty) and when the AI box was asked (the daily limit). */
+  activityProfile?: "busy" | "sparse" | "spike" | "empty";
+  insightAsks?: string[];
 }
 
 export interface MockDiscovery {
@@ -100,6 +104,33 @@ export function loadMockDb(): void {
 
 /** Browser only: `?mock-seed=icp` adds two sample ICP versions, so the history list can be seen and screenshotted. */
 export async function applyMockQuery(): Promise<void> {
+  // `?mock-roles=reviewer` (or `admin,researcher`) gives the mock user those roles, so Home and the other pages can be seen as each role without
+  // another build. It applies only while the stored mock state is empty (the first load of a tab) and is saved with the state. Mock builds only.
+  const rolesParam = new URLSearchParams(window.location.search).get("mock-roles");
+  if (rolesParam && !hasStoredState()) {
+    const roles = rolesParam.split(",").map((r) => RoleSchema.safeParse(r.trim())).flatMap((r) => (r.success ? [r.data] : []));
+    if (roles.length > 0) {
+      mockDb.roles = [...new Set(roles)];
+      saveMockDb();
+    }
+  }
+  // `?mock-seed=activity`, `activity-sparse`, `activity-spike` and `activity-empty` fill Home with companies, a search and dated activity (see mocks/dashboard.ts).
+  const activitySeed = new URLSearchParams(window.location.search).get("mock-seed") ?? "";
+  if (activitySeed.startsWith("activity") && mockDb.companies.length === 0 && mockDb.icpVersions.length === 0) {
+    const { seedActivity } = await import("./dashboard");
+    seedActivity(mockDb, activitySeed);
+    saveMockDb();
+    return;
+  }
+  // CR-012: the plain sample-set names for Import, Lists and Members (see mocks/import-cr012.ts).
+  {
+    const wanted = new URLSearchParams(window.location.search).get("mock-seed") ?? "";
+    const { applyImportCr012Seed } = await import("./import-cr012");
+    if (applyImportCr012Seed(mockDb, wanted)) {
+      saveMockDb();
+      return;
+    }
+  }
   // `?mock-seed=m2` runs a synthetic import through the mock gates so the M2 screens have data.
   if (new URLSearchParams(window.location.search).get("mock-seed") === "m2" && mockDb.companies.length === 0) {
     const { seedM2 } = await import("./intake");
@@ -129,10 +160,10 @@ export async function applyMockQuery(): Promise<void> {
     saveMockDb();
     return;
   }
-  // `?mock-seed=m4b` adds a complete ICP with a selected offer (ready to find companies); `m4b-shortlist` also has a finished shortlist; `m4b-empty` and `m4b-failed` make the next search find nothing or fail; `m4b-stale` has a shortlist for an older ICP version.
+  // `?mock-seed=m4b` adds a complete ICP with a selected offer (ready to find companies); `m4b-shortlist` also has a finished shortlist; `m4b-empty` and `m4b-failed` make the next search find nothing or fail; `m4b-stale` has a shortlist for an older ICP version. More names for the Find companies states (CR-012): see mocks/discover-cr012.ts.
   if (seed.startsWith("m4b") && mockDb.icpVersions.length === 0) {
-    const { seedM4b } = await import("./discovery");
-    seedM4b(mockDb, seed);
+    const { seedDiscoverCr012 } = await import("./discover-cr012");
+    seedDiscoverCr012(mockDb, seed);
     saveMockDb();
     return;
   }
@@ -143,6 +174,14 @@ export async function applyMockQuery(): Promise<void> {
     { id: "icp_2", version: 2, criteria: { ...base, employees_min: 50, signals: ["expansion" as const, "hiring" as const] }, source: "manual" as const, evidence: [], created_by: mockDb.user.email, created_at: "2026-11-23T14:05:00.000Z" },
   ];
   saveMockDb();
+}
+
+function hasStoredState(): boolean {
+  try {
+    return window.sessionStorage.getItem(STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
 }
 
 export function saveMockDb(): void {

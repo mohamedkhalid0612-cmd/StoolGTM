@@ -9,6 +9,10 @@ import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/off
 import { isActiveRunStatus, readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
 import type { AuditEvent, AuthUser, CandidateOutcome, CompanyEvidence, FinishedDiscovery, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, IcpInsertExtra, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
 import type { Deps } from "./deps";
+import { fakeActivitySources, fakeDashboardCounts } from "./dashboard-store";
+import { createFakeNotificationsMethods, type NotificationCursorRow, type NotificationReadRow } from "./notifications-store";
+import type { OpenHoldRow } from "./held-list-store";
+import { fakeInsightCounts, type InsightWindows } from "./insights-store";
 
 interface Mem extends MemberRow {
   org_id: string;
@@ -124,7 +128,7 @@ export class FakeStore implements Store {
   freemail = new Set<string>(["gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "freemail.example"]);
   companies: (CompanyRow & { org_id: string; company_number: string | null })[] = [];
   contacts: (ContactRow & { org_id: string; company_id: string })[] = [];
-  holds: { id: string; org_id: string; company_id: string; reason: HoldReason; note: string | null; placed_by: string; prior_status: CompanyStatus; released_at: string | null; released_by: string | null }[] = [];
+  holds: { id: string; org_id: string; company_id: string; reason: HoldReason; note: string | null; placed_by: string; placed_at: string; prior_status: CompanyStatus; released_at: string | null; released_by: string | null }[] = [];
   importJobs: (ImportSummary & { org_id: string })[] = [];
   importRows: (ImportRow & { org_id: string; import_id: string })[] = [];
   lists: { org_id: string; kind: ListKind; id: string; type: "domain" | "email"; value: string; reason: string | null; added_at: string }[] = [];
@@ -163,7 +167,7 @@ export class FakeStore implements Store {
       });
       if (n.contact) this.contacts.push({ org_id: orgId, company_id: n.id, id: this.id("0e0e0e0e"), role: n.contact.role, email: n.contact.email, email_status: n.contact.emailStatus });
       if (n.status === "ON_HOLD" && n.holdReason) {
-        this.holds.push({ id: this.id("0f0f0f0f"), org_id: orgId, company_id: n.id, reason: n.holdReason, note: null, placed_by: n.placedBy, prior_status: "IMPORTED", released_at: null, released_by: null });
+        this.holds.push({ id: this.id("0f0f0f0f"), org_id: orgId, company_id: n.id, reason: n.holdReason, note: null, placed_by: n.placedBy, placed_at: new Date().toISOString(), prior_status: "IMPORTED", released_at: null, released_by: null });
       }
       out.push({ ok: true });
     }
@@ -244,7 +248,7 @@ export class FakeStore implements Store {
     if (this.holds.some((h) => h.org_id === orgId && h.company_id === companyId && !h.released_at)) return false;
     const c = this.companies.find((x) => x.org_id === orgId && x.id === companyId);
     if (!c) return false;
-    this.holds.push({ id: this.id("0f0f0f0f"), org_id: orgId, company_id: companyId, reason: hold.reason, note: hold.note, placed_by: hold.placedBy, prior_status: hold.priorStatus, released_at: null, released_by: null });
+    this.holds.push({ id: this.id("0f0f0f0f"), org_id: orgId, company_id: companyId, reason: hold.reason, note: hold.note, placed_by: hold.placedBy, placed_at: new Date().toISOString(), prior_status: hold.priorStatus, released_at: null, released_by: null });
     Object.assign(c, { status: "ON_HOLD", hold_reason: hold.reason });
     return true;
   }
@@ -291,7 +295,7 @@ export class FakeStore implements Store {
   }
 
   // ---------- Milestone 4b (lead discovery) ----------
-  discoveryRuns: (DiscoveryRun & { org_id: string; created_by: string })[] = [];
+  discoveryRuns: (DiscoveryRun & { org_id: string; created_by: string; finished_at?: string | null })[] = [];
   discoveryCandidates: (Candidate & { org_id: string })[] = [];
 
   async insertDiscoveryRun(orgId: string, run: { icpVersion: number; offerId: string; createdBy: string; signals: IcpSignal[] }): Promise<DiscoveryRun> {
@@ -314,7 +318,7 @@ export class FakeStore implements Store {
     for (const c of f.candidates) {
       this.discoveryCandidates.push({ ...c, org_id: orgId, id: this.id("0c0c0c0c"), run_id: runId, removed: false, gate_result: null, company_id: null, research_started: false });
     }
-    Object.assign(r, { status: f.status, queries: f.queries, counts: f.counts, message: f.message });
+    Object.assign(r, { status: f.status, queries: f.queries, counts: f.counts, message: f.message, finished_at: new Date().toISOString() });
     return true;
   }
   async listCandidates(orgId: string, runId: string): Promise<Candidate[]> {
@@ -534,6 +538,33 @@ export class FakeStore implements Store {
       stepCode: code,
     };
   }
+
+  // ---------- CR-012 dashboard (dashboard-store.ts) ----------
+  async loadActivitySources(orgId: string, sinceIso: string, untilIso: string) {
+    return fakeActivitySources(this, orgId, sinceIso, untilIso);
+  }
+  async loadDashboardCounts(orgId: string) {
+    return fakeDashboardCounts(this, orgId);
+  }
+  // ---------- CR-012 notifications (logic in notifications-store.ts, over the tables above) ----------
+  notificationCursors: NotificationCursorRow[] = [];
+  notificationReads: NotificationReadRow[] = [];
+  private notifications = createFakeNotificationsMethods(this);
+  loadNotificationSources: Store["loadNotificationSources"] = (...a) => this.notifications.loadNotificationSources(...a);
+  loadNotificationReadState: Store["loadNotificationReadState"] = (...a) => this.notifications.loadNotificationReadState(...a);
+  saveNotificationReads: Store["saveNotificationReads"] = (...a) => this.notifications.saveNotificationReads(...a);
+  advanceNotificationCursor: Store["advanceNotificationCursor"] = (...a) => this.notifications.advanceNotificationCursor(...a);
+  notificationRowsInOtherOrg: Store["notificationRowsInOtherOrg"] = (...a) => this.notifications.notificationRowsInOtherOrg(...a);
+  // ---------- CR-012 decision 15 (held list: who placed each open hold) ----------
+  async listOpenHolds(orgId: string, companyIds: string[]): Promise<OpenHoldRow[]> {
+    return this.holds
+      .filter((h) => h.org_id === orgId && companyIds.includes(h.company_id) && !h.released_at)
+      .map(({ company_id, reason, placed_by, placed_at }) => ({ company_id, reason, placed_by, placed_at }));
+  }
+  // ---------- CR-012 AI box (insights-store.ts) ----------
+  async insightCounts(orgId: string, windows: InsightWindows) {
+    return fakeInsightCounts(this, orgId, windows);
+  }
 }
 
 function countsZero(): ImportCounts {
@@ -544,10 +575,11 @@ function stripOrg<T extends { org_id: string }>(x: T): Omit<T, "org_id"> {
   void _o;
   return rest;
 }
-function runOf(r: DiscoveryRun & { org_id: string; created_by: string }): DiscoveryRun {
-  const { org_id: _o, created_by: _c, ...rest } = r;
+function runOf(r: DiscoveryRun & { org_id: string; created_by: string; finished_at?: string | null }): DiscoveryRun {
+  const { org_id: _o, created_by: _c, finished_at: _f, ...rest } = r;
   void _o;
   void _c;
+  void _f;
   return { ...rest };
 }
 function stripCompany(c: CompanyRow & { org_id: string; company_number: string | null }): CompanyRow {
