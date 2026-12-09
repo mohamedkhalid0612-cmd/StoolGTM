@@ -1130,6 +1130,32 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | A further small edit to the file re-triggered the scan; the class was then generated. The production build is not affected |
 | Prevention | When a new class seems to have no effect in dev, check the served CSS for it (`fetch` the stylesheet and search) before changing the code |
 
+### ERR-FE-022: "Check contact routes" had no mock handler, so it reached the real route and answered 500 in mock builds
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 (Find companies page) |
+| Reported by | WS-FE (Discover page builder) |
+| Tags | #frontend #mock #discovery |
+| Symptom | In a mock build (`NEXT_PUBLIC_UI_MOCK=1`) pressing "Check contact routes" showed "That did not work"; the network panel showed `POST /api/discovery/runs/{id}/reachability` answered 500 by the real route |
+| Root cause | `lib/ui/mocks/discovery.ts` (M4b) mocks the search, the candidates and the confirm, but not the contact check that was added later, so msw let the request through |
+| Fix | New file `lib/ui/mocks/discover-cr012.ts` with the handler (admin only; 404 for another run; 409 once confirmed or without a shortlist; a company removed by hand stays removed; routes are kinds only), registered with one line in `handlers.ts`. Tests in `lib/ui/discover-cr012.test.ts` |
+| Verified by | Clicked the button in the mock build (button shows "Checking contact routes…", then 6 of 8 companies stay and the contact panel appears); the handler tests pass |
+| Prevention | When a route is added to the real API, add its mock in the same change; the msw server in the tests uses `onUnhandledRequest: "error"`, so a test that calls the new `api` method fails at once |
+
+### ERR-FE-023: Git Bash had no `npm` (exit 127) and the C: volume ran out of space during `npm run check`
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 (Find companies page) |
+| Reported by | WS-FE (Discover page builder) |
+| Tags | #tooling #windows #disk |
+| Symptom | `npm run check` in the Bash tool printed `exit=127`; at the same time the tool warned that the C: volume (Claude Code's temp directory) had 0 MB free and its output was cut short |
+| Root cause | `npm` is only on the PowerShell path in this setup (`npm.ps1`); the temp volume was full because several builders were running at once (it recovered to about 700 MB a minute later) |
+| Fix | Ran the four steps of `check` directly with `node` (`eslint`, `tsc --noEmit`, `vitest run`, `scripts/safety-scan/scan.mjs`), with `TEMP`, `TMP` and the log file on D: under `node_modules/.cache` (git-ignored) |
+| Verified by | Same four steps, same result as `npm run check`: lint 0 errors, typecheck clean, 136 test files passed, safety scan passed |
+| Prevention | Use the `node node_modules/...` form in Bash; when the temp volume is nearly full, point `TEMP` and the log at D: and do not delete anything that is not yours |
+
 ## Backend API + DB (ERR-BE-xxx)
 
 ### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote
