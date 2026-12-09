@@ -12,6 +12,7 @@ import type { Deps } from "./deps";
 import { fakeActivitySources, fakeDashboardCounts } from "./dashboard-store";
 import { createFakeNotificationsMethods, type NotificationCursorRow, type NotificationReadRow } from "./notifications-store";
 import type { OpenHoldRow } from "./held-list-store";
+import { fakeInsightCounts, type InsightWindows } from "./insights-store";
 
 interface Mem extends MemberRow {
   org_id: string;
@@ -559,6 +560,10 @@ export class FakeStore implements Store {
     return this.holds
       .filter((h) => h.org_id === orgId && companyIds.includes(h.company_id) && !h.released_at)
       .map(({ company_id, reason, placed_by, placed_at }) => ({ company_id, reason, placed_by, placed_at }));
+  }
+  // ---------- CR-012 AI box (insights-store.ts) ----------
+  async insightCounts(orgId: string, windows: InsightWindows) {
+    return fakeInsightCounts(this, orgId, windows);
   }
 }
 
