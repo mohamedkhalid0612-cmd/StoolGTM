@@ -1081,6 +1081,31 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Coordinator merges the contract commit to main before starting workstreams |
 | Related | ERR-BE-001 |
 
+### ERR-FE-018: CR-012 component library: edits made with Python heredocs, sed and cat heredocs instead of Edit and Write (rule ERR-CO-018)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 (component library, `ws/fe/cr012-primitives`) |
+| Reported by | WS-FE (component builder) |
+| Tags | #process #heredoc |
+| Symptom | `StepLineChart.tsx` and `DotMatrix.tsx` were changed with `python - <<EOF` replacements, small one-line changes in `FunnelChart.tsx`, `Popover.tsx` and `charts.test.tsx` with `sed -i`, and the four special files (`app/error.tsx`, `app/global-error.tsx`, `app/(ui)/(protected)/(app)/error.tsx`, `loading.tsx`) were created with `cat > file <<EOF` |
+| Root cause | Moving a block or re-indenting felt faster in a script than with targeted Edit calls |
+| Fix | None needed: every file was read back (typecheck, lint and the markup tests in `components/ui/charts/charts.test.tsx` pass; no file has regexes or backslashes that could be lost) |
+| Prevention | Edit for changes, Write for new files; shell only for running commands (same lesson as ERR-SEC-007 to ERR-SEC-009) |
+| Related | ERR-CO-018, ERR-SEC-009 |
+
+### ERR-FE-019: Own markup test expected the wrong total for a sample series
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (component builder) |
+| Tags | #tests |
+| Symptom | `charts.test.tsx > StepLineChart` failed: expected "This period (90)", the chart printed "This period (85)" |
+| Root cause | The test's sample values were `i % 7` for 30 days, which sum to 85, not 90 (arithmetic done in the head) |
+| Fix | Corrected the expected total in the test; the component was right |
+| Prevention | Work out expected sums from the same data in the test, or check them before writing the assertion |
+
 ## Backend API + DB (ERR-BE-xxx)
 
 ### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote
