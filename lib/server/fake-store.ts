@@ -11,6 +11,7 @@ import type { AuditEvent, AuthUser, CandidateOutcome, CompanyEvidence, FinishedD
 import type { Deps } from "./deps";
 import { fakeActivitySources, fakeDashboardCounts } from "./dashboard-store";
 import { createFakeNotificationsMethods, type NotificationCursorRow, type NotificationReadRow } from "./notifications-store";
+import type { OpenHoldRow } from "./held-list-store";
 
 interface Mem extends MemberRow {
   org_id: string;
@@ -553,6 +554,12 @@ export class FakeStore implements Store {
   saveNotificationReads: Store["saveNotificationReads"] = (...a) => this.notifications.saveNotificationReads(...a);
   advanceNotificationCursor: Store["advanceNotificationCursor"] = (...a) => this.notifications.advanceNotificationCursor(...a);
   notificationRowsInOtherOrg: Store["notificationRowsInOtherOrg"] = (...a) => this.notifications.notificationRowsInOtherOrg(...a);
+  // ---------- CR-012 decision 15 (held list: who placed each open hold) ----------
+  async listOpenHolds(orgId: string, companyIds: string[]): Promise<OpenHoldRow[]> {
+    return this.holds
+      .filter((h) => h.org_id === orgId && companyIds.includes(h.company_id) && !h.released_at)
+      .map(({ company_id, reason, placed_by, placed_at }) => ({ company_id, reason, placed_by, placed_at }));
+  }
 }
 
 function countsZero(): ImportCounts {

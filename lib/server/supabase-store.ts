@@ -20,6 +20,7 @@ import { createDashboardMethods } from "./dashboard-store";
 import type { Deps } from "./deps";
 import { ApiError } from "./errors";
 import { createSupabaseNotificationsMethods } from "./notifications-store";
+import { createHeldListMethods } from "./held-list-store";
 import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4bStore, M4dStore, MentionsStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
@@ -1045,6 +1046,7 @@ export function createStore(): Store {
     ...createMentionsMethods(),
     ...createDashboardMethods({ userDb: userClient, fail, fetchAll }),
     ...createSupabaseNotificationsMethods({ db: serviceClient, fail, fetchAll }), // CR-012 bell: service role, filtered by organization and user
+    ...createHeldListMethods(userClient, fail), // CR-012 decision 15: who placed each open hold
 
     async audit(event: AuditEvent) {
       try {
