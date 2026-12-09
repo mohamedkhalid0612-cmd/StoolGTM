@@ -1,6 +1,7 @@
 import { Ban, CircleAlert, CircleCheck, CircleDashed, CircleX, Clock, LoaderCircle, Lock, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { CompanyStatus } from "@/lib/contracts/status";
-import { Badge, type BadgeTone } from "@/components/ui/Badge";
+import type { BadgeTone } from "@/components/ui/Badge";
+import { Chip } from "@/components/ui/Chip";
 
 interface ResearchInfo {
   label: string;
@@ -32,5 +33,5 @@ export const RESEARCH_INFO: Record<CompanyStatus, ResearchInfo> = {
 
 export function ResearchBadge({ status, className }: { status: CompanyStatus; className?: string }) {
   const info = RESEARCH_INFO[status];
-  return <Badge tone={info.tone} icon={info.icon} label={info.label} description={info.description} className={className} />;
+  return <Chip tone={info.tone} icon={info.icon} label={info.label} description={info.description} className={className} />;
 }

@@ -90,7 +90,7 @@ export const RUN_MESSAGES = {
   scored: (facts: number, met: number, notMet: number, unknown: number) =>
     `Found ${facts} usable verified fact${facts === 1 ? "" : "s"} and scored the company: ${met} met, ${notMet} not met, ${unknown} unknown.`,
   noEvidence: (facts: number) =>
-    `Not enough evidence: ${facts} usable verified fact${facts === 1 ? "" : "s"} found and at least 2 are needed, so the company was not scored and no draft can be written.`,
+    `Not enough evidence: ${facts} usable verified fact${facts === 1 ? "" : "s"} found and at least 2 are needed, so the company was not scored.`,
   needsResolution: "Two sources disagree about a fact that decides the score. A reviewer needs to pick the one that is right before this company is scored.",
   aiAnswerUnreadable: "The AI answer could not be read as the expected format, so nothing was saved. Run the research again.",
   aiUnavailable: "The AI step did not finish (no answer arrived in time). You can try again later.",

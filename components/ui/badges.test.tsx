@@ -40,8 +40,13 @@ describe("StatusBadge (NFR-A11Y-3)", () => {
 
   it("uses the PRD 6.7 wording for the statuses it quotes", () => {
     // M3: RESEARCHED only means pages were read (extraction arrives in M4), so the PRD wording "enough cited facts" would be untrue today.
-    expect(STATUS_INFO.RESEARCHED.description).toBe("Pages on the company's own website were read. The facts we found and the score are on this page.");
+    expect(STATUS_INFO.RESEARCHED.description).toBe("Pages on the company's own website were read. The facts we found and the score are on the company page.");
     expect(STATUS_INFO.SUPPRESSED.description).toContain("do-not-contact list");
+    // W2 and Holds choice 12: no draft and no message exists yet, and admins can release holds too.
+    expect(STATUS_INFO.NO_EVIDENCE.description).toBe("We found fewer than two facts we can cite.");
+    expect(STATUS_INFO.ON_HOLD.description).toBe("On hold. A reviewer or admin can release it. Nothing runs until it is released.");
+    expect(STATUS_INFO.SUPPRESSED.description).not.toContain("message");
+    expect(STATUS_INFO.BLOCKED_EXISTING_CLIENT.description).not.toContain("message");
     expect(STATUS_INFO.CAP_REACHED.description).toContain("this month's limit");
   });
 });

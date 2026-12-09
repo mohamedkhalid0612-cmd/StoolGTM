@@ -14,6 +14,7 @@ import {
 } from "@/lib/contracts/company";
 import { FINAL_BLOCKING_STATUSES, type Role } from "@/lib/contracts/status";
 import { manualRow, normalizeDomain, processRow, runImport } from "./intake";
+import { companiesCr012Handlers } from "./companies-cr012";
 import { evidenceHandlers } from "./evidence";
 import { mentionsHandlers } from "./mentions";
 import { notificationsHandlers } from "./notifications";
@@ -88,6 +89,7 @@ export function createHandlers(db: MockDb = mockDb) {
     ...offersHandlers(db, guard, fail as never),
     ...discoveryHandlers(db, guard, fail as never),
     ...dashboardHandlers(db, guard, fail as never),
+    ...companiesCr012Handlers(db),
     ...m2Handlers(db),
     ...researchHandlers(db),
     ...evidenceHandlers(db),

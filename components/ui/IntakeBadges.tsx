@@ -1,7 +1,8 @@
 import { Ban, CircleCheck, CircleHelp, CircleX, Copy, Globe, Mail, MailQuestion, MailWarning, Pause, ShieldOff, UserRound, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { RowFlag } from "@/lib/contracts/company";
 import type { EmailStatus, HoldReason, ImportRowResult } from "@/lib/contracts/status";
-import { Badge, type BadgeTone } from "./Badge";
+import type { BadgeTone } from "./Badge";
+import { Chip } from "./Chip";
 
 interface Info {
   label: string;
@@ -15,9 +16,9 @@ export const ROW_RESULT_INFO = {
   ACCEPTED: { label: "Accepted", description: "Passed every check. The company was added and research can start.", tone: "success", icon: CircleCheck },
   REJECTED_INVALID: { label: "Rejected", description: "A required value is missing or wrong. This row was not imported; the other rows were.", tone: "danger", icon: CircleX },
   DUPLICATE: { label: "Duplicate", description: "This company is already in your list. Nothing new was created; it is linked to the original.", tone: "neutral", icon: Copy },
-  SUPPRESSED: { label: "Suppressed", description: "On your do-not-contact list. Added for the record, but never researched or messaged.", tone: "danger", icon: ShieldOff },
-  BLOCKED_EXISTING_CLIENT: { label: "Existing client", description: "On your existing-client list. Added for the record, but never researched or messaged.", tone: "danger", icon: Ban },
-  ON_HOLD: { label: "On hold", description: "Added, but waiting for a person to check it. Nothing runs until a reviewer releases it.", tone: "warning", icon: Pause },
+  SUPPRESSED: { label: "Suppressed", description: "On your do-not-contact list. Added for the record, but never researched.", tone: "danger", icon: ShieldOff },
+  BLOCKED_EXISTING_CLIENT: { label: "Existing client", description: "On your existing-client list. Added for the record, but never researched.", tone: "danger", icon: Ban },
+  ON_HOLD: { label: "On hold", description: "Added, but waiting for a person to check it. Nothing runs until a reviewer or admin releases it.", tone: "warning", icon: Pause },
 } as const satisfies Record<ImportRowResult, Info>;
 
 /** Extra facts about a row that did not change its result. */
@@ -38,13 +39,13 @@ export const EMAIL_STATUS_INFO = {
 } as const satisfies Record<EmailStatus, Info>;
 
 export const HOLD_REASON_INFO = {
-  PERSONAL_DATA_RISK: { label: "Personal data risk", description: "A free-mail contact or a sole-trader note means this may be personal data. A reviewer decides.", tone: "warning", icon: TriangleAlert },
-  REGION_RULES_UNKNOWN: { label: "Region rules unknown", description: "We do not yet know the contact rules for this country. A reviewer decides.", tone: "warning", icon: CircleHelp },
+  PERSONAL_DATA_RISK: { label: "Personal data risk", description: "A free-mail contact or a sole-trader note means this may be personal data. A reviewer or admin decides.", tone: "warning", icon: TriangleAlert },
+  REGION_RULES_UNKNOWN: { label: "Region rules unknown", description: "We do not yet know the contact rules for this country. A reviewer or admin decides.", tone: "warning", icon: CircleHelp },
   MANUAL: { label: "Held by a person", description: "A person put this company on hold. A reviewer or admin can release it.", tone: "warning", icon: Pause },
 } as const satisfies Record<HoldReason, Info>;
 
 function fromInfo(info: Info, className?: string) {
-  return <Badge tone={info.tone} icon={info.icon} label={info.label} description={info.description} className={className} />;
+  return <Chip tone={info.tone} icon={info.icon} label={info.label} description={info.description} className={className} />;
 }
 
 export function RowResultBadge({ result }: { result: ImportRowResult }) {

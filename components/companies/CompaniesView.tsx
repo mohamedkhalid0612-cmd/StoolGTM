@@ -1,34 +1,161 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Building2, Search } from "lucide-react";
-import type { CompanyList } from "@/lib/contracts/company";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import type { CompanyList, CompanySummary } from "@/lib/contracts/company";
 import { CompanyStatus } from "@/lib/contracts/status";
 import { api } from "@/lib/ui/api";
-import { Button } from "@/components/ui/Button";
-import { Card, FadeIn, PageHeader } from "@/components/ui/Card";
-import { ResearchBadge } from "@/components/research/ResearchBadge";
-import { HoldReasonBadge } from "@/components/ui/IntakeBadges";
-import { EmptyState, ErrorState, Skeleton } from "@/components/ui/States";
-import { STATUS_INFO, StatusBadge } from "@/components/ui/StatusBadge";
-import { CompanyStatusSummary } from "./CompanyStatusSummary";
+import { companiesHref, parseCompaniesParams } from "@/lib/ui/companies-cr012";
+import { can } from "@/lib/ui/permissions";
 import { AddCompaniesLink } from "@/components/shell/AddCompaniesLink";
+import { useSession } from "@/components/shell/SessionProvider";
+import { ResearchBadge } from "@/components/research/ResearchBadge";
+import { BentoCell, BentoGrid } from "@/components/ui/bento/BentoGrid";
+import { FadeIn, PageHeader } from "@/components/ui/Card";
+import { ErrorBox } from "@/components/ui/ErrorBox";
+import { HoldReasonBadge } from "@/components/ui/IntakeBadges";
+import { STATUS_INFO, StatusBadge } from "@/components/ui/StatusBadge";
+import { Btn } from "./Btn";
+import { CompanyStatusSummary } from "./CompanyStatusSummary";
 
 const PAGE_SIZE = 25;
 
-/** Companies list: status filter, search by name or domain, and paging (FR-IMP, PRD 6.4). */
-export function CompaniesView() {
-  const [status, setStatus] = useState<CompanyStatus | "">("");
-  const [draftQ, setDraftQ] = useState("");
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
+const INPUT =
+  "block min-h-11 w-full rounded-xl bg-surface px-3 text-sm text-ink shadow-[inset_0_0_0_1px_var(--p-line-strong)] placeholder:text-ink-muted";
+const LABEL = "text-[13px] font-semibold text-ink";
+const NAME_LINK = "relative font-semibold text-link underline underline-offset-[3px] after:absolute after:inset-x-[-4px] after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-['']";
+
+/** The status chips of a row: the status, and the hold reason when the company is held. */
+function StatusChips({ c }: { c: CompanySummary }) {
+  return (
+    <div className="flex flex-wrap gap-x-1.5 gap-y-5">
+      <StatusBadge status={c.status} />
+      {c.hold_reason ? <HoldReasonBadge reason={c.hold_reason} /> : null}
+    </div>
+  );
+}
+
+const NotGiven = () => <span className="text-ink-muted">Not given</span>;
+
+function TableRows({ companies }: { companies: CompanySummary[] }) {
+  return (
+    <div role="region" aria-label="Companies" tabIndex={0} className="relative overflow-x-auto rounded-2xl shadow-[inset_0_0_0_1px_var(--p-line)] max-md:hidden">
+      <table className="w-full min-w-[54rem] border-collapse text-[13.5px]">
+        <caption className="sr-only">Companies with their domain, country, size and status</caption>
+        <thead>
+          <tr className="bg-surface-sunken text-xs font-semibold whitespace-nowrap text-ink-muted">
+            <th scope="col" className="px-3.5 py-3 text-left font-semibold">Company</th>
+            <th scope="col" className="px-3.5 py-3 text-left font-semibold">Domain</th>
+            <th scope="col" className="px-3.5 py-3 text-left font-semibold">Country</th>
+            <th scope="col" className="px-3.5 py-3 text-right font-semibold">Employees</th>
+            <th scope="col" className="px-3.5 py-3 text-left font-semibold">Status</th>
+            <th scope="col" className="px-3.5 py-3 text-left font-semibold">Research</th>
+          </tr>
+        </thead>
+        <tbody>
+          {companies.map((c) => (
+            <tr key={c.id} className="border-t border-line align-top leading-6">
+              <th scope="row" className="min-w-[220px] px-3.5 py-3 text-left font-normal text-ink">
+                <Link href={`/companies/${encodeURIComponent(c.id)}`} className={NAME_LINK}>
+                  {c.name}
+                </Link>
+                {c.possible_duplicate_of ? <span className="mt-[3px] block text-xs leading-snug font-normal text-ink-muted">Possible duplicate: please check</span> : null}
+              </th>
+              <td className="px-3.5 py-3">{c.domain}</td>
+              <td className="px-3.5 py-3">{c.country}</td>
+              <td className="px-3.5 py-3 text-right tabular-nums">{c.employees ?? <NotGiven />}</td>
+              <td className="px-3.5 py-3">
+                <StatusChips c={c} />
+              </td>
+              <td className="px-3.5 py-3">
+                <ResearchBadge status={c.status} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Phone cards (Companies choice P1): name, domain, then Status, Research, Country and Employees in a two-column grid. */
+function CardRows({ companies }: { companies: CompanySummary[] }) {
+  return (
+    <ul aria-label="Companies" className="m-0 flex list-none flex-col gap-3 p-0 md:hidden">
+      {companies.map((c) => (
+        <li key={c.id}>
+          <article className="flex flex-col gap-1.5 rounded-card bg-surface p-5 shadow-card">
+            <Link href={`/companies/${encodeURIComponent(c.id)}`} className="inline-flex min-h-11 items-center self-start text-[15.5px] font-semibold text-link underline underline-offset-[3px]">
+              {c.name}
+            </Link>
+            {c.possible_duplicate_of ? <span className="-mt-2 block text-xs leading-snug text-ink-muted">Possible duplicate: please check</span> : null}
+            <span className="block text-[13.5px] text-ink-muted [overflow-wrap:anywhere]">{c.domain}</span>
+            <dl className="m-0 mt-1 grid grid-cols-2 gap-x-4 gap-y-3">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <dt className="text-[12.5px] text-ink-muted">Status</dt>
+                <dd className="m-0 text-sm font-medium">
+                  <StatusChips c={c} />
+                </dd>
+              </div>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <dt className="text-[12.5px] text-ink-muted">Research</dt>
+                <dd className="m-0 text-sm font-medium">
+                  <ResearchBadge status={c.status} />
+                </dd>
+              </div>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <dt className="text-[12.5px] text-ink-muted">Country</dt>
+                <dd className="m-0 text-sm font-medium">{c.country}</dd>
+              </div>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <dt className="text-[12.5px] text-ink-muted">Employees</dt>
+                <dd className="m-0 text-sm font-medium">{c.employees ?? <NotGiven />}</dd>
+              </div>
+            </dl>
+          </article>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function RowsSkeleton() {
+  return (
+    <div role="status" aria-label="Loading companies" className="flex flex-col gap-3">
+      <div aria-hidden className="h-4 w-[130px] animate-pulse rounded-[10px] bg-surface-sunken" />
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <div key={i} aria-hidden className="h-11 animate-pulse rounded-[10px] bg-surface-sunken" />
+      ))}
+    </div>
+  );
+}
+
+function Empty({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-[18px] border-[1.5px] border-dashed border-line-strong px-4 py-7 text-center">
+      <h2 className="m-0 text-base leading-snug font-bold text-ink">{title}</h2>
+      <p className="m-0 text-sm text-pretty text-ink-muted">{children}</p>
+      {action ? <div className="mt-1">{action}</div> : null}
+    </div>
+  );
+}
+
+function CompaniesBody() {
+  const router = useRouter();
+  const search = useSearchParams();
+  const { me } = useSession();
+  const { status, q, page } = parseCompaniesParams(search);
   const [data, setData] = useState<CompanyList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const latest = useRef(0);
   const statusId = useId();
   const searchId = useId();
+  const canImport = can(me?.roles, "import");
+
+  const go = useCallback((next: { status?: CompanyStatus | ""; q?: string; page?: number }) => router.push(companiesHref({ status, q, page: 1, ...next }), { scroll: false }), [router, status, q]);
 
   const load = useCallback(async () => {
     const ticket = ++latest.current;
@@ -45,14 +172,110 @@ export function CompaniesView() {
   }, [status, q, page]);
 
   useEffect(() => {
-    // Fetch when the filters change; state is set after the await.
+    // Fetch when the address changes; state is set after the await.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
   const filtered = status !== "" || q !== "";
+  const nothingAtAll = !!data && data.total === 0 && !filtered;
+  // Reviewers cannot add companies: with nothing to list they see the empty card alone (choice E1).
+  const emptyOnly = nothingAtAll && !canImport;
 
+  return (
+    <BentoGrid>
+      <BentoCell>
+        <CompanyStatusSummary selected={status} onSelect={(s) => go({ status: s })} />
+      </BentoCell>
+      <BentoCell>
+        <div className="flex min-w-0 flex-1 flex-col gap-4 md:rounded-card md:bg-surface md:p-6 md:shadow-card" aria-busy={loading || undefined}>
+          {emptyOnly ? null : (
+            <form
+              key={q}
+              role="search"
+              aria-label="Filter companies"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const draft = new FormData(e.currentTarget).get("q");
+                go({ q: typeof draft === "string" ? draft.trim() : "" });
+              }}
+              className="flex flex-col items-stretch gap-3 max-md:rounded-card max-md:bg-surface max-md:p-5 max-md:shadow-card md:flex-row md:flex-wrap md:items-end"
+            >
+              <div className="flex flex-col gap-1.5 md:w-[380px]">
+                <label htmlFor={searchId} className={LABEL}>
+                  Search by name or domain
+                </label>
+                <input id={searchId} name="q" type="search" defaultValue={q} autoComplete="off" className={INPUT} />
+              </div>
+              <div className="flex flex-col gap-1.5 md:w-60">
+                <label htmlFor={statusId} className={LABEL}>
+                  Status
+                </label>
+                <select id={statusId} value={status} onChange={(e) => go({ status: e.target.value as CompanyStatus | "" })} className={`${INPUT} bg-surface-sunken`}>
+                  <option value="">All statuses</option>
+                  {CompanyStatus.options.map((s) => (
+                    <option key={s} value={s}>
+                      {STATUS_INFO[s].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex gap-2 max-md:[&>*]:flex-1">
+                <Btn type="submit">Search</Btn>
+                {filtered ? <Btn variant="ghost" onClick={() => router.push("/companies", { scroll: false })}>Clear filters</Btn> : null}
+              </div>
+            </form>
+          )}
+          {emptyOnly ? null : <div aria-hidden className="-mx-6 h-px bg-line max-md:hidden" />}
+
+          {error ? (
+            <ErrorBox className="mx-auto" message={error} onRetry={() => void load()} />
+          ) : !data ? (
+            <RowsSkeleton />
+          ) : data.total === 0 ? (
+            filtered ? (
+              <Empty title="No companies match">Try a different search or choose another status.</Empty>
+            ) : canImport ? (
+              <Empty title="No companies yet" action={<Btn variant="pri" href="/import">Import your first list</Btn>}>
+                Companies appear here after you import a CSV file or add one by hand.
+              </Empty>
+            ) : (
+              <div className="rounded-card bg-surface p-5 shadow-card md:p-0 md:shadow-none">
+                <Empty title="No companies yet">Companies appear here after an admin or researcher imports a CSV file or adds one by hand.</Empty>
+              </div>
+            )
+          ) : (
+            <>
+              <p role="status" className="m-0 text-[13.5px] text-ink-muted">
+                {data.total.toLocaleString("en-GB")} {data.total === 1 ? "company" : "companies"}
+                {loading ? " · updating…" : ""}
+              </p>
+              <TableRows companies={data.companies} />
+              <CardRows companies={data.companies} />
+              <nav aria-label="Pages" className="grid grid-cols-2 gap-2 md:flex md:items-center md:justify-between md:gap-3">
+                <p className="col-span-2 m-0 text-center text-[13.5px] text-ink-muted md:order-2 md:col-span-1">
+                  Page {data.page} of {pages}
+                </p>
+                <Btn className="md:order-1" disabled={page <= 1 || loading} onClick={() => go({ page: page - 1 })}>
+                  <ChevronLeft aria-hidden className="size-4" />
+                  Previous page
+                </Btn>
+                <Btn className="md:order-3" disabled={page >= pages || loading} onClick={() => go({ page: page + 1 })}>
+                  Next page
+                  <ChevronRight aria-hidden className="size-4" />
+                </Btn>
+              </nav>
+            </>
+          )}
+        </div>
+      </BentoCell>
+    </BentoGrid>
+  );
+}
+
+/** Companies list: the status card, then search, status list, table (cards on phones) and paging (CR-012 Companies board). */
+export function CompaniesView() {
   return (
     <FadeIn>
       <PageHeader
@@ -60,160 +283,9 @@ export function CompaniesView() {
         description="Every company that passed the import checks, and the ones the checks stopped. Open a company to see where it came from and why it has its status."
         action={<AddCompaniesLink />}
       />
-      <CompanyStatusSummary
-        selected={status}
-        onSelect={(s) => {
-          setStatus(s);
-          setPage(1);
-        }}
-      />
-      <form
-        role="search"
-        aria-label="Filter companies"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setQ(draftQ.trim());
-          setPage(1);
-        }}
-        className="mb-4 flex flex-wrap items-end gap-3"
-      >
-        <div className="w-full min-w-0 space-y-1.5 sm:max-w-sm sm:flex-1">
-          <label htmlFor={searchId} className="block text-sm font-medium text-ink">
-            Search by name or domain
-          </label>
-          <input
-            id={searchId}
-            type="search"
-            value={draftQ}
-            onChange={(e) => setDraftQ(e.target.value)}
-            autoComplete="off"
-            className="block min-h-11 w-full rounded-control border border-muted bg-card px-3 text-base text-ink"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <label htmlFor={statusId} className="block text-sm font-medium text-ink">
-            Status
-          </label>
-          <select
-            id={statusId}
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value as CompanyStatus | "");
-              setPage(1);
-            }}
-            className="block min-h-11 rounded-control border border-muted bg-card px-3 text-base text-ink"
-          >
-            <option value="">All statuses</option>
-            {CompanyStatus.options.map((s) => (
-              <option key={s} value={s}>
-                {STATUS_INFO[s].label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <Button type="submit" variant="secondary">
-          <Search aria-hidden className="size-4" />
-          Search
-        </Button>
-        {filtered ? (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setStatus("");
-              setDraftQ("");
-              setQ("");
-              setPage(1);
-            }}
-          >
-            Clear filters
-          </Button>
-        ) : null}
-      </form>
-
-      {error ? (
-        <ErrorState message={error} onRetry={() => void load()} />
-      ) : !data ? (
-        <div role="status" aria-label="Loading companies" className="space-y-3">
-          <Skeleton className="h-16" />
-          <Skeleton className="h-16" />
-          <Skeleton className="h-16" />
-        </div>
-      ) : data.companies.length === 0 ? (
-        filtered ? (
-          <EmptyState icon={Search} title="No companies match">
-            Try a different search or choose another status.
-          </EmptyState>
-        ) : (
-          <EmptyState
-            icon={Building2}
-            title="No companies yet"
-            action={
-              <Link href="/import" className="inline-flex min-h-11 items-center rounded-full border border-primary bg-primary px-5 text-sm font-medium text-white no-underline hover:bg-secondary">
-                Import your first list
-              </Link>
-            }
-          >
-            Companies appear here after you import a CSV file or add one by hand.
-          </EmptyState>
-        )
-      ) : (
-        <Card className="space-y-4 p-0!" aria-busy={loading || undefined}>
-          <p role="status" className="px-5 pt-5 text-sm text-muted-aa">
-            {data.total.toLocaleString("en-GB")} {data.total === 1 ? "company" : "companies"}
-            {loading ? " · updating…" : ""}
-          </p>
-          <div tabIndex={0} role="region" aria-label="Companies" className="relative overflow-x-auto">
-            <table className="w-full min-w-[54rem] border-collapse text-left text-sm">
-              <caption className="sr-only">Companies with their domain, country, size and status</caption>
-              <thead className="bg-background whitespace-nowrap text-ink">
-                <tr>
-                  <th scope="col" className="px-4 py-2 font-medium">Company</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Domain</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Country</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Employees</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Status</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Research</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.companies.map((c) => (
-                  <tr key={c.id} className="border-t border-line align-top">
-                    <th scope="row" className="px-4 py-3 font-medium">
-                      <Link href={`/companies/${encodeURIComponent(c.id)}`} className="text-secondary underline">
-                        {c.name}
-                      </Link>
-                      {c.possible_duplicate_of ? <span className="mt-1 block text-xs font-normal text-muted-aa">Possible duplicate: please check</span> : null}
-                    </th>
-                    <td className="px-4 py-3 text-ink">{c.domain}</td>
-                    <td className="px-4 py-3 text-ink">{c.country}</td>
-                    <td className="px-4 py-3 text-ink">{c.employees ?? <span className="text-muted-aa">Not given</span>}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-1.5">
-                        <StatusBadge status={c.status} />
-                        {c.hold_reason ? <HoldReasonBadge reason={c.hold_reason} /> : null}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <ResearchBadge status={c.status} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <nav aria-label="Pages" className="flex flex-wrap items-center justify-between gap-3 px-5 pb-5">
-            <Button variant="secondary" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>
-              Previous page
-            </Button>
-            <p className="text-sm text-muted-aa">
-              Page {data.page} of {pages}
-            </p>
-            <Button variant="secondary" disabled={page >= pages || loading} onClick={() => setPage((p) => p + 1)}>
-              Next page
-            </Button>
-          </nav>
-        </Card>
-      )}
+      <Suspense fallback={<RowsSkeleton />}>
+        <CompaniesBody />
+      </Suspense>
     </FadeIn>
   );
 }

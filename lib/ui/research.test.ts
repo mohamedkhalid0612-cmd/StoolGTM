@@ -102,6 +102,10 @@ describe("run log lines show host and path only", () => {
     expect(robotsText("unavailable")).toBe("No robots.txt");
     expect(robotsText(null)).toBe("Not checked");
     expect(eventText("page_read")).toBe("Page read");
+    // Company choice Y1: the five steps of the board have plain words; the server logs the step names.
+    expect(["start", "robots", "fetch", "findings", "finish"].map(eventText)).toEqual(["Run started", "robots.txt read", "Page read", "Facts saved", "Run ended"]);
+    expect(eventText("page_choice")).toBe("Page choice");
+    expect(eventText("robots.txt read")).toBe("robots.txt read");
   });
 });
 
