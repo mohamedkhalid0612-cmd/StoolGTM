@@ -1130,6 +1130,59 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | A further small edit to the file re-triggered the scan; the class was then generated. The production build is not affected |
 | Prevention | When a new class seems to have no effect in dev, check the served CSS for it (`fetch` the stylesheet and search) before changing the code |
 
+### ERR-FE-022: Search dialog stretched to the full height of the screen on desktop
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 (shell features, `ws/fe/cr012-shell`) |
+| Reported by | WS-FE (shell builder) |
+| Tags | #css #dialog #layout |
+| Symptom | In the built-in browser at 1440 px the search box was 772 px tall instead of about 300 px: a tall white sheet under the top margin, the bottom margin resolved to 32 px |
+| Root cause | A native `<dialog>` opened with `showModal()` is `position: fixed` with `inset-block: 0`. With `height: auto` (`md:h-auto`) a fixed box whose top and bottom insets are both set stretches between them; `margin-bottom: auto` does not make it shrink |
+| Fix | `md:h-fit` (fit-content height) with `md:mb-auto`, so the box is as tall as its content and capped by `md:max-h-[calc(100dvh-8rem)]` |
+| Verified by | Measured the dialog in the browser (640 px wide at x 400, height follows the content: 3 rows, 1 row, empty box) next to the board's `.shell-search` |
+| Prevention | For a modal `<dialog>` that should hug its content, use `h-fit`, never `h-auto`; measure the box, do not trust a screenshot |
+
+### ERR-FE-023: Notification rows wrapped to a third line because the list's scrollbar took 15 px
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (shell builder) |
+| Tags | #css #scrollbar #visual-check |
+| Symptom | In the bell's popover the import row ("14 accepted, 2 on hold, 1 duplicate, 1 rejected · 1 h ago") wrapped to two lines, so the rows were taller than the board's 58 px and the list needed scrolling sooner |
+| Root cause | The list is the scrolling element (`overflow-y-auto`); a classic scrollbar on Windows is 15 px wide and takes room from the text. The board's list is not scrolled, so it has none. The "Mark all as read" button also had extra side padding that made the header wider than the board's |
+| Fix | Thin, light scrollbar (`scrollbar-width: thin`, `scrollbar-color` from the palette tokens), the extra padding removed, and the detail line given `leading-[1.4]` so a row is 58 px as on the board |
+| Verified by | Measured row heights and the popover width in the browser against the board (`RedesignShell.dc.html`, row 8) |
+| Prevention | When a list scrolls, compare its row heights with the board's un-scrolled list in the browser |
+
+### ERR-FE-024: Keyboard focus fell to the page when "Mark all as read" was pressed
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (shell builder) |
+| Tags | #a11y #focus |
+| Symptom | After pressing "Mark all as read" in the bell, `document.activeElement` was `BODY`: the button disappears when nothing is unread, so the keyboard was lost and a screen reader announced nothing |
+| Root cause | The button is only drawn while something is unread (as on the board), so marking everything read removes the element that had focus |
+| Fix | The click moves focus to the panel itself (`tabIndex={-1}`), which keeps the keyboard inside the popover, and a visually hidden status line says "All notifications marked as read." |
+| Verified by | Browser check after the fix: after the click `document.activeElement` is the panel (inside the popover) and the status line reads "All notifications marked as read."; before the fix the same check gave `BODY` |
+| Prevention | A control that removes itself on use must hand focus to a stable element first (WCAG 2.4.3) |
+
+### ERR-FE-025: Shell builder edited files with Python heredocs and one regex was written through the shell (rule ERR-CO-018, ERR-CO-035)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (shell builder) |
+| Tags | #process #heredoc #regex |
+| Symptom | Several small replacements in `SearchDialog.tsx`, `NotificationsBell.tsx` and `lib/ui/shell-search.ts` were made with `python - <<EOF` scripts instead of the Edit tool; Python printed `SyntaxWarning: invalid escape sequence '\/'` for one regex (`/^\/+/`) |
+| Root cause | Quick one-line replacements felt faster in a script; the regex was typed inside a Python string where `\/` is not a valid escape |
+| Fix | None needed: the warning was only Python's (the text was written unchanged, `grep` of the file shows `/^\/+/` as intended) and the helper is covered by `lib/ui/shell-search.test.ts` (page ids such as `page-holds`) |
+| Verified by | `grep -n "page-" lib/ui/shell-search.ts` and the shell tests (93 passed) |
+| Prevention | Edit for changes, Write for files with regexes or backslashes; shell only for running commands |
+| Related | ERR-FE-018, ERR-CO-018, ERR-CO-035 |
+
 ## Backend API + DB (ERR-BE-xxx)
 
 ### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote
