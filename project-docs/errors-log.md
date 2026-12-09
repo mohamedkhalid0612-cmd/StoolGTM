@@ -1130,6 +1130,92 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | A further small edit to the file re-triggered the scan; the class was then generated. The production build is not affected |
 | Prevention | When a new class seems to have no effect in dev, check the served CSS for it (`fetch` the stylesheet and search) before changing the code |
 
+### ERR-FE-022: Typecheck failed on a banner class list built with `action && "items-center"`
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 (Companies, Company detail, Holds) |
+| Reported by | WS-FE (Companies page builder) |
+| Tags | #typecheck #tailwind |
+| Symptom | `tsc` rejected `components/companies/Banner.tsx`: the `cx(...)` argument was a `ReactNode` (the optional `action` prop), not a string, `false` or `null` |
+| Root cause | `action && "items-center"` returns the `action` element itself when it is falsy but not `null`/`false` (for example `0` or `""`), so the type is wider than `cx` accepts |
+| Fix | `action ? "items-center" : null` |
+| Prevention | Never use `&&` with a prop typed as `ReactNode` inside a class list; use a ternary |
+
+### ERR-FE-023: ESLint `react-hooks/preserve-manual-memoization` on a `useCallback` in `useCompanyResearch`
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (Companies page builder) |
+| Tags | #eslint #react-compiler #hooks |
+| Symptom | `npm run lint` error "Existing memoization could not be preserved" on `reload: useCallback(...)` in `components/research/useCompanyResearch.ts` |
+| Root cause | React Compiler rules: the dependency list written by hand did not match what the compiler inferred (the callback closes over a ref and a setter) |
+| Fix | Made `reload` a plain arrow function; the compiler memoises it itself. The hook's returned API is unchanged |
+| Prevention | In this project do not add `useCallback`/`useMemo` by habit; add them only when a lint rule or a measured problem asks for it |
+| Related | ERR-FE-010 |
+
+### ERR-FE-024: Evidence tests counted "Met", "Not met" and "Unknown" words that the new score table repeats
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (Companies page builder) |
+| Tags | #tests #approved-change |
+| Symptom | `components/evidence/evidence-components.test.tsx` failed: it expected 4 "Met" and 2 "Not met" labels, the markup had 6 and 4 |
+| Root cause | Page choice S1 adds a "Show as table" version of the score bar (Result and Criteria columns) that repeats the three words, so counting `>Met<` over the whole card double counts |
+| Fix | Added a small `criteriaOf()` helper in the test and scoped the three counts to the criteria list (`ul[aria-label=Criteria]`). The assertions about what is shown per criterion are unchanged. This is the approved S1 structure change, not a behaviour change |
+| Prevention | Count words inside the one list that owns them, not over a whole card |
+
+### ERR-FE-025: Own tests matched the wrong text in markup (`disabled:` class and `18%` class)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (Companies page builder) |
+| Tags | #tests #regex |
+| Symptom | New tests in `components/companies/companies-components.test.tsx` failed: a check that a button was not disabled matched `disabled:opacity-60` in the class list, and a check for no percentages matched the class `w-[18%]` |
+| Root cause | The assertions searched the raw HTML string, which includes class names |
+| Fix | `DISABLED_ATTRIBUTE = /\sdisabled[\s=>]/` for the attribute only, and the markup is stripped of tags before the text checks |
+| Prevention | Assert on text content or on one attribute, never on the whole HTML string |
+
+### ERR-FE-026: Shell escaping of backticks and regexes lost characters in `node -e` edits (twice)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (Companies page builder) |
+| Tags | #process #shell #windows |
+| Symptom | Two one-line replacements made with `node -e '...'` in Git Bash changed nothing or cut the string (backticks inside a template literal and a regex with `\s`) |
+| Root cause | Quoting differences between the shell and Node on Windows; same family as ERR-FE-018 and ERR-SEC-011 |
+| Fix | Redone with the Edit tool, or with a small script written by the Write tool (`g5/polish1.mjs` to `polish4.mjs` in the scratchpad); every result was checked by `tsc` and the test run |
+| Prevention | Edit for changes, Write for scripts that carry regexes or backticks; shell only for running commands |
+| Related | ERR-FE-018, ERR-CO-018 |
+
+### ERR-FE-027: Port 3213 was held by an old Python static server, so `http://localhost:3213` showed a 404 page instead of the app (not fully fixed)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (Companies page builder) |
+| Tags | #port #windows #dev |
+| Symptom | The built-in browser showed "Error response: 404" on `localhost:3213` although `next dev -p 3213` was running |
+| Root cause | A leftover `python -m http.server 3213 --bind 127.0.0.1` (pid 12412, started earlier by this builder to serve a board) listened on IPv4; Next listened on `[::]:3213`, and `localhost` tried IPv4 first |
+| Fix | Used the IPv6 side: with Next up, `http://localhost:3213` reached Next. The Python process could not be stopped: `Stop-Process` was refused by the permission check and was not retried. The Next dev server was stopped normally at the end |
+| Prevention | Serve boards with the `companies-static.mjs` script on a different port (3214) and stop it with TaskStop; before starting a dev server, run `Get-NetTCPConnection -LocalPort <port>` to see who holds the port. The python process on 127.0.0.1:3213 still needs to be stopped by the owner of the machine |
+
+### ERR-FE-028: The Next dev server kept running after its background task showed "completed"
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-09 |
+| Milestone | CR-012 G5 |
+| Reported by | WS-FE (Companies page builder) |
+| Tags | #process #dev #windows |
+| Symptom | A dev server started with `run_in_background` and a trailing `&` was reported finished, yet still answered on port 3213; `TaskStop` found no task for it |
+| Root cause | The `&` detached the node process from the task, so the task ended while the server lived on |
+| Fix | Found the pid with `Get-NetTCPConnection` and `Get-CimInstance Win32_Process` (command line from this worktree) and stopped that one process with `Stop-Process` |
+| Prevention | Start the dev server with `run_in_background` and no `&`, so the task owns it and `TaskStop` ends it |
+
 ## Backend API + DB (ERR-BE-xxx)
 
 ### ERR-BE-001: bash heredoc fails with `unexpected EOF while looking for matching` quote
