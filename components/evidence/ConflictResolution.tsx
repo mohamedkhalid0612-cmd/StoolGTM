@@ -5,19 +5,20 @@ import { Scale } from "lucide-react";
 import type { FindingView, ScoreResult } from "@/lib/contracts/evidence";
 import { api } from "@/lib/ui/api";
 import { fieldName, formatDate, type ConflictGroup } from "@/lib/ui/evidence";
-import { Button } from "@/components/ui/Button";
+import { cx } from "@/lib/ui/cx";
+import { Banner } from "@/components/companies/Banner";
+import { Btn } from "@/components/companies/Btn";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { Alert } from "@/components/ui/States";
 import { safeHttpUrl } from "@/components/ui/ProvenanceBadge";
 
 function FactDetails({ finding, id }: { finding: FindingView; id: string }) {
   const href = safeHttpUrl(finding.source_url);
   return (
-    <div id={id} className="mt-2 space-y-1.5 pl-7 text-sm">
-      {finding.snippet ? <blockquote className="border-l-2 border-line pl-3 text-ink">“{finding.snippet}”</blockquote> : null}
-      <p className="text-xs text-muted-aa">
+    <div id={id} className="mt-1 flex flex-col gap-1.5 text-sm">
+      {finding.snippet ? <blockquote className="m-0 border-l-2 border-line-strong pl-3 text-[13.5px] leading-normal text-pretty text-ink">“{finding.snippet}”</blockquote> : null}
+      <p className="m-0 text-[12.5px] text-ink-muted">
         {href ? (
-          <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium break-all">
+          <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold break-all text-link underline underline-offset-[3px]">
             View source on {new URL(href).host}
             <span className="sr-only"> (opens in a new tab)</span>
           </a>
@@ -35,20 +36,20 @@ function Group({ group, canChoose, busy, onChoose }: { group: ConflictGroup; can
   const base = useId();
   const name = fieldName(group.field);
   return (
-    <fieldset disabled={busy} className="space-y-3">
-      <legend className="text-sm font-medium text-ink">Two pages disagree on the {name}. Which one is right?</legend>
-      <div className="grid gap-3 sm:grid-cols-2">
+    <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
+      <legend className="mb-2.5 p-0 text-sm font-semibold text-ink">Two pages disagree on the {name}. Which one is right?</legend>
+      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
         {group.findings.map((f) => {
           const detailsId = `${base}-${f.id}`;
           return (
-            <div key={f.id} className={`rounded-control border p-4 ${picked === f.id ? "border-secondary bg-secondary/5" : "border-line"}`}>
+            <div key={f.id} className={cx("flex min-w-0 flex-col gap-1.5 rounded-[14px] bg-surface px-3.5 pt-1.5 pb-2.5", picked === f.id ? "shadow-[inset_0_0_0_2px_var(--p-brand)]" : "shadow-[inset_0_0_0_1px_var(--p-line-strong)]")}>
               {canChoose ? (
-                <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm font-medium text-ink">
-                  <input type="radio" name={`${base}-choice`} value={f.id} checked={picked === f.id} onChange={() => setPicked(f.id)} aria-describedby={detailsId} className="mt-0.5 size-5 shrink-0 accent-secondary" />
-                  <span>{f.claim}</span>
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-ink">
+                  <input type="radio" name={`${base}-choice`} value={f.id} checked={picked === f.id} onChange={() => setPicked(f.id)} aria-describedby={detailsId} className="size-[18px] shrink-0 accent-brand" />
+                  <b className="font-semibold">{f.claim}</b>
                 </label>
               ) : (
-                <p className="pl-0.5 text-sm font-medium text-ink">{f.claim}</p>
+                <b className="block py-2.5 text-sm font-semibold text-ink">{f.claim}</b>
               )}
               <FactDetails finding={f} id={detailsId} />
             </div>
@@ -56,9 +57,9 @@ function Group({ group, canChoose, busy, onChoose }: { group: ConflictGroup; can
         })}
       </div>
       {canChoose ? (
-        <Button disabled={!picked} onClick={() => picked && onChoose(picked)}>
+        <Btn variant="pri" className="self-start" disabled={!picked} onClick={() => picked && onChoose(picked)}>
           Use the chosen fact
-        </Button>
+        </Btn>
       ) : null}
     </fieldset>
   );
@@ -91,27 +92,27 @@ export function ConflictResolution({ companyId, groups, canChoose, onResolved }:
 
   if (groups.length === 0) return null;
   return (
-    <div className="space-y-4 rounded-control border border-warning/40 bg-warning-soft p-4" aria-labelledby="conflict-heading" role="group">
-      <div className="flex items-center gap-2">
-        <Scale aria-hidden className="size-5 text-warning" />
-        <h3 id="conflict-heading" className="text-base font-medium text-ink">
+    <div className="flex flex-col gap-3 rounded-[18px] bg-warning-soft p-4 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--p-warning)_30%,transparent)]" aria-labelledby="conflict-heading" role="group">
+      <div className="flex items-center gap-2 text-warning">
+        <Scale aria-hidden className="size-5" />
+        <h3 id="conflict-heading" className="m-0 text-base font-semibold text-ink">
           A person needs to choose
         </h3>
       </div>
-      <p className="text-sm text-ink">
+      <p className="m-0 text-sm leading-[1.55] text-ink">
         {canChoose
           ? "Neither fact is used until you choose. The one you pick becomes citable, the other is rejected, and the company is scored again."
           : "Neither fact is used until a reviewer or admin chooses. You can read both here, but only they can decide."}
       </p>
       {error ? (
-        <Alert tone="danger" title="Not changed">
+        <Banner tone="danger" title="Not changed">
           {error}
-        </Alert>
+        </Banner>
       ) : null}
       {groups.map((g) => (
         <Group key={g.field} group={g} canChoose={canChoose} busy={busy} onChoose={(id) => setPending({ id, claim: g.findings.find((f) => f.id === id)?.claim ?? "" })} />
       ))}
-      <ConfirmDialog open={pending !== null} title="Use this fact?" confirmLabel="Yes, use this fact" busy={busy} onConfirm={() => void confirm()} onCancel={() => setPending(null)}>
+      <ConfirmDialog open={pending !== null} title="Use this fact?" confirmLabel="Yes, use this fact" confirmVariant="primary" busy={busy} onConfirm={() => void confirm()} onCancel={() => setPending(null)}>
         You are saying “{pending?.claim}” is right. The other fact will be rejected and the score is calculated again. This is recorded with your name.
       </ConfirmDialog>
     </div>

@@ -1,6 +1,7 @@
 import { ExternalLink, FileUp, Landmark, ShieldCheck, Sparkles, TriangleAlert, History, type LucideIcon } from "lucide-react";
 import type { ProvenanceLabel } from "@/lib/contracts/status";
-import { Badge, type BadgeTone } from "./Badge";
+import type { BadgeTone } from "./Badge";
+import { Chip } from "./Chip";
 
 interface ProvenanceInfo {
   label: string;
@@ -68,7 +69,7 @@ export function ProvenanceBadge({ label, sourceUrl, className }: { label: Proven
   const href = safeHttpUrl(sourceUrl);
   return (
     <span className={`inline-flex flex-wrap items-center gap-2 ${className ?? ""}`}>
-      <Badge tone={info.tone} icon={info.icon} label={info.label} description={info.description} />
+      <Chip tone={info.tone} icon={info.icon} label={info.label} description={info.description} />
       {href && (label === "VERIFIED_SOURCE" || label === "REGISTRY") ? (
         <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-medium">
           View source<span className="sr-only"> (opens in a new tab)</span>

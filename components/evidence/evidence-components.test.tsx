@@ -6,6 +6,9 @@ import { FindingsList, InjectionBanner } from "./FindingsList";
 import { ScoreCard } from "./ScoreCard";
 import { ConflictResolution } from "./ConflictResolution";
 
+/** The criteria boxes only: the score bar and its table (Company choice S1) also say Met, Not met and Unknown, once each per result. */
+const criteriaOf = (out: string) => out.slice(out.indexOf("aria-label=\"Criteria\""));
+
 const co = (part: string, employees = 120) => ({ id: "c1", domain: `${part}.example`, employees });
 
 describe("FindingsList", () => {
@@ -80,7 +83,7 @@ describe("ScoreCard", () => {
     expect(out).toContain("4 met · 0 not met · 0 unknown");
     expect(out).toContain("Score summary: 4 met, 0 not met, 0 unknown");
     for (const name of ["Industry", "Company size", "Expansion signal", "Hiring signal"]) expect(out).toContain(name);
-    expect((out.match(/>Met</g) ?? []).length).toBe(4);
+    expect((criteriaOf(out).match(/>Met</g) ?? []).length).toBe(4);
     expect(out).toContain('href="#finding-f_3"');
     expect(out).toContain("It matches the 120 in your file");
     expect(out).not.toContain("From your file</span>"); // the badge only appears when the file alone decided
@@ -93,8 +96,8 @@ describe("ScoreCard", () => {
     expect(out).toContain("From your file");
     expect(out).toContain("Your file says 95 employees");
     expect(out).toContain("2 met · 0 not met · 2 unknown");
-    expect((out.match(/>Unknown</g) ?? []).length).toBe(2);
-    expect(out).not.toContain(">Not met<");
+    expect((criteriaOf(out).match(/>Unknown</g) ?? []).length).toBe(2);
+    expect(criteriaOf(out)).not.toContain(">Not met<");
     expect(out).toContain("not the same as");
   });
 
@@ -106,12 +109,13 @@ describe("ScoreCard", () => {
     expect(out).toContain("3 met · 1 not met · 0 unknown");
   });
 
-  it("NO_EVIDENCE: plain reason, no summary, no draft", () => {
+  it("NO_EVIDENCE: plain reason, no summary, no guess", () => {
     const ev = buildEvidence(co("nothing"));
     const out = renderToStaticMarkup(<ScoreCard result={ev.score} findings={ev.findings} />);
     expect(out).toContain("Nothing we can score");
     expect(out).toContain("Fewer than 2 verified facts");
-    expect(out).toContain("no draft");
+    expect(out).toContain("We do not guess a score.");
+    expect(out).not.toContain("draft");
     expect(out).not.toContain(" met ·");
   });
 

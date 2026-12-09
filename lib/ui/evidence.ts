@@ -8,6 +8,7 @@
 import type { FindingView, ScoreResult } from "@/lib/contracts/evidence";
 import type { RunDetail } from "@/lib/contracts/run";
 import type { CriterionResult, Role } from "@/lib/contracts/status";
+import type { Swatch } from "./chart-palette";
 
 const CRITERION_NAMES: Record<string, { name: string; question: string }> = {
   C1_industry: { name: "Industry", question: "Is the company in one of your target industries?" },
@@ -32,6 +33,16 @@ export const RESULT_WORDS: Record<CriterionResult, { label: string; hint: string
   MET: { label: "Met", hint: "A cited fact shows this fits your ICP." },
   NOT_MET: { label: "Not met", hint: "A cited fact shows this does not fit your ICP." },
   UNKNOWN: { label: "Unknown", hint: "We could not tell from the facts we can cite. Unknown is not the same as not met." },
+};
+
+/**
+ * The score bar (Company choice S1): met is hatched dark teal, not met is solid grey and unknown is dotted teal, and each part has
+ * its word, so no result is told apart by colour alone. It is not in chart-palette.ts (the component library's file) yet.
+ */
+export const SCORE_SWATCH: Readonly<Record<CriterionResult, Swatch>> = {
+  MET: { className: "hatch", pattern: "hatch", words: "hatched dark teal" },
+  NOT_MET: { className: "pat-solid [--sw:var(--p-chart-5)]", pattern: "solid", words: "solid grey" },
+  UNKNOWN: { className: "pat-dots [--sw:var(--p-chart-2)]", pattern: "dots", words: "dotted teal" },
 };
 
 export function summaryText(s: { met: number; not_met: number; unknown: number }): string {
@@ -60,7 +71,7 @@ export function noScoreHeadline(status: ScoreResult["status"]): string {
 export function noScoreFallbackReason(status: ScoreResult["status"]): string {
   switch (status) {
     case "NO_EVIDENCE":
-      return "Fewer than 2 verified facts were found, so there is nothing to score and no draft can be written.";
+      return "Fewer than 2 verified facts were found, so there is nothing to score.";
     case "NEEDS_RESOLUTION":
       return "Two sources disagree on a fact the score needs. There is no score until a reviewer or admin chooses which one is right.";
     case "NOT_RESEARCHED":

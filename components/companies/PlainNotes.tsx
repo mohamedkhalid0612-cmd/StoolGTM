@@ -3,9 +3,9 @@
  * (React escapes it) and nothing in the text is ever followed as an instruction.
  */
 export function PlainNotes({ notes }: { notes: string | null }) {
-  if (!notes) return <p className="mt-2 text-sm text-muted-aa">No notes.</p>;
+  if (!notes) return <p className="m-0 text-sm leading-[1.55] text-ink">No notes.</p>;
   return (
-    <p data-testid="company-notes" className="mt-2 rounded-control border border-line bg-background p-3 text-sm break-words whitespace-pre-wrap text-ink">
+    <p data-testid="company-notes" className="m-0 rounded-[14px] bg-surface-sunken px-3.5 py-3 text-sm leading-normal break-words whitespace-pre-wrap text-ink">
       {notes}
     </p>
   );

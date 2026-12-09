@@ -20,7 +20,8 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
-import { Badge, type BadgeTone } from "./Badge";
+import type { BadgeTone } from "./Badge";
+import { Chip } from "./Chip";
 
 interface StatusInfo {
   label: string;
@@ -36,8 +37,8 @@ export const STATUS_INFO = {
   IMPORTED: { label: "Imported", description: "Passed import checks. Research can start.", tone: "neutral", icon: Inbox },
   QUEUED: { label: "Queued", description: "Waiting for a worker to start the research run.", tone: "neutral", icon: Clock },
   RESEARCHING: { label: "Researching", description: "Research is running now. You can leave this page.", tone: "info", icon: LoaderCircle },
-  RESEARCHED: { label: "Researched", description: "Pages on the company's own website were read. The facts we found and the score are on this page.", tone: "success", icon: CircleCheck },
-  NO_EVIDENCE: { label: "No evidence", description: "We found fewer than two facts we can cite, so we didn't write a draft.", tone: "warning", icon: CircleHelp },
+  RESEARCHED: { label: "Researched", description: "Pages on the company's own website were read. The facts we found and the score are on the company page.", tone: "success", icon: CircleCheck },
+  NO_EVIDENCE: { label: "No evidence", description: "We found fewer than two facts we can cite.", tone: "warning", icon: CircleHelp },
   RESTRICTED: {
     label: "Restricted",
     description: "This site blocks automated reading or asks crawlers not to read these pages. We didn't try to get around it.",
@@ -51,14 +52,14 @@ export const STATUS_INFO = {
     tone: "warning",
     icon: TriangleAlert,
   },
-  ON_HOLD: { label: "On hold", description: "On hold. A reviewer can release it. Nothing runs until it is released.", tone: "warning", icon: Pause },
+  ON_HOLD: { label: "On hold", description: "On hold. A reviewer or admin can release it. Nothing runs until it is released.", tone: "warning", icon: Pause },
   SUPPRESSED: {
     label: "Suppressed",
-    description: "On your do-not-contact list. We won't research or message this company.",
+    description: "On your do-not-contact list. We won't research this company.",
     tone: "danger",
     icon: ShieldOff,
   },
-  BLOCKED_EXISTING_CLIENT: { label: "Existing client", description: "On your existing-client list. We won't research or message this company.", tone: "danger", icon: Ban },
+  BLOCKED_EXISTING_CLIENT: { label: "Existing client", description: "On your existing-client list. We won't research this company.", tone: "danger", icon: Ban },
   DUPLICATE: { label: "Duplicate", description: "This company already exists. It is linked to the original.", tone: "neutral", icon: Copy },
   CANCELLED: { label: "Cancelled", description: "The run was cancelled by a person. It can be run again.", tone: "neutral", icon: CircleX },
   FAILED: { label: "Failed", description: "A system error stopped the run. It can be run again.", tone: "danger", icon: CircleAlert },
@@ -82,5 +83,5 @@ export type StatusKey = keyof typeof STATUS_INFO;
 /** Company status or draft state badge: icon + text + tooltip + screen-reader explanation (PRD 6.6, NFR-A11Y-3). */
 export function StatusBadge({ status, className }: { status: StatusKey; className?: string }) {
   const info: StatusInfo = STATUS_INFO[status];
-  return <Badge tone={info.tone} icon={info.icon} label={info.label} description={info.description} className={className} />;
+  return <Chip tone={info.tone} icon={info.icon} label={info.label} description={info.description} className={className} />;
 }
