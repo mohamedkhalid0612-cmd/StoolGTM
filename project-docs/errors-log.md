@@ -2021,3 +2021,63 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `lib/server/cr012-insights-join.test.ts` (question and rejected numbers absent from every queue file after the answer); `npm run check` exit 0 |
 | Prevention | Anything a queue or log keeps about an AI box reply is a code-written sentence; use the Edit tool for edits |
 | Related | ERR-CO-018, ERR-CO-035, ERR-AI-018 |
+
+### ERR-FE-M5-001: M5 approval screens: some edits made with Python heredocs, and one silently changed nothing (rule ERR-CO-018)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-10 |
+| Milestone | M5 (ws/fe/m5-approval-ui) |
+| Reported by | WS-FE |
+| Tags | #process #python #edits |
+| Symptom | A Python replace script written through a shell heredoc used `\b` and `\/` inside a normal string; Python read them as a backspace and a plain slash, so the pattern never matched and the file was left as it was, with no error. It was seen only because the next test run still failed. Later in the same milestone the queue table width fix and a test helper were again written with a Python heredoc |
+| Where | `components/approvals/ApprovalsView.tsx`, `components/approvals/approvals.test.tsx` |
+| Root cause | Habit of scripting multi-line edits instead of using the Edit tool, which fails loudly when the text is not found |
+| Fix | The failed edit was redone with the Edit tool; the later edits were checked by reading the lines back (`grep`), eslint and the component tests |
+| Verified by | `node node_modules/vitest/vitest.mjs run components/approvals` (35 passed), eslint exit 0, typecheck exit 0 |
+| Prevention | Edit tool for every change to an existing file; a script is only for a mechanical change across many files, and then it must print how many replacements it made |
+| Related | ERR-CO-018, ERR-CO-035, ERR-FE-018, ERR-FE-041 |
+
+### ERR-FE-M5-002: Typecheck failed on the new draft code and its tests (missing icon, regex flag, tuple type, missing union member)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-10 |
+| Milestone | M5 (ws/fe/m5-approval-ui) |
+| Reported by | WS-FE |
+| Tags | #typecheck #tests #lucide |
+| Symptom | `tsc --noEmit` reported (1) `Linkedin` is not exported by `lucide-react` (used for the "Copy for LinkedIn" button), (2) a test regex with the `s` flag (needs ES2018), (3) a readonly tuple from the contract passed where `DraftFlag[]` was expected, (4) a `Record<DraftState, …>` in a test missing the `SENT` state that the contract lists |
+| Where | `components/approvals/DecisionPanel.tsx`, `lib/ui/approvals.test.ts`, `components/approvals/approvals.test.tsx` |
+| Root cause | Icon name guessed from memory; test code written without running the typecheck on it first |
+| Fix | `MessageSquare` icon (a neutral chat icon, not a send arrow); `[\s\S]` instead of the `s` flag; explicitly typed arrays; `SENT: "none"` (the state exists in the contract but nothing in this product reaches it) |
+| Verified by | Final `tsc --noEmit`: exit 0, no errors |
+| Prevention | Check an icon name against `node_modules/lucide-react` before using it; run the typecheck once after writing a test file, not only at the end |
+| Related | `lib/contracts/draft.ts` (DraftState includes `SENT`) |
+
+### ERR-FE-M5-003: M5 approval screens: wrong or stale text and a clipped column, found only when the pages were run in the browser
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-10 |
+| Milestone | M5 (ws/fe/m5-approval-ui) |
+| Reported by | WS-FE |
+| Tags | #ui #browser #states #responsive |
+| Symptom | (1) After ticking the German consent box the hint "Tick the consent box first" stayed on screen. (2) After Approve or Reject the page showed two banners saying the same thing (the action notice and the state banner). (3) After approval the "This company is in Germany" banner still showed although the decision was made. (4) When the clipboard was not available the page still said "Copied for email". (5) At 768 px the queue table was wider than its card and the Review column was clipped, and the score broke as "0 not / met" |
+| Where | `components/approvals/ApprovalView.tsx`, `lib/ui/approvals.ts` (`warningNotes`), `components/approvals/ApprovalsView.tsx` |
+| Root cause | Notices were set by each action and never cleared by the next one; the warning list did not look at the state; the table minimum width was larger than the card at tablet width; the score was one string |
+| Fix | The consent tick clears the hint; the state banner is hidden when the action notice carries the same title; `warningNotes(warnings, state)` drops decision-only warnings once nothing is left to decide; a failed clipboard write shows "Ready to copy for {label}" with the text to copy by hand; table minimum width and cell padding reduced and the score split so it only wraps between its three parts |
+| Verified by | Looked at again in the built-in browser at 375, 768 and 1280 px (no horizontal page scroll at 375); `lib/ui/approvals.test.ts` and `components/approvals/approvals.test.tsx` cover the text rules |
+| Prevention | Each screen state is opened in the browser at three widths before it is called done; the notice rules are pure functions with tests |
+| Related | ERR-FE-004, ERR-FE-037 |
+
+### ERR-FE-M5-004: Dev server of the M5 worktree: `--env-file` refused, Turbopack could not find `next`, first load redirected to "/"
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-10 |
+| Milestone | M5 (ws/fe/m5-approval-ui) |
+| Reported by | WS-FE |
+| Tags | #dev-server #worktree #windows #mock |
+| Symptom | (1) The preview launcher rejected `--env-file` in its arguments (it is passed through `NODE_OPTIONS`). (2) `next dev` with Turbopack failed to resolve `next` because `node_modules` in the worktree is a junction to the main checkout. (3) The very first page request during the first compile was redirected to "/" |
+| Where | `.claude/launch.json` (local only, not committed), a wrapper script in the scratchpad |
+| Root cause | Launcher and Turbopack limits with a junctioned `node_modules` on Windows; the first compile was not finished |
+| Fix | A small wrapper script sets the mock environment variables (`NEXT_PUBLIC_UI_MOCK=1`, `NEXT_PUBLIC_UI_MOCK_SIGNED_IN=1`, roles) and starts `next dev --webpack` on port 3077; the page was opened again after the compile |
+| Verified by | All screens opened in mock mode and screenshots taken |
+| Prevention | In this worktree start the mock server with `next dev --webpack`. The launcher file stays out of the commit. No `.env` or credential was copied into the worktree |
+| Related | `reference-real-mode-server-start` (real mode uses port 3055) |
