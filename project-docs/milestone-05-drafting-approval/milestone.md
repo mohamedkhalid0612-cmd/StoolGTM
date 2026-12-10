@@ -1,6 +1,6 @@
 # M5: Drafting & Human Approval
 
-> Status: **NOT STARTED** · Gate: waits for M4 🟢
+> Status: **STARTED 2026-12-10** · Gate: M4 🟡 approved (26 Nov); F5 and F8 approved (P-41). Kickoff pack: `../m5-kickoff.md` (binding design decisions and work packages). Contracts: `lib/contracts/draft.ts` on `coord/m5-contracts`.
 
 ## Goal
 
