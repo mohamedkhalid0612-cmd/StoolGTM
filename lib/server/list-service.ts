@@ -1,7 +1,8 @@
 /**
  * Suppression and existing-client lists (FR-SUP-1 to FR-SUP-3, FR-SUP-5). Admin only for writes.
  * New suppression entries move matching companies to SUPPRESSED at once (subdomains match), then call the hooks that
- * cancel queued runs (M3) and void un-exported drafts (M5). Both hooks are no-ops until those milestones exist.
+ * cancel queued runs (M3) and void un-exported drafts (M5). New existing-client entries do the same for matching companies
+ * (status BLOCKED_EXISTING_CLIENT, as the import gate would give a new company): an existing client never gets a draft.
  */
 import type { ListEntries, ListEntryType, ListUploadResult, UploadListInput } from "@/lib/contracts";
 import { FINAL_BLOCKING_STATUSES } from "@/lib/contracts";
@@ -50,8 +51,10 @@ export async function uploadList(ctx: SessionContext, kind: ListKind, input: Upl
   skippedExisting += fresh.size - added.length; // a concurrent upload added it first
 
   let companiesSuppressed = 0;
-  if (kind === "suppression" && added.length > 0) {
-    companiesSuppressed = await suppressMatchingCompanies(ctx, added);
+  let companiesBlocked = 0;
+  if (added.length > 0) {
+    if (kind === "suppression") companiesSuppressed = await blockMatchingCompanies(ctx, added, "SUPPRESSED");
+    else companiesBlocked = await blockMatchingCompanies(ctx, added, "BLOCKED_EXISTING_CLIENT");
   }
 
   await store.audit({
@@ -59,13 +62,25 @@ export async function uploadList(ctx: SessionContext, kind: ListKind, input: Upl
     actor: ctx.user.id,
     action: kind === "suppression" ? "SUPPRESSION_ADDED" : "CLIENT_LIST_UPDATED",
     targetType: kind === "suppression" ? "suppression_list" : "client_list",
-    details: { type: input.type, added: added.length, skipped_invalid: skippedInvalid, skipped_existing: skippedExisting, companies_suppressed: companiesSuppressed },
+    details: {
+      type: input.type,
+      added: added.length,
+      skipped_invalid: skippedInvalid,
+      skipped_existing: skippedExisting,
+      companies_suppressed: companiesSuppressed,
+      ...(kind === "clients" ? { companies_blocked: companiesBlocked } : {}),
+    },
   });
   return { added: added.length, skipped_invalid: skippedInvalid, skipped_existing: skippedExisting, companies_suppressed: companiesSuppressed };
 }
 
-/** Moves companies matching the new entries to SUPPRESSED (blocked companies keep their final status), then runs the hooks. */
-async function suppressMatchingCompanies(ctx: SessionContext, added: NewListEntry[]): Promise<number> {
+/**
+ * Moves the companies that match the new entries to `status` (SUPPRESSED for the suppression list, BLOCKED_EXISTING_CLIENT for the client list: the same outcome the
+ * import gate gives a new company), then runs the hooks: queued runs are cancelled (M3) and every draft that has not left the product is voided (M5, FR-SUP-3; an
+ * existing client must never receive a draft). A company that already has a final blocking status keeps it: its drafts were voided when it got that status.
+ * Emails match through the contact addresses (suppression list only: the client list takes domains).
+ */
+async function blockMatchingCompanies(ctx: SessionContext, added: NewListEntry[], status: "SUPPRESSED" | "BLOCKED_EXISTING_CLIENT"): Promise<number> {
   const { store } = await getDeps();
   const domains = new Set(added.filter((e) => e.type === "domain").map((e) => e.value));
   const emails = new Set(added.filter((e) => e.type === "email").map((e) => e.value));
@@ -79,7 +94,7 @@ async function suppressMatchingCompanies(ctx: SessionContext, added: NewListEntr
   const move = companies.filter((c) => hits.has(c.id) && !FINAL_BLOCKING_STATUSES.includes(c.status)).map((c) => c.id);
   if (move.length === 0) return 0;
 
-  await store.setCompaniesStatus(ctx.org.id, move, "SUPPRESSED");
+  await store.setCompaniesStatus(ctx.org.id, move, status);
   await cancelQueuedRunsForCompanies(ctx.org.id, move); // M3
   await voidUnexportedDraftsForCompanies(ctx.org.id, move); // M5
   return move.length;

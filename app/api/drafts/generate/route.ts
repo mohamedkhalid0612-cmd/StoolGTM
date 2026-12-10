@@ -5,7 +5,7 @@ import { requestDraft } from "@/lib/server/draft-service";
 import { handle, json, parseBody } from "@/lib/server/http";
 
 /**
- * POST /api/drafts/generate (Researcher, Reviewer or Admin): writes ONE draft for a researched company. Refused with 409 and a plain reason (nothing written, no AI call)
+ * POST /api/drafts/generate (Researcher or Admin; a person who holds only Reviewer gets 403): writes ONE draft for a researched company. Refused with 409 and a plain reason (nothing written, no AI call)
  * unless the company is RESEARCHED, has no hold, is not suppressed or blocked, has a selected offer and has at least 2 citable facts.
  * 201 with the draft (ready, or NEEDS_RESOLUTION after two failed checks), or 202 "waiting_for_ai" when the AI step runs through the development queue (CR-004).
  */

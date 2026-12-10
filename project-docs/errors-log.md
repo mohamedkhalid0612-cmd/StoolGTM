@@ -2037,3 +2037,18 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Every rule keeps a pair of tests: wording that must fail and honest wording that must pass |
 | Related | m5-kickoff.md rule 6 and "Standing rules" (false claim in a message to a real company) |
 
+### ERR-BE-012: M5 follow-up: Reviewer allowed to write drafts, a CSV formula behind a space, a log line, instruction-like quotes given to the AI, and an existing-client list that never touched companies
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-10 |
+| Milestone | M5 (drafting and human approval), `ws/be/m5-draft-api`, after the coordinator and WS-SEC review |
+| Reported by | WS-BE (found by the coordinator and WS-SEC; the last two also by my own check) |
+| Tags | #m5 #roles #csv #logging #injection #suppression #tests |
+| Symptom | (1) A person who holds only Reviewer could write a draft: the kickoff listed Reviewer, PRD 5.2 does not. (2) My CSV neutraliser caught `=1+1` but not `" =1+1"` (SEC-F07). (3) `draft-service.ts` had its own `console.error` for AI failures. (4) A fact whose quote the injection scan flags was given to the AI like any other. (5) `uploadList(.., "clients")` only added the entry: a company already researched stayed RESEARCHED, so a draft could still be written, approved and copied for an existing client; the M5 void hook was only reached from the suppression path. (6) My first test for (4) passed with the fix removed: its flagged fact had a `contact_` field, which the stand-in already drops |
+| Where | `lib/domain/draft-states.ts` (`DRAFT_WRITER_ROLES`), `lib/domain/draft-facts.ts` (`neutraliseCell`, `csvCell`), `lib/server/draft-service.ts`, `lib/server/list-service.ts` |
+| Root cause | (1) I copied the kickoff list instead of checking the PRD matrix. (2) I wrote my own regex instead of looking for the shared helper in `lib/security`. (3) Habit from the other services. (4) The scan result was only used for the warning. (5) I assumed the client-list path already moved companies, as the suppression path does. (6) The test field name was chosen without checking what the stand-in filters |
+| Fix | (1) writers are `["researcher"]`, Admin counts. (2) `neutraliseCell` and `csvCell` call `neutralizeCell` and `toSafeCsvCell` from `lib/security/csv` (import only). (3) removed; an unexpected error goes to the shared handler, which logs the error kind only. (4) `instructionLikeIds` leaves such facts out of the job and makes them not citable; the audit row counts them, never quotes them. (5) the client list moves matching companies (not already in a final blocking status) to BLOCKED_EXISTING_CLIENT, cancels queued runs and voids drafts, through the same function as the suppression list. (6) the field was changed, and every new test was run once with its fix removed: all fail without the fix |
+| Verified by | `lib/server/m5-draft-api.test.ts` 69, `draft-facts.test.ts` 29, `draft-states.test.ts` 12, `draft-validator.test.ts` 48 pass (158); full suite 3,646 passed; lint, typecheck and safety scan exit 0 |
+| Prevention | Roles are copied from the PRD matrix, not from a kickoff list; shared helpers in `lib/security` come first; a test for a filter is run once without the filter |
+| Related | ERR-BE-011, m5-kickoff.md decisions 10 and 18 (coordinator rulings), SEC-F07 |
+

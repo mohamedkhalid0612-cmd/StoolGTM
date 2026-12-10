@@ -49,6 +49,7 @@ import {
   emailCopyText,
   evidenceOf,
   evidenceSubset,
+  instructionLikeIds,
   isCompanyBlocked,
   isConsentRequired,
   labelledFindings,
@@ -194,7 +195,7 @@ export async function getCompanyDrafts(ctx: SessionContext, companyId: string): 
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Writing a draft (Researcher, Reviewer, Admin)
+// Writing a draft (Researcher, Admin)
 // ---------------------------------------------------------------------------------------------------------------------
 
 type CompanyForDraft = NonNullable<Awaited<ReturnType<Store["getRunCompany"]>>>;
@@ -204,6 +205,8 @@ interface Material {
   selected: LeadGenContext;
   runId: string | null;
   findings: ReturnType<typeof labelledFindings>;
+  /** Findings whose quote the injection scan flagged: not in the job, not citable (decision 18b). */
+  leftOut: ReadonlySet<string>;
   job: DraftJobInput;
   vctx: DraftValidationContext;
 }
@@ -214,12 +217,13 @@ async function gatherMaterial(ctx: SessionContext, store: Store, company: Compan
   const evidence = await store.loadEvidence(ctx.org.id, company.id);
   const findings = labelledFindings(evidence.rows);
   const freshness = selected.criteria.freshness_months;
-  const facts = toDraftFacts(citableFacts(findings, today(), freshness));
+  const leftOut = instructionLikeIds(findings); // a quote that reads like an instruction is never given to the AI (decision 18b); the reviewer still sees the warning
+  const facts = toDraftFacts(citableFacts(findings, today(), freshness).filter((f) => !leftOut.has(f.id)));
   if (facts.length < DRAFT_MIN_FACTS) throw conflict(NOT_ENOUGH_FACTS_MESSAGE);
   const offers = offerContextsOf(selected.offers ?? [selected.offer]);
   const job = DraftJobInput.safeParse({ company: { id: company.id, name: company.name, domain: company.domain, country: company.country.toUpperCase() }, icp_version: selected.icp_version, facts, offers });
   if (!job.success) throw conflict("This company's record is missing something a draft needs (its name, website or country).");
-  return { selected, runId: evidence.runId, findings, job: job.data, vctx: { companyName: company.name, offers, today: today(), freshnessMonths: freshness } };
+  return { selected, runId: evidence.runId, findings, leftOut, job: job.data, vctx: { companyName: company.name, offers, today: today(), freshnessMonths: freshness } };
 }
 
 /** The rules a new version must pass before it may be saved, and the plain refusal that goes with a company that is blocked or a newest version that blocks writing. */
@@ -258,9 +262,15 @@ export async function requestDraft(ctx: SessionContext, input: GenerateDraftInpu
   const m = await gatherMaterial(ctx, store, company);
   // Eligibility passed. From here on the AI is asked; before this point nothing was written and nothing was asked of it.
   const ai = resolveDraftAi({ orgId: ctx.org.id, userId: ctx.user.id, companyId: company.id, companyDomain: company.domain, icpVersion: m.selected.icp_version, runId: m.runId, today: today() });
-  await audit(ctx, store, "DRAFT_REQUESTED", { type: "company", id: company.id }, { company_id: company.id, icp_version: m.selected.icp_version, facts: m.job.facts.length, ...(newest ? { previous_version: newest.version } : {}) });
+  await audit(ctx, store, "DRAFT_REQUESTED", { type: "company", id: company.id }, {
+    company_id: company.id,
+    icp_version: m.selected.icp_version,
+    facts: m.job.facts.length,
+    ...(m.leftOut.size > 0 ? { facts_left_out_instruction_like: m.leftOut.size } : {}),
+    ...(newest ? { previous_version: newest.version } : {}),
+  });
 
-  const facts = validatorFactsOf(m.findings);
+  const facts = validatorFactsOf(m.findings, m.leftOut);
   let previous: DraftRuleFailure[] | undefined;
   let proposal: DraftProposal | null = null;
   let validation: DraftValidation | null = null;
@@ -269,9 +279,9 @@ export async function requestDraft(ctx: SessionContext, input: GenerateDraftInpu
       proposal = await ai.generate(m.job, previous);
     } catch (e) {
       if (e instanceof AiTaskPending) return { status: "waiting_for_ai", task_id: e.taskId, message: WAITING }; // development queue: nothing is saved yet
-      if (e instanceof ApiError) throw e;
-      console.error("Draft generation failed:", e instanceof Error ? e.name : "unknown");
-      throw new ApiError("INTERNAL", "The AI service could not write a draft right now. Please try again.");
+      // No log line of my own. Anything else goes to the shared handler (`handle` in http.ts), which logs the error KIND only and answers 500 with a fixed sentence:
+      // an error message from the AI box may hold text it was asked about, so it never reaches a log or a response.
+      throw e;
     }
     validation = validateDraft(proposal, facts, m.vctx);
     if (validation.passed) break;
@@ -292,7 +302,7 @@ const finalizing = new Set<string>();
 const reasonsText = (failures: readonly DraftRuleFailure[]): string => `The draft broke these rules. Write the message again and fix every one: ${failures.map(formatDraftFailure).join(" ")}`;
 
 /**
- * GET /api/drafts/generate/[taskId] (Researcher, Reviewer, Admin; development queue only). Checks whether Claude Code has written the answer; if so, checks it with
+ * GET /api/drafts/generate/[taskId] (Researcher, Admin; development queue only). Checks whether Claude Code has written the answer; if so, checks it with
  * the SAME code as production. The first answer that breaks a rule is sent back with the reasons (the one regeneration); a second one ends in NEEDS_RESOLUTION.
  * Another organization's task is 404 (NFR-SEC-2).
  */
@@ -363,7 +373,7 @@ export async function getDraftTask(ctx: SessionContext, taskId: string): Promise
       return pending();
     }
     const started = Date.now();
-    const validation = validateDraft(proposal, validatorFactsOf(m.findings), m.vctx);
+    const validation = validateDraft(proposal, validatorFactsOf(m.findings, m.leftOut), m.vctx);
     const invalid = (task.draft_invalid ?? 0) + (validation.passed ? 0 : 1);
     if (!validation.passed) {
       await audit(ctx, store, "DRAFT_INVALID", { type: "company", id: company.id }, { company_id: company.id, attempt: invalid, rules: failedRulesOf(validation) });

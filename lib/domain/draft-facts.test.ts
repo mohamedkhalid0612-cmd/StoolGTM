@@ -28,6 +28,7 @@ import {
   type DraftRow,
   type StoredDraftEvidence,
 } from "./draft-facts";
+import { neutralizeCell, toSafeCsvCell } from "@/lib/security/csv";
 import type { StoredFinding } from "./evidence";
 
 const T = "2026-12-09T10:00:00.000Z";
@@ -236,9 +237,16 @@ describe("copy text (decision 12)", () => {
 });
 
 describe("the CSV (FR-APR-6): company level only, formulas neutralised", () => {
-  it("a cell that starts with = + - @ tab or CR gets a leading apostrophe; others are untouched", () => {
-    for (const v of ["=SUM(A1)", "+1", "-1", "@cmd", "\tx", "\rx"]) expect(neutraliseCell(v), JSON.stringify(v)).toBe(`'${v}`);
-    for (const v of ["Marigold", "a=b", "1+1", " =x", ""]) expect(neutraliseCell(v)).toBe(v);
+  it("a cell that starts with = + - @ tab or CR, also behind leading spaces (SEC-F07), gets a leading apostrophe; others are untouched", () => {
+    for (const v of ["=SUM(A1)", "+1", "-1", "@cmd", "\tx", "\rx", " =1+1", "   @SUM(A1)", " -2", " =1+1"]) expect(neutraliseCell(v), JSON.stringify(v)).toBe(`'${v}`);
+    for (const v of ["Marigold", "a=b", "1+1", "Leeds - clinic", "", "A =1"]) expect(neutraliseCell(v)).toBe(v);
+  });
+
+  it("is the shared WS-SEC rule: the same answer as lib/security/csv for a set of awkward cells", () => {
+    for (const v of ["=1", " =1", "+1", " +1", "-1", " -1", "@a", " @a", "\tx", "\rx", "plain", " plain", "1=1", "x\n=1"]) {
+      expect(neutraliseCell(v), JSON.stringify(v)).toBe(neutralizeCell(v));
+      expect(csvCell(v), JSON.stringify(v)).toBe(toSafeCsvCell(v));
+    }
   });
 
   it("quotes cells with commas, quotes and line breaks (RFC 4180) after neutralising", () => {
@@ -263,6 +271,16 @@ describe("the CSV (FR-APR-6): company level only, formulas neutralised", () => {
     expect(csv.split(DRAFT_FOOTER_REMINDER)).toHaveLength(3);
     expect(csv).not.toMatch(/user-1|@marigold|requested|approved_by/);
     expect(csvFilename(new Date("2026-12-10T23:59:59Z"))).toBe("drafts-2026-12-10.csv");
+  });
+
+  it("a formula behind leading spaces is neutralised in every free-text column (SEC-F07)", () => {
+    const csv = buildDraftsCsv([{ row: row({ subject: " =1+1", segments: [{ type: "statement", text: "  @SUM(A1) is not a formula here", fact_ids: [] }] }), company: { name: "  =HYPERLINK(\"http://evil.example\")", domain: "m.example", country: "GB" } }]);
+    const cells = csv.split("\r\n")[1]!;
+    expect(cells).toContain("' =1+1");
+    expect(cells).toContain("'@SUM(A1) is not a formula here"); // the message is trimmed before it is neutralised
+    expect(cells.startsWith(`"'  =HYPERLINK(""http://evil.example"")"`)).toBe(true);
+    for (const cell of ["' =1+1", "'@SUM(A1)"]) expect(cells.split(cell)).toHaveLength(2);
+    expect(cells).not.toMatch(/(^|,)\s*[=+\-@]/); // no cell starts with a bare trigger, with or without spaces
   });
 
   it("the claims of the facts are never exported, only their source pages", () => {

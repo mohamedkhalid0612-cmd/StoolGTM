@@ -32,6 +32,8 @@ import {
 import { draftPermissions, NEWER_VERSION_MESSAGE } from "./draft-states";
 import { effectiveLabel, type StoredFinding } from "./evidence";
 import { isContactField } from "@/lib/research/contact-details";
+import { hasInjection } from "@/lib/research/injection";
+import { neutralizeCell, toSafeCsvCell } from "@/lib/security/csv";
 import { factValue, markConflicts } from "@/lib/research/verify";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -148,14 +150,23 @@ export function labelledFindings(rows: readonly StoredFinding[]): Finding[] {
  * The facts the validator checks a draft against. A contact detail (an email address or a phone number found on the site) is never a fact a draft may
  * cite, so it is given a label that cannot be cited: a draft that cites it fails V1.
  */
-export function validatorFactsOf(findings: readonly Finding[]): DraftValidatorFact[] {
+export function validatorFactsOf(findings: readonly Finding[], notCitable: ReadonlySet<string> = new Set()): DraftValidatorFact[] {
   return findings.map((f) => ({
     id: f.id,
-    label: isContactField(f.field) ? "USER_SUPPLIED" : f.label,
+    label: isContactField(f.field) || notCitable.has(f.id) ? "USER_SUPPLIED" : f.label,
     claim: f.claim,
     ...(f.snippet ? { snippet: f.snippet } : {}),
     ...(f.published_on ? { published_on: f.published_on } : {}),
   }));
+}
+
+/**
+ * The ids of the findings whose quote (or claim) reads like an instruction to an AI: the injection scan of research (FR-RES-7) flags it (decision 18b).
+ * Such a fact is NEVER given to the AI that writes a draft, so a web page cannot talk to it. It is data for the reviewer: the approval view still shows
+ * the INJECTION_TEXT_DETECTED warning (AC22). The validator still knows these facts, and treats them as not citable.
+ */
+export function instructionLikeIds(findings: readonly Pick<Finding, "id" | "claim" | "snippet">[]): Set<string> {
+  return new Set(findings.filter((f) => hasInjection(f.snippet ?? "") || hasInjection(f.claim)).map((f) => f.id));
 }
 
 /** The facts the AI is given (decision 3): verified or registry, with a quote, a source and a time, at most DRAFT_MAX_FACTS. Anything else is left out. */
@@ -358,16 +369,14 @@ export function emailCopyText(row: Pick<DraftRow, "subject" | "segments">): stri
 /** Copy for LinkedIn: the message only. No subject, no footer, and no length cutting: the PRD names no limit, so none is invented. */
 export const linkedinCopyText = (row: Pick<DraftRow, "segments">): string => messageOf(row.segments);
 
-/** A cell that starts with = + - @ (or a tab or carriage return) would be run as a formula by a spreadsheet: a leading apostrophe makes it text. */
-export function neutraliseCell(value: string): string {
-  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-}
+/**
+ * A cell that starts with = + - @ (or a tab or carriage return), also behind leading spaces (SEC-F07), would be run as a formula by a spreadsheet: a leading
+ * apostrophe makes it text. WS-SEC owns the rule (`lib/security/csv.ts`); this file only uses it, so there is one rule for every export.
+ */
+export const neutraliseCell = (value: string): string => neutralizeCell(value);
 
-/** RFC 4180 quoting after neutralising. */
-export function csvCell(value: string): string {
-  const v = neutraliseCell(value);
-  return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-}
+/** RFC 4180 quoting after neutralising (the shared helper does both). */
+export const csvCell = (value: string): string => toSafeCsvCell(value);
 
 export interface CsvDraft {
   row: DraftRow;

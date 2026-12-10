@@ -6,8 +6,8 @@
 import { canDraftTransition, type DraftPermissions, type DraftState, type Role } from "@/lib/contracts";
 import { hasAnyRole } from "./roles";
 
-/** Roles that may write a draft (decision 10). Admin counts as every role. */
-export const DRAFT_WRITER_ROLES: readonly Role[] = ["researcher", "reviewer"];
+/** Roles that may write a draft (decision 10, PRD §5.2): Researcher, and Admin because Admin counts as every role. A person who holds only Reviewer may not. */
+export const DRAFT_WRITER_ROLES: readonly Role[] = ["researcher"];
 /** Roles that may approve, reject, revoke, edit, copy and export. Admin counts as every role. */
 export const DRAFT_REVIEWER_ROLES: readonly Role[] = ["reviewer"];
 

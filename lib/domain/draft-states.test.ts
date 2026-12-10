@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DRAFT_TRANSITIONS, canDraftTransition, type DraftState, type Role } from "@/lib/contracts";
+import { hasAnyRole } from "./roles";
 import {
   COPYABLE_STATES,
   DRAFT_REVIEWER_ROLES,
@@ -20,9 +21,17 @@ const ACTIONS: DraftAction[] = ["approve", "reject", "edit", "revoke", "copy", "
 const can = (roles: Role[], state: DraftState, over: Partial<{ isNewest: boolean; companyBlocked: boolean }> = {}) => draftPermissions({ roles, state, isNewest: true, companyBlocked: false, ...over });
 
 describe("who may write and who may decide (decision 10)", () => {
-  it("writers are Researcher and Reviewer (Admin counts as every role); deciders are Reviewer only (Admin counts)", () => {
-    expect(DRAFT_WRITER_ROLES).toEqual(["researcher", "reviewer"]);
+  it("writers are Researcher only (Admin counts as every role; PRD 5.2); deciders are Reviewer only (Admin counts)", () => {
+    expect(DRAFT_WRITER_ROLES).toEqual(["researcher"]);
     expect(DRAFT_REVIEWER_ROLES).toEqual(["reviewer"]);
+  });
+
+  it("a person who holds only the Reviewer role is not a writer; a Researcher and an Admin are", () => {
+    const writes = (roles: Role[]) => hasAnyRole(roles, DRAFT_WRITER_ROLES);
+    expect(writes(["reviewer"])).toBe(false);
+    expect(writes(["researcher"])).toBe(true);
+    expect(writes(["admin"])).toBe(true);
+    expect(writes(["reviewer", "researcher"])).toBe(true);
   });
 
   it("a Researcher can do nothing with a draft, in any state", () => {
