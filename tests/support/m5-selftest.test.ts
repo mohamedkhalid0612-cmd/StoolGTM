@@ -16,10 +16,11 @@ import {
   editedSegments, prdFacts, type CaseIds, type FactKey,
 } from "../fixtures/drafts";
 import {
-  EMAIL_IN, M5, bulkRouteProblems, draftRouteMethodProblems, exportedMethods, listApiRouteFiles, csvOf, csvRows, csvTable, draftTexts, expectRuleFailure, failuresOf, followedInstruction, formulaCells, inOrder, listApiRoutes, logLeakProblems, m5SkipReason, notesReferenceProblems,
+  EMAIL_IN, M5, bulkRouteProblems, draftRouteMethodProblems, exportedMethods, listApiRouteFiles, csvOf, csvResponseProblems, csvRows, csvTable, draftTexts, expectRuleFailure, failuresOf, fieldProblems, followedInstruction, formulaCells, inOrder, listApiRoutes, logLeakProblems, m5SkipReason, notesReferenceProblems, queueCountsProblems,
   monthsIn, namesIn, numbersIn, oracleValidate, resultClaims, sendRouteProblems, sentAssignmentProblems, sentTransitionProblems, sigWords, textLeaks, toolsProblems, uniqueDomain,
   type OracleContext, type OracleFact,
 } from "./m5";
+import type { DraftQueue } from "../../lib/contracts/draft";
 import type { HttpResult } from "./supabase";
 
 const NOW = new Date("2026-12-10T09:00:00Z");
@@ -267,27 +268,72 @@ describe("QA-SELF-43 CSV, failure parsing, leak checks and switches", () => {
   it("the email pattern finds an address and not a URL", () => {
     expect(EMAIL_IN.test("write to a.b@northwind.example now")).toBe(true);
     expect(EMAIL_IN.test("https://northwind.example/news/leeds")).toBe(false);
-    expect(csvOf(res(200, csv))).toBe(csv);
-    expect(csvOf(res(200, { csv }))).toBe(csv);
   });
 
-  it("failure parsing: a structured rule, a rule in a message, a field name with a segment, no rule", () => {
-    expect(failuresOf(res(400, { error: { code: "VALIDATION_FAILED", message: "x", fields: { "segments.2": "V3: a number does not match the quote" } } }))).toEqual([{ rule: "V3", segment: 2, from: "text" }]);
-    expect(failuresOf(res(400, { error: { code: "VALIDATION_FAILED", message: "Rule V4 failed in sentence 3" } }))).toEqual([{ rule: "V4", segment: 3, from: "text" }]);
-    expect(failuresOf(res(400, { error: { code: "VALIDATION_FAILED", message: "m" }, failures: [{ rule: "V1", segment: 0, message: "m" }, { rule: "V6", segment: null, message: "m" }] }))).toEqual([{ rule: "V1", segment: 0, from: "structure" }, { rule: "V6", segment: null, from: "structure" }]);
-    expect(failuresOf(res(400, { error: { code: "VALIDATION_FAILED", message: "Your edit has a problem." } }))).toEqual([]);
+  it("failure parsing reads the pinned error.fields: 'subject' or 'segments.<index>' (0-based), lines like 'V3: ...', several joined by a space", () => {
+    const body = (fields: Record<string, string>) => res(400, { error: { code: "VALIDATION_FAILED", message: "Your edit has problems.", fields } });
+    expect(failuresOf(body({ "segments.2": "V3: 120 does not appear in the quote." }))).toEqual([{ rule: "V3", segment: 2, field: "segments.2" }]);
+    expect(failuresOf(body({ "segments.0": "V1: a statement needs a source. V4: a guess is not a statement.", subject: "V5: the subject calls an email verified." }))).toEqual([
+      { rule: "V1", segment: 0, field: "segments.0" }, { rule: "V4", segment: 0, field: "segments.0" }, { rule: "V5", segment: null, field: "subject" },
+    ]);
+    // not read: a key of another form, a loose mention of a rule, a rule number outside V1..V6, a body without fields, a 200
+    expect(failuresOf(body({ "sentence 3": "V3: x" }))).toEqual([]);
+    expect(failuresOf(res(400, { error: { code: "VALIDATION_FAILED", message: "Rule V4 failed in sentence 3" } }))).toEqual([]);
+    expect(failuresOf(body({ "segments.1": "V7: x" }))).toEqual([]);
     expect(failuresOf(res(200, "plain"))).toEqual([]);
   });
 
-  it("expectRuleFailure passes the right rule and fails the wrong rule, a missing rule and a leak of the draft text", () => {
-    const ok = res(400, { error: { code: "VALIDATION_FAILED", message: "Check the numbers.", fields: { "segments.1": "V3: a number does not match" } } });
+  it("the field-shape check names every departure from the pin", () => {
+    const body = (fields?: unknown) => res(400, { error: { code: "VALIDATION_FAILED", message: "m", ...(fields === undefined ? {} : { fields }) } });
+    expect(fieldProblems(body({ "segments.1": "V3: a number does not match the quote", subject: "V5: x" }))).toEqual([]);
+    expect(fieldProblems(body())).toEqual(["error.fields is missing or empty"]);
+    expect(fieldProblems(body({}))).toEqual(["error.fields is missing or empty"]);
+    expect(fieldProblems(body({ "segment-1": "V3: x" }))).toEqual(['key "segment-1" is not "subject" or "segments.<index>"']);
+    expect(fieldProblems(body({ "segments.1": "a number does not match" }))).toEqual(['the value of "segments.1" does not start with a line like "V3: ..."']);
+    expect(fieldProblems(body({ "segments.x": "V3:" })).length).toBe(2);
+  });
+
+  it("expectRuleFailure passes the right rule on the right 0-based segment and fails the wrong rule, the wrong or a one-based segment, loose shapes, a wrong status and a leak of the draft text", () => {
+    const ok = res(400, { error: { code: "VALIDATION_FAILED", message: "Check the numbers.", fields: { "segments.1": "V3: a number does not match the quote" } } });
     expectRuleFailure(ok, "V3", 1, "ok", ["I saw you're hiring for ten roles."]);
     expect(() => expectRuleFailure(ok, "V4", 1, "wrong rule")).toThrow();
     expect(() => expectRuleFailure(ok, "V3", 4, "wrong segment")).toThrow();
+    expect(() => expectRuleFailure(ok, "V3", 0, "one-based reading is not accepted")).toThrow();
+    expect(() => expectRuleFailure(ok, "V3", 2, "one-based reading is not accepted")).toThrow();
+    expect(() => expectRuleFailure(res(400, { error: { code: "VALIDATION_FAILED", message: "Rule V3 failed in sentence 2." } }), "V3", 1, "a loose message is not the pinned shape")).toThrow();
     expect(() => expectRuleFailure(res(400, { error: { code: "VALIDATION_FAILED", message: "Nothing here." } }), "V3", 1, "no rule")).toThrow();
     expect(() => expectRuleFailure(res(409, { error: { code: "CONFLICT", message: "A newer version exists." } }), "V3", 1, "wrong status")).toThrow();
-    const leak = res(400, { error: { code: "VALIDATION_FAILED", message: "V3 failed for: I saw you're hiring for ten roles.", fields: { "segments.1": "V3" } } });
+    const leak = res(400, { error: { code: "VALIDATION_FAILED", message: "V3 failed for: I saw you're hiring for ten roles.", fields: { "segments.1": "V3: x" } } });
     expect(() => expectRuleFailure(leak, "V3", 1, "leak", ["I saw you're hiring for ten roles."])).toThrow();
+  });
+
+  it("the export answer check: text/csv with charset and an attachment header and the CSV text itself; JSON, a missing header or a wrong type are named", () => {
+    const csvText = "company,subject\nNorthwind,Hello\n";
+    const h = (type: string | null, disp: string | null) => { const x = new Headers(); if (type) x.set("content-type", type); if (disp) x.set("content-disposition", disp); return x; };
+    const good = { ...res(200, csvText), headers: h("text/csv; charset=utf-8", 'attachment; filename="drafts-2026-12-10.csv"') };
+    expect(csvResponseProblems(good)).toEqual([]);
+    expect(csvOf(good)).toBe(csvText);
+    expect(csvResponseProblems({ ...good, headers: h("application/json", 'attachment; filename="x.csv"') }).join(" | ")).toMatch(/not text\/csv/);
+    expect(csvResponseProblems({ ...good, headers: h("text/csv", 'attachment; filename="x.csv"') }).join(" | ")).toMatch(/charset=utf-8/);
+    expect(csvResponseProblems({ ...good, headers: h("text/csv; charset=utf-8", null) }).join(" | ")).toMatch(/attachment/);
+    expect(csvResponseProblems({ ...good, headers: h("text/csv; charset=utf-8", "inline") }).join(" | ")).toMatch(/attachment/);
+    expect(csvResponseProblems({ ...res(200, { csv: csvText }), headers: good.headers }).join(" | ")).toMatch(/JSON/);
+    expect(csvResponseProblems({ ...res(404, { error: { code: "NOT_FOUND", message: "No such draft." } }), headers: good.headers }).join(" | ")).toMatch(/status 404/);
+    expect(() => csvOf({ ...res(200, { csv: csvText }), headers: good.headers })).toThrow();
+  });
+
+  it("the queue count check: counts follow the flags, an injection item carries WARNINGS too, only DRAFT_READY waits", () => {
+    type Flag = "WARNINGS" | "INJECTION" | "DE_CONSENT";
+    const item = (id: string, flags: Flag[], state = "DRAFT_READY") => ({ id, company_id: "c", company_name: "Northwind", domain: "northwind.example", country: "GB", version: 1, state, score: null, flags, waiting_since: "2026-12-10T09:00:00.000Z" });
+    const queue = (items: ReturnType<typeof item>[], counts: { all: number; warnings: number; de: number }) => ({ items, counts }) as unknown as DraftQueue;
+    const items = [item("d1", ["INJECTION", "WARNINGS"]), item("d2", ["DE_CONSENT"]), item("d3", []), item("d4", ["WARNINGS", "DE_CONSENT"])];
+    expect(queueCountsProblems(queue(items, { all: 4, warnings: 2, de: 2 }))).toEqual([]);
+    expect(queueCountsProblems(queue([], { all: 0, warnings: 0, de: 0 }))).toEqual([]);
+    expect(queueCountsProblems(queue(items, { all: 3, warnings: 2, de: 2 }))).toEqual(["counts.all is 3, the queue has 4 items"]);
+    expect(queueCountsProblems(queue(items, { all: 4, warnings: 1, de: 2 }))).toEqual(["counts.warnings is 1, 2 items have the WARNINGS flag"]);
+    expect(queueCountsProblems(queue(items, { all: 4, warnings: 2, de: 3 }))).toEqual(["counts.de is 3, 2 items have the DE_CONSENT flag"]);
+    expect(queueCountsProblems(queue([item("d5", ["INJECTION"])], { all: 1, warnings: 0, de: 0 }))).toEqual(["item d5 has INJECTION without WARNINGS"]);
+    expect(queueCountsProblems(queue([item("d6", [], "APPROVED")], { all: 1, warnings: 0, de: 0 }))).toEqual(["item d6 is APPROVED, not DRAFT_READY"]);
   });
 
   it("leak checks: a text, a long text cut at 30 characters, a short text ignored; order checks; instruction phrases", () => {

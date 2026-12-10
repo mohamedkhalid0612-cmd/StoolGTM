@@ -3,6 +3,8 @@
  *  - another organization's draft id is 404 on every draft route and indistinguishable from an id that does not exist;
  *  - a Researcher may read (view, queue, company drafts) and gets 403 on every action (approve, reject, revoke, edit, copy, export), the state is
  *    unchanged and ROLE_DENIED is audited; Admin and Reviewer may act; a Researcher who is also a Reviewer may act;
+ *  - writing a draft (POST generate) is Researcher or Admin only (PRD 5.2, decision 10 as corrected 2026-12-10): a person who holds only the Reviewer
+ *    role gets 403 FORBIDDEN, ROLE_DENIED is audited, no draft and no DRAFT_REQUESTED row is made; a Researcher and an Admin can;
  *  - no session gets 401;
  *  - no audit row and no refusal body holds draft text (subject, a sentence, a quote); the draft sources log no draft text (static).
  *
@@ -11,6 +13,7 @@
  * Test name -> requirement / test ID
  *   "M5-AC68: another organization ..."   AC68  NFR-SEC-4  T-M5-A68
  *   "M5-AC68: a researcher ..."           AC68  FR-APR-2   (AC27 M5 half)
+ *   "M5-AC68: a person who holds only the Reviewer role cannot write ..."   AC68  FR-APR-2, PRD 5.2   (generate 403)
  *   "M5-AC68: admin and reviewer ..."     AC68  FR-APR-2
  *   "M5-AC68: no session ..."             AC68
  *   "M5-AC68: no draft text ..."          AC68  decision 15
@@ -20,8 +23,8 @@ import { announceSkip, appBase, live } from "../support/env";
 import { expectApiError, expectCrossOrgDenied } from "../support/assertions";
 import { createHarness, type Harness, type HttpResult } from "../support/supabase";
 import {
-  NO_SUCH_UUID, approve, approveRaw, copyDraft, copyRaw, countAction, dbDraftById, draftSourceFiles, draftTexts, editDraftRaw, exportRaw, generateDraftRaw, getCompanyDraftsRaw, getDraft, getDraftRaw,
-  getQueue, getQueueRaw, logLeakProblems, m5AuditRows, m5SkipReason, makeM5World, rejectRaw, revokeRaw, rowsFor, seedScenario, textLeaks, type M5World, type Scenario,
+  NO_SUCH_UUID, approve, approveRaw, copyDraft, copyRaw, countAction, dbDraftById, dbDraftsOf, draftSourceFiles, draftTexts, editDraftRaw, exportRaw, generateDraft, generateDraftRaw, getCompanyDraftsRaw, getDraft, getDraftRaw,
+  editDraft, getQueue, getQueueRaw, logLeakProblems, m5AuditRows, m5SkipReason, makeM5World, rejectDraft, rejectRaw, revokeDraft, revokeRaw, rowsFor, seedScenario, textLeaks, type M5World, type Scenario,
 } from "../support/m5";
 import { editedSegments } from "../fixtures/drafts";
 
@@ -65,6 +68,7 @@ describe.skipIf(!!skip)("M5-AC68: isolation and roles", () => {
 
   it("M5-AC68: another organization's id is 404 on every draft route, identical to an id that does not exist; nothing changes", async () => {
     const edit = { subject: "A note about your Leeds site", segments: editedSegments({ leeds: ready.ids.leeds!, careers: ready.ids.careers! }, a.sender) };
+    const writer = (u: typeof b.admin) => (u === b.reviewer ? b.researcher : u);
     for (const user of [b.admin, b.reviewer]) {
       const calls: { name: string; real: () => Promise<HttpResult>; baseline: () => Promise<HttpResult> }[] = [
         { name: "GET draft", real: () => getDraftRaw(user, ready.draftId!), baseline: () => getDraftRaw(user, NO_SUCH_UUID) },
@@ -75,7 +79,8 @@ describe.skipIf(!!skip)("M5-AC68: isolation and roles", () => {
         { name: "POST copy", real: () => copyRaw(user, approved.draftId!, "email"), baseline: () => copyRaw(user, NO_SUCH_UUID, "email") },
         { name: "POST export", real: () => exportRaw(user, [approved.draftId]), baseline: () => exportRaw(user, [NO_SUCH_UUID]) },
         { name: "GET company drafts", real: () => getCompanyDraftsRaw(user, ready.companyId), baseline: () => getCompanyDraftsRaw(user, NO_SUCH_UUID) },
-        { name: "POST generate", real: () => generateDraftRaw(user, ready.companyId), baseline: () => generateDraftRaw(user, NO_SUCH_UUID) },
+        // Writing a draft is Researcher or Admin only (decision 10), so a Reviewer-only outsider would get 403 before any lookup: use the researcher of B.
+        { name: "POST generate", real: () => generateDraftRaw(writer(user), ready.companyId), baseline: () => generateDraftRaw(writer(user), NO_SUCH_UUID) },
       ];
       for (const c of calls) {
         const res = rec(await c.real());
@@ -128,16 +133,35 @@ describe.skipIf(!!skip)("M5-AC68: isolation and roles", () => {
     expect(rowsFor(await m5AuditRows(h, a.org.id), "DRAFT_EXPORTED")).toEqual([]);
   });
 
+  it("M5-AC68: a person who holds only the Reviewer role cannot write a draft: 403, ROLE_DENIED audited, nothing created; a researcher and an admin can", async () => {
+    // PRD 5.2 permission matrix and m5-kickoff decision 10 (corrected 2026-12-10): writing is Researcher or Admin. A reviewer approves, never writes.
+    const s = await seedScenario(a, {});
+    expect(await dbDraftsOf(h, a.org.id, s.companyId), "setup: the company has no draft yet").toHaveLength(0);
+    const deniedBefore = rowsFor(await m5AuditRows(h, a.org.id), "ROLE_DENIED").length;
+    const res = rec(await generateDraftRaw(a.reviewer, s.companyId));
+    expectApiError(res, 403, "FORBIDDEN");
+    expect(await dbDraftsOf(h, a.org.id, s.companyId), "a refused request writes no draft").toHaveLength(0);
+    const audit = await m5AuditRows(h, a.org.id);
+    expect(rowsFor(audit, "ROLE_DENIED").length - deniedBefore, "the denial is audited").toBeGreaterThanOrEqual(1);
+    expect(rowsFor(audit, "DRAFT_REQUESTED").filter((r) => r.target_id === s.companyId || JSON.stringify(r.details ?? {}).includes(s.companyId)), "no DRAFT_REQUESTED row for the company").toEqual([]);
+    // the same company is written by a researcher: the refusal was about the role, not the company
+    const view = await generateDraft(a.researcher, s.companyId);
+    expect(["DRAFT_READY", "NEEDS_RESOLUTION"]).toContain(view.state);
+    // and an admin may write too (a second company, so the first draft is not in the way)
+    const s2 = await seedScenario(a, {});
+    expect(["DRAFT_READY", "NEEDS_RESOLUTION"]).toContain((await generateDraft(a.admin, s2.companyId)).state);
+  }, 300_000);
+
   it("M5-AC68: admin and reviewer may act: reviewer approves and revokes, admin rejects, edits, copies and exports", async () => {
     const s1 = await seedScenario(a, { draft: {} });
     const s2 = await seedScenario(a, { draft: {} });
     const s3 = await seedScenario(a, { draft: {} });
     expect((await approve(a.reviewer, s1.draftId!)).state).toBe("APPROVED");
-    expect((await revokeRaw(a.reviewer, s1.draftId!)).status).toBe(200);
-    expect((await rejectRaw(a.admin, s2.draftId!)).status).toBe(200);
+    expect((await revokeDraft(a.reviewer, s1.draftId!)).id).toBe(s1.draftId);
+    expect((await rejectDraft(a.admin, s2.draftId!)).id).toBe(s2.draftId);
     expect(await stateOf(s2.draftId!)).toBe("REJECTED");
-    const edited = await a.admin.app("PUT", `/api/drafts/${s3.draftId}`, { subject: "A note about your Leeds site", segments: editedSegments({ leeds: s3.ids.leeds!, careers: s3.ids.careers! }, a.sender) });
-    expect([200, 201], edited.text.slice(0, 200)).toContain(edited.status);
+    const edited = await editDraft(a.admin, s3.draftId!, { subject: "A note about your Leeds site", segments: editedSegments({ leeds: s3.ids.leeds!, careers: s3.ids.careers! }, a.sender) });
+    expect(edited.version, "an edit is the next version").toBe(2);
     expect((await copyDraft(a.admin, approved.draftId!, "email")).draft.state).toBe("EXPORTED");
     expect((await exportRaw(a.reviewer, [approved.draftId])).status).toBe(200);
   });

@@ -27,7 +27,7 @@ import { expectApiError, expectCrossOrgDenied } from "../support/assertions";
 import { createHarness, type Harness } from "../support/supabase";
 import {
   EMAIL_IN, NO_SUCH_UUID, approve, copyDraft, copyRaw, countAction, csvOf, csvTable, dbDraftById, dbDraftCount, exportRaw, expectPlainError, formulaCells, generateDraftRaw, getDraft, inOrder, m5AuditRows,
-  m5SkipReason, makeM5World, revokeRaw, rowsFor, seedScenario, uniqueDomain, type M5World, type Scenario,
+  m5SkipReason, makeM5World, revokeDraft, revokeRaw, rowsFor, seedScenario, uniqueDomain, type M5World, type Scenario,
 } from "../support/m5";
 import { CLEAN_SUBJECT } from "../fixtures/drafts";
 
@@ -70,8 +70,8 @@ describe.skipIf(!!skip)("M5-AC65: revoke, copy and export", () => {
 
   it("M5-AC65: approve then revoke: back to DRAFT_READY, audited; it can be approved again", async () => {
     expect((await approve(w.reviewer, d1.draftId!)).state).toBe("APPROVED");
-    const res = await revokeRaw(w.reviewer, d1.draftId!);
-    expect(res.status, res.text.slice(0, 200)).toBe(200);
+    const revoked = await revokeDraft(w.reviewer, d1.draftId!);
+    expect(revoked.id, "the answer is the updated draft").toBe(d1.draftId);
     expect(await stateOf(d1.draftId!)).toBe("DRAFT_READY");
     const audit = await m5AuditRows(h, w.org.id);
     expect(rowsFor(audit, "DRAFT_REVOKED", d1.draftId!).length).toBe(1);
@@ -187,6 +187,6 @@ describe.skipIf(!!skip)("M5-AC65: revoke, copy and export", () => {
     const res = await exportRaw(w.reviewer, [d4.draftId]);
     expect(csvTable(csvOf(res)).rows).toHaveLength(1);
     expect(rowsFor(await m5AuditRows(h, w.org.id), "DRAFT_EXPORTED", d4.draftId!).length, "the repeat export is logged").toBeGreaterThan(before);
-    expectPlainError(await generateDraftRaw(w.reviewer, d4.companyId), 409, "CONFLICT");
+    expectPlainError(await generateDraftRaw(w.researcher, d4.companyId), 409, "CONFLICT");
   });
 });

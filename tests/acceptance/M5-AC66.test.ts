@@ -13,6 +13,7 @@
  *   "M5-AC66: an EXPORTED draft ..."              AC66  decision 14
  *   "M5-AC66: a voided draft ..."                 AC66  (no approve, edit, copy, export)
  *   "M5-AC66: removing the suppression ..."       AC66  (the void is final)
+ *   "M5-AC66 existing clients: ..."               AC66  ruling 18(d)  (the existing-client list voids un-exported drafts too, APPROVED included)
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DRAFT_VOIDABLE_STATES } from "../../lib/contracts/draft";
@@ -21,7 +22,7 @@ import { readList, uploadList } from "../support/m2";
 import { createHarness, type Harness } from "../support/supabase";
 import {
   approve, approveRaw, copyDraft, copyRaw, countAction, dbDraftById, dbDraftCount, editDraftRaw, exportRaw, expectPlainError, generateDraftRaw, getDraft, getQueue, m5AuditRows,
-  m5SkipReason, makeM5World, rejectRaw, revokeRaw, rowsFor, seedCompany, seedDraft, seedScenario, evidenceOf, type M5World, type Scenario,
+  m5SkipReason, makeM5World, rejectDraft, rejectRaw, revokeRaw, rowsFor, seedCompany, seedDraft, seedScenario, evidenceOf, draftTexts, textLeaks, type M5World, type Scenario,
 } from "../support/m5";
 import { cleanSegments, prdFacts } from "../fixtures/drafts";
 
@@ -68,8 +69,7 @@ describe.skipIf(!!skip)("M5-AC66: suppression voids un-exported drafts", () => {
     expect((await approve(w.reviewer, approved.draftId!)).state).toBe("APPROVED");
     expect((await approve(w.reviewer, exported.draftId!)).state).toBe("APPROVED");
     expect((await copyDraft(w.reviewer, exported.draftId!, "email")).draft.state).toBe("EXPORTED");
-    const rj = await rejectRaw(w.reviewer, rejected.draftId!);
-    expect(rj.status, rj.text.slice(0, 200)).toBe(200);
+    expect((await rejectDraft(w.reviewer, rejected.draftId!)).state).toBe("REJECTED");
 
     countBefore = await dbDraftCount(h, w.org.id);
     uploaded = await uploadList(w.admin, "suppression", [ready, approved, exported, stuck, rejected].map((s) => s.domain), { reason: "opted out" });
@@ -133,7 +133,7 @@ describe.skipIf(!!skip)("M5-AC66: suppression voids un-exported drafts", () => {
   });
 
   it("M5-AC66: a new draft for a suppressed company is refused (409): the company is SUPPRESSED", async () => {
-    expectPlainError(await generateDraftRaw(w.reviewer, ready.companyId), 409, "CONFLICT");
+    expectPlainError(await generateDraftRaw(w.researcher, ready.companyId), 409, "CONFLICT");
     expect(await dbDraftCount(h, w.org.id)).toBe(countBefore);
   });
 
@@ -146,5 +146,71 @@ describe.skipIf(!!skip)("M5-AC66: suppression voids un-exported drafts", () => {
     expect(await stateOf(approved.draftId!)).toBe("VOIDED");
     expectPlainError(await approveRaw(w.reviewer, ready.draftId!), 409, "CONFLICT");
     expect(rowsFor(await m5AuditRows(h, w.org.id), "DRAFT_VOIDED", ready.draftId!).length, "still one row, no second void").toBe(1);
+  });
+});
+
+/**
+ * The same void on the existing-client list path (coordinator ruling 18(d), FR-SUP-3 and the block rule: an existing client must never receive a
+ * draft). Adding a company's domain to the existing-client list (POST /api/lists/clients) voids its un-exported drafts, APPROVED ones included.
+ * NOT asserted, because the kickoff does not say (open question in the test matrix): whether the company status moves to BLOCKED_EXISTING_CLIENT, and
+ * whether a new draft for that company is refused. Only the drafts are checked here.
+ */
+describe.skipIf(!!skip)("M5-AC66 existing clients: adding a domain to the existing-client list voids its un-exported drafts", () => {
+  let h: Harness;
+  let w: M5World;
+  let ready: Scenario; // DRAFT_READY
+  let approved: Scenario; // APPROVED (through the route)
+  let exported: Scenario; // EXPORTED (through the first copy)
+  let control: Scenario; // not on the list
+  const stateOf = async (id: string) => (await dbDraftById(h, w.org.id, id)).state;
+
+  beforeAll(async () => {
+    h = createHarness(live!, { appBase });
+    w = await makeM5World(h, "m5ac66c");
+    ready = await seedScenario(w, { draft: {} });
+    approved = await seedScenario(w, { draft: {} });
+    exported = await seedScenario(w, { draft: {} });
+    control = await seedScenario(w, { draft: {} });
+    expect((await approve(w.reviewer, approved.draftId!)).state).toBe("APPROVED");
+    expect((await approve(w.reviewer, exported.draftId!)).state).toBe("APPROVED");
+    expect((await copyDraft(w.reviewer, exported.draftId!, "email")).draft.state).toBe("EXPORTED");
+    const up = await uploadList(w.admin, "clients", [ready, approved, exported].map((s) => s.domain));
+    expect(up.added, "the three domains are on the client list").toBe(3);
+  }, 400_000);
+  afterAll(async () => { await h?.cleanup(); }, 120_000);
+
+  it("M5-AC66 existing clients: a DRAFT_READY draft is VOIDED, with one DRAFT_VOIDED row and no draft text in it", async () => {
+    expect(await stateOf(ready.draftId!)).toBe("VOIDED");
+    const rows = rowsFor(await m5AuditRows(h, w.org.id), "DRAFT_VOIDED", ready.draftId!);
+    expect(rows).toHaveLength(1);
+    expect(textLeaks(JSON.stringify(rows[0]), draftTexts(ready.subject!, ready.segments!)), "the audit row holds ids, never the draft text").toEqual([]);
+  });
+
+  it("M5-AC66 existing clients: an APPROVED draft is VOIDED too (approval does not protect a draft once the company is an existing client)", async () => {
+    expect(await stateOf(approved.draftId!)).toBe("VOIDED");
+    expect(rowsFor(await m5AuditRows(h, w.org.id), "DRAFT_VOIDED", approved.draftId!)).toHaveLength(1);
+    const view = await getDraft(w.reviewer, approved.draftId!);
+    expect(view.state).toBe("VOIDED");
+    expect(Object.values(view.can).some(Boolean), "nothing can be done with it").toBe(false);
+  });
+
+  it("M5-AC66 existing clients: an EXPORTED draft and a company that is not on the list are left as they are", async () => {
+    expect(await stateOf(exported.draftId!)).toBe("EXPORTED");
+    expect(await stateOf(control.draftId!)).toBe("DRAFT_READY");
+    const audit = await m5AuditRows(h, w.org.id);
+    expect(rowsFor(audit, "DRAFT_VOIDED", exported.draftId!)).toEqual([]);
+    expect(rowsFor(audit, "DRAFT_VOIDED", control.draftId!)).toEqual([]);
+    expect(countAction(audit, "DRAFT_VOIDED"), "exactly the two voidable drafts").toBe(2);
+  });
+
+  it("M5-AC66 existing clients: the voided drafts leave the queue and can no longer be approved or exported (409)", async () => {
+    const ids = (await getQueue(w.reviewer)).items.map((i) => i.id);
+    expect(ids).not.toContain(ready.draftId);
+    expect(ids).not.toContain(approved.draftId);
+    expect(ids).toContain(control.draftId);
+    expectPlainError(await approveRaw(w.reviewer, ready.draftId!), 409, "CONFLICT");
+    expectPlainError(await exportRaw(w.reviewer, [approved.draftId]), 409, "CONFLICT");
+    expectPlainError(await copyRaw(w.reviewer, approved.draftId!, "email"), 409, "CONFLICT");
+    expect(await stateOf(approved.draftId!)).toBe("VOIDED");
   });
 });

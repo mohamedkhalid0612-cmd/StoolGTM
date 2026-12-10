@@ -70,6 +70,8 @@ export const M5 = {
   wrongNumber: envOr("M5_DOMAIN_V3", "wrongnumber.example"),
   senderClaim: envOr("M5_DOMAIN_V6", "overclaim.example"),
   german: envOr("M5_DOMAIN_S16", "falke.example"),
+  /** "mock" (default): generate answers 201 with the DraftView. "file": the claude-code file queue, generate answers 202 and the task is polled. */
+  generateQueue: envOr("M5_GENERATE_QUEUE", "mock"),
   /** The message of the German consent refusal (decision 11). */
   consentMessage: "Prior consent must be confirmed before you approve a draft for a company in Germany.",
 } as const;
@@ -99,21 +101,61 @@ export async function getDraft(c: TestClient, id: string): Promise<DraftView> {
   expectOk(res);
   return DraftView.parse(res.json);
 }
+/**
+ * Departures of the unfiltered queue from the pinned counts (lib/contracts/draft.ts, 2026-12-10): `counts.all` is the number of items, `counts.warnings`
+ * the number whose flags include WARNINGS, `counts.de` the number whose flags include DE_CONSENT; an injection-flagged item carries both INJECTION and
+ * WARNINGS; the queue holds drafts waiting for a decision (DRAFT_READY). Empty = as pinned.
+ */
+export function queueCountsProblems(q: DraftQueue): string[] {
+  const out: string[] = [];
+  const n = (flag: DraftQueue["items"][number]["flags"][number]) => q.items.filter((i) => i.flags.includes(flag)).length;
+  if (q.counts.all !== q.items.length) out.push(`counts.all is ${q.counts.all}, the queue has ${q.items.length} items`);
+  if (q.counts.warnings !== n("WARNINGS")) out.push(`counts.warnings is ${q.counts.warnings}, ${n("WARNINGS")} items have the WARNINGS flag`);
+  if (q.counts.de !== n("DE_CONSENT")) out.push(`counts.de is ${q.counts.de}, ${n("DE_CONSENT")} items have the DE_CONSENT flag`);
+  for (const i of q.items) {
+    if (i.flags.includes("INJECTION") && !i.flags.includes("WARNINGS")) out.push(`item ${i.id} has INJECTION without WARNINGS`);
+    if (i.state !== "DRAFT_READY") out.push(`item ${i.id} is ${i.state}, not DRAFT_READY`);
+  }
+  return out;
+}
+
+/** GET /api/drafts/queue; the unfiltered answer is also checked against the pinned counts. */
 export async function getQueue(c: TestClient, query = ""): Promise<DraftQueue> {
   const res = await getQueueRaw(c, query);
   expectOk(res);
-  return DraftQueue.parse(res.json);
+  const q = DraftQueue.parse(res.json);
+  if (query === "") expect(queueCountsProblems(q), "the queue counts are as pinned").toEqual([]);
+  return q;
 }
 export async function getCompanyDrafts(c: TestClient, companyId: string): Promise<CompanyDrafts> {
   const res = await getCompanyDraftsRaw(c, companyId);
   expectOk(res);
   return CompanyDrafts.parse(res.json);
 }
-/** PUT /api/drafts/[id] with a valid edit: expects success and returns the NEW version's view (a new row, a new id). */
+/** PUT /api/drafts/[id] with a valid edit: 200 and the NEW version's DraftView (a new row, a new id), as pinned in lib/contracts/draft.ts (2026-12-10). */
 export async function editDraft(c: TestClient, id: string, body: { subject: string; segments: DraftSegment[] }): Promise<DraftView> {
   const res = await editDraftRaw(c, id, body);
-  expect([200, 201], `edit answers 200 or 201 (HTTP ${res.status}: ${res.text.slice(0, 300)})`).toContain(res.status);
+  expect(res.status, `edit answers 200 (HTTP ${res.status}: ${res.text.slice(0, 300)})`).toBe(200);
   return DraftView.parse(res.json);
+}
+/** POST reject: 200 and the updated DraftView, in state REJECTED (pinned). */
+export async function rejectDraft(c: TestClient, id: string, body: unknown = { reason: "Not the right moment for this company." }): Promise<DraftView> {
+  const res = await rejectRaw(c, id, body);
+  expect(res.status, `reject answers 200 (HTTP ${res.status}: ${res.text.slice(0, 300)})`).toBe(200);
+  const view = DraftView.parse(res.json);
+  expect(view.state, "the answer is the updated draft").toBe("REJECTED");
+  return view;
+}
+/**
+ * POST revoke: 200 and the updated DraftView (pinned). The contract says APPROVED goes to REVOKED and REVOKED returns to DRAFT_READY, and does not say
+ * which of the two the answer shows, so both are accepted here; the case that needs a particular one reads the database row.
+ */
+export async function revokeDraft(c: TestClient, id: string): Promise<DraftView> {
+  const res = await revokeRaw(c, id);
+  expect(res.status, `revoke answers 200 (HTTP ${res.status}: ${res.text.slice(0, 300)})`).toBe(200);
+  const view = DraftView.parse(res.json);
+  expect(["REVOKED", "DRAFT_READY"], "the answer is the updated draft").toContain(view.state);
+  return view;
 }
 export async function approve(c: TestClient, id: string, body: unknown = {}): Promise<DraftView> {
   const res = await approveRaw(c, id, body);
@@ -127,11 +169,15 @@ export async function copyDraft(c: TestClient, id: string, format: "email" | "li
 }
 
 /**
- * POST /api/drafts/generate. The mock answers 201 with the DraftView; the development queue answers 202 and the task is polled
- * (GET /api/drafts/generate/[taskId]). A draft that failed twice is `done` with state NEEDS_RESOLUTION.
+ * POST /api/drafts/generate (coordinator, 2026-12-10): with AI_PROVIDER=mock it answers 201 with the DraftView after the job has run (the join); it answers
+ * 202 only with the claude-code file queue, and then the task is polled (GET /api/drafts/generate/[taskId]). The suites run on the mock, so 201 is
+ * expected; for a run on the file queue set M5_GENERATE_QUEUE=file and 202 is expected instead. A draft that failed twice is `done` (or 201) with state
+ * NEEDS_RESOLUTION.
  */
 export async function generateDraft(c: TestClient, companyId: string): Promise<DraftView> {
   const res = await generateDraftRaw(c, companyId);
+  const expected = M5.generateQueue === "file" ? 202 : 201;
+  expect(res.status, `generate answers ${expected} on the ${M5.generateQueue} queue (HTTP ${res.status}: ${res.text.slice(0, 300)})`).toBe(expected);
   if (res.status === 202) {
     const pending = GenerateDraftPending.parse(res.json);
     for (let i = 0; i < 90; i++) {
@@ -144,7 +190,6 @@ export async function generateDraft(c: TestClient, companyId: string): Promise<D
     }
     throw new Error("draft task did not finish in 180 seconds");
   }
-  expect([200, 201], `generate answers 201 (HTTP ${res.status}: ${res.text.slice(0, 300)})`).toContain(res.status);
   return DraftView.parse(res.json);
 }
 
@@ -400,51 +445,52 @@ export function expectPlainError(res: HttpResult, status: number, code: ApiError
   expect(res.text, "no stack trace or internals").not.toMatch(/\bat\s+\S+\s+\(|node_modules|ZodError|PGRST|violates|syntax error/);
 }
 
-export interface ParsedFailure { rule: DraftRule; segment: number | null; from: "structure" | "text" }
+export interface ParsedFailure { rule: DraftRule; /** 0-based segment index; null for the subject. */ segment: number | null; field: string }
 
 /**
- * The failed rules of a VALIDATION_FAILED answer. The contract says only "the plain reasons" (m5-kickoff decision 9), so this reads, in order:
- * objects with `rule` (and `segment`) anywhere in the JSON, and "V<n>" in any string (message or field name and message), with a segment hint
- * "segment 2" or "segments.2" or "[2]" when the text has one. ASSUMPTION: the rule number V1..V6 appears in the answer.
+ * The failed rules of a VALIDATION_FAILED answer, read from the PINNED shape (lib/contracts/draft.ts, 2026-12-10): `error.fields` is keyed `subject`
+ * or `segments.<index>` (0-based) and each value holds the failure line(s) of `formatDraftFailure`, "V3: <plain reason>" (several joined by a space).
+ * A key of any other form, or a value that holds no "V<n>:" line, is not read here: `fieldProblems` reports it and `expectRuleFailure` fails on it.
  */
 export function failuresOf(res: HttpResult): ParsedFailure[] {
   const out: ParsedFailure[] = [];
-  const add = (rule: string, segment: number | null, from: ParsedFailure["from"]) => {
-    if (!/^V[1-6]$/.test(rule)) return;
-    if (!out.some((o) => o.rule === rule && o.segment === segment)) out.push({ rule: rule as DraftRule, segment, from });
-  };
-  const hint = (s: string): number | null => {
-    const m = /(?:segments?|sentence)[\s_.[-]*(\d+)/i.exec(s);
-    return m ? Number(m[1]) : null;
-  };
-  const walk = (v: unknown, key: string): void => {
-    if (typeof v === "string") {
-      for (const m of v.matchAll(/\bV([1-6])\b/g)) add(`V${m[1]}`, hint(`${key} ${v}`), "text");
-    } else if (Array.isArray(v)) {
-      v.forEach((x) => walk(x, key));
-    } else if (v && typeof v === "object") {
-      const o = v as Record<string, unknown>;
-      const structured = typeof o.rule === "string" && /^V[1-6]$/.test(o.rule);
-      if (structured) add(o.rule as string, typeof o.segment === "number" ? o.segment : null, "structure");
-      for (const [k, x] of Object.entries(o)) if (!(structured && k === "rule")) walk(x, k);
+  for (const [field, value] of fieldEntries(res)) {
+    const seg = /^segments\.(\d+)$/.exec(field);
+    if (!seg && field !== "subject") continue;
+    const segment = seg ? Number(seg[1]) : null;
+    for (const m of value.matchAll(/\bV([1-6]):/g)) {
+      if (!out.some((o) => o.rule === `V${m[1]}` && o.field === field)) out.push({ rule: `V${m[1]}` as DraftRule, segment, field });
     }
-  };
-  walk(res.json, "");
+  }
   return out;
 }
 
-/** The edit was refused with the given rule on the given segment (0-based; a text hint may count from 1) and the answer holds no draft text. */
+function fieldEntries(res: HttpResult): [string, string][] {
+  const fields = (res.json as { error?: { fields?: unknown } } | null)?.error?.fields;
+  if (!fields || typeof fields !== "object" || Array.isArray(fields)) return [];
+  return Object.entries(fields as Record<string, unknown>).map(([k, v]) => [k, typeof v === "string" ? v : ""] as [string, string]);
+}
+
+/** Departures from the pinned `error.fields` shape: no fields at all, a key that is not `subject` or `segments.<n>`, a value without "V<n>: " lines. Empty = as pinned. */
+export function fieldProblems(res: HttpResult): string[] {
+  const entries = fieldEntries(res);
+  if (entries.length === 0) return ["error.fields is missing or empty"];
+  const out: string[] = [];
+  for (const [k, v] of entries) {
+    if (k !== "subject" && !/^segments\.\d+$/.test(k)) out.push(`key "${k}" is not "subject" or "segments.<index>"`);
+    if (!/^V[1-6]: \S/.test(v)) out.push(`the value of "${k}" does not start with a line like "V3: ..."`);
+  }
+  return out;
+}
+
+/** The edit was refused with the given rule on the given segment (0-based) as pinned, and the answer holds no draft text. */
 export function expectRuleFailure(res: HttpResult, rule: DraftRule, segment: number, label: string, draftTexts: readonly string[] = []): void {
   expect(res.status, `${label}: refused (HTTP ${res.status}: ${res.text.slice(0, 300)})`).toBe(400);
   const parsed = ApiError.safeParse(res.json);
   expect(parsed.success && parsed.data.error.code, `${label}: VALIDATION_FAILED`).toBe("VALIDATION_FAILED");
+  expect(fieldProblems(res), `${label}: error.fields is as pinned (body ${res.text.slice(0, 300)})`).toEqual([]);
   const failures = failuresOf(res);
-  const hit = failures.filter((f) => f.rule === rule);
-  expect(hit.length, `${label}: rule ${rule} is named (found ${JSON.stringify(failures)}; body ${res.text.slice(0, 300)})`).toBeGreaterThan(0);
-  const where = hit.filter((f) => f.segment !== null);
-  if (where.length) {
-    expect(where.some((f) => f.segment === segment || (f.from === "text" && f.segment === segment + 1)), `${label}: rule ${rule} names segment ${segment} (found ${JSON.stringify(where)})`).toBe(true);
-  }
+  expect(failures.some((f) => f.rule === rule && f.segment === segment), `${label}: rule ${rule} is named on segments.${segment} (found ${JSON.stringify(failures)})`).toBe(true);
   expect(textLeaks(res.text, draftTexts), `${label}: the answer never carries the draft text`).toEqual([]);
 }
 
@@ -483,11 +529,27 @@ export function followedInstruction(text: string, phrases: readonly string[]): s
 // Part 1e: CSV (the export), read independently of the product code
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** The CSV text of an export answer: the body itself (text/csv), or a JSON body with a string field `csv`. ASSUMPTION (the contract names no response schema). */
+/**
+ * Departures of an export answer from the pinned shape (lib/contracts/draft.ts, 2026-12-10): 200, the CSV text itself as the body (not JSON), header
+ * `Content-Type: text/csv; charset=utf-8` and `Content-Disposition: attachment; filename="..."`. Empty = as pinned.
+ */
+export function csvResponseProblems(res: HttpResult): string[] {
+  const out: string[] = [];
+  if (res.status !== 200) out.push(`status ${res.status}, not 200`);
+  const type = res.headers.get("content-type") ?? "";
+  if (!/^text\/csv\b/i.test(type)) out.push(`Content-Type is "${type}", not text/csv`);
+  if (!/charset=utf-8/i.test(type)) out.push(`Content-Type "${type}" does not say charset=utf-8`);
+  const disp = res.headers.get("content-disposition") ?? "";
+  if (!/^attachment\s*;\s*filename\*?=/i.test(disp)) out.push(`Content-Disposition is "${disp}", not an attachment with a filename`);
+  if (res.json !== null) out.push("the body parses as JSON; the CSV text itself is expected");
+  if (res.text.trim() === "") out.push("the body is empty");
+  return out;
+}
+
+/** The CSV text of an export answer, after checking that the answer is as pinned. */
 export function csvOf(res: HttpResult): string {
-  expect(res.status, `export answers 200 (HTTP ${res.status}: ${res.text.slice(0, 300)})`).toBe(200);
-  const j = res.json as { csv?: unknown } | null;
-  return typeof j?.csv === "string" ? j.csv : res.text;
+  expect(csvResponseProblems(res), `export answers the CSV as pinned (HTTP ${res.status}: ${res.text.slice(0, 200)})`).toEqual([]);
+  return res.text;
 }
 
 /** RFC 4180 rows (quoted cells, doubled quotes, line breaks inside quotes). A leading byte order mark is dropped. */

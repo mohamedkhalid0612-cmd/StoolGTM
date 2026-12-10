@@ -23,7 +23,7 @@ import { expectApiError } from "../support/assertions";
 import { createHarness, type Harness } from "../support/supabase";
 import {
   approve, approveRaw, copyRaw, dbDraftById, dbDraftsOf, editDraft, editDraftRaw, expectPlainError, expectRuleFailure, generateDraft, generateDraftRaw, getCompanyDrafts, getDraft, m5AuditRows,
-  m5SkipReason, makeM5World, rejectRaw, rowsFor, seedScenario, type M5World, type Scenario,
+  m5SkipReason, makeM5World, rejectDraft, rejectRaw, rowsFor, seedScenario, type M5World, type Scenario,
 } from "../support/m5";
 import { CLEAN_SUBJECT, cleanSegments, editedSegments } from "../fixtures/drafts";
 
@@ -152,14 +152,14 @@ describe.skipIf(!!skip)("M5-AC64: edit makes a new checked version; only the new
 
   it("M5-AC64: writing again is refused (409) while the newest version is approved, and nothing is written", async () => {
     const before = (await dbDraftsOf(h, w.org.id, s.companyId)).length;
-    expectPlainError(await generateDraftRaw(w.reviewer, s.companyId), 409, "CONFLICT");
+    expectPlainError(await generateDraftRaw(w.researcher, s.companyId), 409, "CONFLICT");
     expect((await dbDraftsOf(h, w.org.id, s.companyId)).length).toBe(before);
   });
 
   it("M5-AC64: writing again after a rejection makes the next version (the draft mock answers)", async () => {
     const c = await seedScenario(w, { draft: { requestedBy: null } });
-    expect((await rejectRaw(w.reviewer, c.draftId!)).status).toBe(200);
-    const view = await generateDraft(w.reviewer, c.companyId);
+    expect((await rejectDraft(w.reviewer, c.draftId!)).id).toBe(c.draftId);
+    const view = await generateDraft(w.researcher, c.companyId);
     expect(view.version, "the next version").toBe(2);
     expect(["DRAFT_READY", "NEEDS_RESOLUTION"]).toContain(view.state);
     const list = await getCompanyDrafts(w.reviewer, c.companyId);
@@ -169,7 +169,7 @@ describe.skipIf(!!skip)("M5-AC64: edit makes a new checked version; only the new
 
   it("M5-AC64: writing again while a draft is ready makes a new version and the older one can no longer be acted on", async () => {
     const c = await seedScenario(w, { draft: { requestedBy: null } });
-    const view = await generateDraft(w.reviewer, c.companyId);
+    const view = await generateDraft(w.researcher, c.companyId);
     expect(view.version).toBe(2);
     expect(Object.values((await getDraft(w.reviewer, c.draftId!)).can)).toEqual([false, false, false, false, false, false]);
   }, 240_000);
