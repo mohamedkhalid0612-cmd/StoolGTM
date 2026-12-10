@@ -39,7 +39,18 @@ export interface InsightsTaskContext {
   rejections: InsightRejection[];
 }
 
-export type AiTaskKind = "icp" | "offers" | "insights";
+/**
+ * M5 (kind "draft"): what finishing a draft task needs besides the answer. Ids and the version only: the facts the answer is checked against are read
+ * again from the database (findings, selected offer), and the task is dropped when the company was researched again since (`run_id` differs).
+ */
+export interface DraftTaskContext {
+  company_id: string;
+  icp_version: number;
+  /** The research run the facts came from (null when the company has no findings run). */
+  run_id: string | null;
+}
+
+export type AiTaskKind = "icp" | "offers" | "insights" | "draft";
 export type AiTaskStatus = "pending" | "done" | "failed";
 
 export interface AiTask {
@@ -72,6 +83,12 @@ export interface AiTask {
   insights?: InsightsTaskContext;
   /** CR-012: the checked answer (the question was removed from the task at that moment). */
   insights_finalized?: { reply: { answer: string; fact_ids: FactId[]; next_steps: InsightAction[] }; source: InsightSource; rejections: InsightRejection[]; at: string };
+  /** M5 (kind "draft"): the company and ICP version the answer is for. */
+  draft?: DraftTaskContext;
+  /** M5: how many answers failed the six rules so far (a second one ends in NEEDS_RESOLUTION). A badly shaped answer is NOT counted here. */
+  draft_invalid?: number;
+  /** M5: set when the answer was checked and saved (the saved draft, whatever its state). Ids and state only, never text. */
+  draft_finalized?: { draft_id: string; state: string; at: string };
   last_error?: string;
   attempts: number;
   finalized?: { icp_id: string; version: number; at: string; evidence_stated: number; evidence_inferred: number };

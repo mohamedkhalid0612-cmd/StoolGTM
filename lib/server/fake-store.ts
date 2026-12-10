@@ -13,6 +13,8 @@ import { fakeActivitySources, fakeDashboardCounts } from "./dashboard-store";
 import { createFakeNotificationsMethods, type NotificationCursorRow, type NotificationReadRow } from "./notifications-store";
 import type { OpenHoldRow } from "./held-list-store";
 import { fakeInsightCounts, type InsightWindows } from "./insights-store";
+import { createFakeDraftMethods } from "./draft-store";
+import type { DraftRow } from "@/lib/domain/draft-facts";
 
 interface Mem extends MemberRow {
   org_id: string;
@@ -209,7 +211,8 @@ export class FakeStore implements Store {
     if (!c) return null;
     return { company: stripCompany(c), contacts: this.contacts.filter((k) => k.org_id === orgId && k.company_id === companyId).map(({ id, role, email, email_status }) => ({ id, role, email, email_status })) };
   }
-  async existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer" | "discovery_run", id: string, orgId: string) {
+  async existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer" | "discovery_run" | "draft", id: string, orgId: string) {
+    if (kind === "draft") return this.drafts.some((d) => d.id === id && d.org_id !== orgId);
     if (kind === "discovery_run") return this.discoveryRuns.some((r) => r.id === id && r.org_id !== orgId);
     if (kind === "offer") return this.offers.some((o) => o.id === id && o.org_id !== orgId);
     if (kind === "company") return this.companies.some((c) => c.id === id && c.org_id !== orgId);
@@ -565,6 +568,29 @@ export class FakeStore implements Store {
   async insightCounts(orgId: string, windows: InsightWindows) {
     return fakeInsightCounts(this, orgId, windows);
   }
+
+  // ---------- Milestone 5 drafts (draft-store.ts, over the tables above) ----------
+  drafts: (DraftRow & { org_id: string })[] = [];
+  /** Test clock for `created_at` of drafts: strictly increasing, so "oldest first" is deterministic. A test may set `draftNow` to pin the next value. */
+  draftNow: string | null = null;
+  private draftTick = 0;
+  draftClock(): string {
+    if (this.draftNow) return this.draftNow;
+    this.draftTick += 1;
+    return new Date(Date.UTC(2026, 11, 10, 8, 0, 0) + this.draftTick * 1000).toISOString();
+  }
+  private draftMethods = createFakeDraftMethods(this);
+  insertDraft: Store["insertDraft"] = (...a) => this.draftMethods.insertDraft(...a);
+  getDraft: Store["getDraft"] = (...a) => this.draftMethods.getDraft(...a);
+  listCompanyDrafts: Store["listCompanyDrafts"] = (...a) => this.draftMethods.listCompanyDrafts(...a);
+  listDraftsInState: Store["listDraftsInState"] = (...a) => this.draftMethods.listDraftsInState(...a);
+  listDraftsOfCompanies: Store["listDraftsOfCompanies"] = (...a) => this.draftMethods.listDraftsOfCompanies(...a);
+  transitionDraft: Store["transitionDraft"] = (...a) => this.draftMethods.transitionDraft(...a);
+  createEditedVersion: Store["createEditedVersion"] = (...a) => this.draftMethods.createEditedVersion(...a);
+  exportDrafts: Store["exportDrafts"] = (...a) => this.draftMethods.exportDrafts(...a);
+  getDraftCompanies: Store["getDraftCompanies"] = (...a) => this.draftMethods.getDraftCompanies(...a);
+  getDraftResearchSignals: Store["getDraftResearchSignals"] = (...a) => this.draftMethods.getDraftResearchSignals(...a);
+  getDraftScoreSummaries: Store["getDraftScoreSummaries"] = (...a) => this.draftMethods.getDraftScoreSummaries(...a);
 }
 
 function countsZero(): ImportCounts {

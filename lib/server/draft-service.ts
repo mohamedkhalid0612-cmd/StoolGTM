@@ -1,0 +1,551 @@
+/**
+ * Draft business operations (Milestone 5: drafting and human approval; PRD v2.2 FR-DRF, FR-APR, FR-SUP-3, FR-LOG-3; m5-kickoff.md decisions 1 to 15).
+ * Route handlers stay thin: they run the role guard and call one function here. The organization id comes from the session, never from input.
+ *
+ * The model proposes, code decides. The AI only returns a proposal; the six rules (draft-validator.ts), the state machine (DRAFT_TRANSITIONS),
+ * the roles, the consent gate and the eligibility checks are plain code in this file and in lib/domain. Nothing here sends anything, approves by itself,
+ * approves more than one draft, or moves a draft to SENT.
+ *
+ * Draft text, subjects and quotes are untrusted data: they are stored and returned as text, and NEVER put into an audit event, a log line or an error.
+ * Audit details hold ids, the version, the format and rule numbers only.
+ *
+ * Only settled states are stored: a draft exists as DRAFT_READY (it passed all six rules) or NEEDS_RESOLUTION (it failed them twice), then moves on.
+ * GENERATING, VALIDATING and REGENERATING live only inside one request (or, in development, inside the AI task file), so a half-written draft never exists.
+ */
+import { randomUUID } from "node:crypto";
+import { AiTaskPending } from "@/lib/ai/icp";
+import {
+  DRAFT_MAX_ATTEMPTS,
+  DRAFT_MIN_FACTS,
+  DraftJobInput,
+  formatDraftFailure,
+  type ApproveDraftInput,
+  type CompanyDrafts,
+  type CopyDraftInput,
+  type CopyDraftResponse,
+  type DraftProposal,
+  type DraftQueue,
+  type DraftRuleFailure,
+  type DraftState,
+  type DraftTaskStatus,
+  type DraftValidation,
+  type DraftView,
+  type EditDraftInput,
+  type ExportDraftsInput,
+  type GenerateDraftInput,
+  type GenerateDraftPending,
+  type LeadGenContext,
+  type M5AuditAction,
+  type RejectDraftInput,
+} from "@/lib/contracts";
+import { COPYABLE_STATES, canWriteAgain, startStatesOf, wrongStateMessage, WRITE_AGAIN_REFUSAL, NEWER_VERSION_MESSAGE, type DraftAction } from "@/lib/domain/draft-states";
+import {
+  APPROVE_BLOCKED_MESSAGE,
+  CONSENT_REQUIRED_MESSAGE,
+  NOT_ENOUGH_FACTS_MESSAGE,
+  buildDraftsCsv,
+  companyRefusal,
+  csvFilename,
+  emailCopyText,
+  evidenceOf,
+  evidenceSubset,
+  isCompanyBlocked,
+  isConsentRequired,
+  labelledFindings,
+  linkedinCopyText,
+  offerContextsOf,
+  toDraftFacts,
+  toDraftView,
+  toHistoryItem,
+  toQueueItem,
+  validatorFactsForEdit,
+  validatorFactsOf,
+  type DraftCompanyInfo,
+  type DraftResearchSignal,
+  type DraftRow,
+} from "@/lib/domain/draft-facts";
+import { validateDraft, type DraftValidationContext } from "@/lib/domain/draft-validator";
+import type { SessionContext } from "./auth";
+import { getDeps } from "./deps";
+import { logEvent, queueRoot, readResult, readTask, rejectResult, updateTask } from "./dev-ai-queue";
+import { resolveDraftAi } from "./draft-ai";
+import { citableFacts, DraftShapeError, parseDraftAnswer } from "./draft-seam";
+import { ApiError, notFound } from "./errors";
+import { requireSelectedOffer } from "./offers-service";
+import { loadCompany } from "./research-service";
+import type { Store } from "./store";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const WAITING = "Waiting for the AI. In development, ask Claude Code to process the pending AI tasks.";
+const QUEUE_LIMIT = 500;
+
+let nowOverride: (() => Date) | null = null;
+/** Tests fix "now" so the freshness rule and the timestamps are deterministic. */
+export function setDraftClock(fn: (() => Date) | null): void {
+  nowOverride = fn;
+}
+const now = (): Date => (nowOverride ? nowOverride() : new Date());
+const today = (): string => now().toISOString().slice(0, 10);
+
+const conflict = (message: string): ApiError => new ApiError("CONFLICT", message);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Audit (ids, version, format and rule numbers only: never draft text)
+// ---------------------------------------------------------------------------------------------------------------------
+
+async function audit(ctx: SessionContext, store: Store, action: M5AuditAction, target: { type: "draft" | "company"; id: string }, details: Record<string, unknown> = {}): Promise<void> {
+  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action, targetType: target.type, targetId: target.id, details });
+}
+
+const draftDetails = (row: Pick<DraftRow, "company_id" | "version">, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ company_id: row.company_id, version: row.version, ...extra });
+
+/** The failed rules as numbers and segment positions: the only thing about a failed check that is written to the audit log. */
+const failedRulesOf = (v: DraftValidation): { rule: string; segment: number | null }[] => v.failures.map((f) => ({ rule: f.rule, segment: f.segment }));
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Loading
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The draft of the caller's organization, or 404 (another organization's draft is audited as CROSS_ORG_ACCESS_DENIED and looks like a missing one: NFR-SEC-2). */
+async function findDraft(ctx: SessionContext, store: Store, id: string): Promise<DraftRow> {
+  if (!UUID.test(id)) throw notFound();
+  const row = await store.getDraft(ctx.org.id, id);
+  if (row) return row;
+  if (await store.existsInOtherOrg("draft", id, ctx.org.id)) {
+    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "draft", targetId: id });
+  }
+  throw notFound();
+}
+
+const NO_RESEARCH: DraftResearchSignal = { endedAt: null, injectionFlagged: false };
+
+interface Loaded {
+  row: DraftRow;
+  company: DraftCompanyInfo;
+  research: DraftResearchSignal;
+  isNewest: boolean;
+}
+
+async function loadAround(ctx: SessionContext, store: Store, row: DraftRow): Promise<Loaded> {
+  const [company] = await store.getDraftCompanies(ctx.org.id, [row.company_id]);
+  if (!company) throw notFound();
+  const research = (await store.getDraftResearchSignals(ctx.org.id, [row.company_id])).get(row.company_id) ?? NO_RESEARCH;
+  const history = await store.listCompanyDrafts(ctx.org.id, row.company_id);
+  const newest = history[0];
+  return { row, company, research, isNewest: !newest || newest.version <= row.version };
+}
+
+const viewOf = (ctx: SessionContext, l: Loaded): DraftView =>
+  toDraftView(l.row, { roles: ctx.roles, requestedByYou: l.row.requested_by !== null && l.row.requested_by === ctx.user.id, isNewest: l.isNewest, company: l.company, research: l.research });
+
+async function viewOfRow(ctx: SessionContext, store: Store, row: DraftRow): Promise<DraftView> {
+  return viewOf(ctx, await loadAround(ctx, store, row));
+}
+
+/** The guard every action starts with: the state it works from, and the newest version only (decision 8). Plain 409s. */
+function requireActionable(action: DraftAction, l: Loaded): void {
+  if (!l.isNewest) throw conflict(NEWER_VERSION_MESSAGE); // an older version is history, whatever state it is in
+  if (!startStatesOf(action).includes(l.row.state)) throw conflict(wrongStateMessage(action, l.row.state));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Reads (all roles)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** GET /api/drafts/queue: the drafts waiting for a decision (DRAFT_READY), oldest first. Every role may read it; every action is for Reviewers. */
+export async function getDraftQueue(ctx: SessionContext): Promise<DraftQueue> {
+  const { store } = await getDeps();
+  const org = ctx.org.id;
+  const waiting = await store.listDraftsInState(org, "DRAFT_READY", QUEUE_LIMIT);
+  // one live draft per company: if two versions are waiting (a race), only the newest counts
+  const newestOf = new Map<string, DraftRow>();
+  for (const r of waiting) if (!newestOf.has(r.company_id) || (newestOf.get(r.company_id)?.version ?? 0) < r.version) newestOf.set(r.company_id, r);
+  const rows = [...newestOf.values()].sort((a, b) => (a.revoked_at ?? a.created_at).localeCompare(b.revoked_at ?? b.created_at) || a.id.localeCompare(b.id));
+  const ids = [...newestOf.keys()];
+  const companies = new Map((await store.getDraftCompanies(org, ids)).map((c) => [c.id, c]));
+  const signals = await store.getDraftResearchSignals(org, ids);
+  const scores = await store.getDraftScoreSummaries(org, ids);
+  const items = rows
+    .map((r) => {
+      const company = companies.get(r.company_id);
+      return company ? toQueueItem(r, { company, research: signals.get(r.company_id) ?? NO_RESEARCH, score: scores.get(r.company_id) ?? null }) : null;
+    })
+    .filter((i): i is NonNullable<typeof i> => i !== null);
+  return { items, counts: { all: items.length, warnings: items.filter((i) => i.flags.includes("WARNINGS")).length, de: items.filter((i) => i.flags.includes("DE_CONSENT")).length } };
+}
+
+/** GET /api/drafts/[id]: the approval view. Opening is logged; opening a draft of a company in Germany also logs that the consent box was shown (F5). */
+export async function getDraft(ctx: SessionContext, id: string): Promise<DraftView> {
+  const { store } = await getDeps();
+  const l = await loadAround(ctx, store, await findDraft(ctx, store, id));
+  await audit(ctx, store, "DRAFT_OPENED", { type: "draft", id: l.row.id }, draftDetails(l.row, { state: l.row.state }));
+  if (isConsentRequired(l.company.country) && l.row.state === "DRAFT_READY") {
+    await audit(ctx, store, "CONSENT_GATE_SHOWN", { type: "draft", id: l.row.id }, draftDetails(l.row));
+  }
+  return viewOf(ctx, l);
+}
+
+/** GET /api/companies/[id]/drafts: every version of the company's draft, newest first. */
+export async function getCompanyDrafts(ctx: SessionContext, companyId: string): Promise<CompanyDrafts> {
+  const { store } = await getDeps();
+  const company = await loadCompany(ctx, store, companyId);
+  const rows = await store.listCompanyDrafts(ctx.org.id, company.id);
+  return { company_id: company.id, drafts: rows.map(toHistoryItem) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Writing a draft (Researcher, Reviewer, Admin)
+// ---------------------------------------------------------------------------------------------------------------------
+
+type CompanyForDraft = NonNullable<Awaited<ReturnType<Store["getRunCompany"]>>>;
+
+/** Everything a draft is written and checked from, read fresh from the database. */
+interface Material {
+  selected: LeadGenContext;
+  runId: string | null;
+  findings: ReturnType<typeof labelledFindings>;
+  job: DraftJobInput;
+  vctx: DraftValidationContext;
+}
+
+/** Eligibility that needs the evidence (decision 2): a selected offer, and at least DRAFT_MIN_FACTS citable facts. Throws a plain 409 otherwise. */
+async function gatherMaterial(ctx: SessionContext, store: Store, company: CompanyForDraft): Promise<Material> {
+  const selected = await requireSelectedOffer(ctx); // 409 "choose an offer first"
+  const evidence = await store.loadEvidence(ctx.org.id, company.id);
+  const findings = labelledFindings(evidence.rows);
+  const freshness = selected.criteria.freshness_months;
+  const facts = toDraftFacts(citableFacts(findings, today(), freshness));
+  if (facts.length < DRAFT_MIN_FACTS) throw conflict(NOT_ENOUGH_FACTS_MESSAGE);
+  const offers = offerContextsOf(selected.offers ?? [selected.offer]);
+  const job = DraftJobInput.safeParse({ company: { id: company.id, name: company.name, domain: company.domain, country: company.country.toUpperCase() }, icp_version: selected.icp_version, facts, offers });
+  if (!job.success) throw conflict("This company's record is missing something a draft needs (its name, website or country).");
+  return { selected, runId: evidence.runId, findings, job: job.data, vctx: { companyName: company.name, offers, today: today(), freshnessMonths: freshness } };
+}
+
+/** The rules a new version must pass before it may be saved, and the plain refusal that goes with a company that is blocked or a newest version that blocks writing. */
+function requireWritable(company: CompanyForDraft, newest: DraftRow | null): void {
+  const refusal = companyRefusal(company.status);
+  if (refusal) throw conflict(refusal);
+  if (newest && !canWriteAgain(newest.state)) throw conflict(WRITE_AGAIN_REFUSAL[newest.state] ?? "A draft for this company cannot be written again right now.");
+}
+
+/** Saves a settled draft (DRAFT_READY or NEEDS_RESOLUTION) as the next version. An older DRAFT_READY version is superseded: only the newest version is live. */
+async function saveWritten(ctx: SessionContext, store: Store, m: Material, newest: DraftRow | null, proposal: DraftProposal, validation: DraftValidation, attempts: number): Promise<DraftRow> {
+  const state: DraftState = validation.passed ? "DRAFT_READY" : "NEEDS_RESOLUTION";
+  const saved = await store.insertDraft(ctx.org.id, {
+    id: randomUUID(),
+    company_id: m.job.company.id,
+    version: (newest?.version ?? 0) + 1,
+    subject: proposal.subject,
+    segments: proposal.segments,
+    validator_result: validation,
+    evidence: evidenceOf(proposal, m.findings),
+    state,
+    requested_by: ctx.user.id,
+  });
+  if (!saved.ok) throw conflict("Another draft for this company was written at the same moment. Open the newest version.");
+  if (newest && newest.state === "DRAFT_READY") await store.transitionDraft(ctx.org.id, newest.id, ["DRAFT_READY"], "EDITED");
+  if (validation.passed) await audit(ctx, store, "DRAFT_VALID", { type: "draft", id: saved.row.id }, draftDetails(saved.row, { attempts }));
+  return saved.row;
+}
+
+/** POST /api/drafts/generate. 201 with the draft (READY, or NEEDS_RESOLUTION after two failed checks), or 202 "waiting_for_ai" through the development queue (CR-004). */
+export async function requestDraft(ctx: SessionContext, input: GenerateDraftInput): Promise<DraftView | GenerateDraftPending> {
+  const { store } = await getDeps();
+  const company = await loadCompany(ctx, store, input.company_id);
+  const newest = (await store.listCompanyDrafts(ctx.org.id, company.id))[0] ?? null;
+  requireWritable(company, newest);
+  const m = await gatherMaterial(ctx, store, company);
+  // Eligibility passed. From here on the AI is asked; before this point nothing was written and nothing was asked of it.
+  const ai = resolveDraftAi({ orgId: ctx.org.id, userId: ctx.user.id, companyId: company.id, companyDomain: company.domain, icpVersion: m.selected.icp_version, runId: m.runId, today: today() });
+  await audit(ctx, store, "DRAFT_REQUESTED", { type: "company", id: company.id }, { company_id: company.id, icp_version: m.selected.icp_version, facts: m.job.facts.length, ...(newest ? { previous_version: newest.version } : {}) });
+
+  const facts = validatorFactsOf(m.findings);
+  let previous: DraftRuleFailure[] | undefined;
+  let proposal: DraftProposal | null = null;
+  let validation: DraftValidation | null = null;
+  for (let attempt = 1; attempt <= DRAFT_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      proposal = await ai.generate(m.job, previous);
+    } catch (e) {
+      if (e instanceof AiTaskPending) return { status: "waiting_for_ai", task_id: e.taskId, message: WAITING }; // development queue: nothing is saved yet
+      if (e instanceof ApiError) throw e;
+      console.error("Draft generation failed:", e instanceof Error ? e.name : "unknown");
+      throw new ApiError("INTERNAL", "The AI service could not write a draft right now. Please try again.");
+    }
+    validation = validateDraft(proposal, facts, m.vctx);
+    if (validation.passed) break;
+    await audit(ctx, store, "DRAFT_INVALID", { type: "company", id: company.id }, { company_id: company.id, attempt, rules: failedRulesOf(validation) });
+    previous = validation.failures;
+  }
+  if (!proposal || !validation) throw new ApiError("INTERNAL", "Something went wrong. Please try again.");
+  const row = await saveWritten(ctx, store, m, newest, proposal, validation, validation.passed ? 1 + (previous ? 1 : 0) : DRAFT_MAX_ATTEMPTS);
+  return viewOfRow(ctx, store, row);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The development queue: GET /api/drafts/generate/[taskId]
+// ---------------------------------------------------------------------------------------------------------------------
+
+const finalizing = new Set<string>();
+
+const reasonsText = (failures: readonly DraftRuleFailure[]): string => `The draft broke these rules. Write the message again and fix every one: ${failures.map(formatDraftFailure).join(" ")}`;
+
+/**
+ * GET /api/drafts/generate/[taskId] (Researcher, Reviewer, Admin; development queue only). Checks whether Claude Code has written the answer; if so, checks it with
+ * the SAME code as production. The first answer that breaks a rule is sent back with the reasons (the one regeneration); a second one ends in NEEDS_RESOLUTION.
+ * Another organization's task is 404 (NFR-SEC-2).
+ */
+export async function getDraftTask(ctx: SessionContext, taskId: string): Promise<DraftTaskStatus> {
+  const { store } = await getDeps();
+  let root: string;
+  try {
+    root = queueRoot();
+  } catch {
+    throw notFound(); // the queue does not exist in production
+  }
+  const task = readTask(root, taskId);
+  if (!task || task.kind !== "draft" || !task.draft) throw notFound();
+  if (task.org_id !== ctx.org.id) {
+    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "ai_task", targetId: taskId });
+    throw notFound();
+  }
+  const context = task.draft;
+  const pending = (): DraftTaskStatus => {
+    const fresh = readTask(root, task.id) ?? task; // re-read: a rejected answer has just updated the task
+    return { status: "waiting_for_ai", task_id: task.id, message: WAITING, ...(fresh.last_error ? { last_error: fresh.last_error } : {}) };
+  };
+  const fail = (code: string, message: string): DraftTaskStatus => {
+    updateTask(root, task.id, { status: "failed", failure: { code, message } });
+    return { status: "failed", error: { code, message } };
+  };
+
+  if (task.status === "failed" && task.failure) return { status: "failed", error: task.failure };
+  if (task.status === "done" && task.draft_finalized) {
+    const row = await store.getDraft(ctx.org.id, task.draft_finalized.draft_id);
+    return row ? { status: "done", draft: await viewOfRow(ctx, store, row) } : { status: "failed", error: { code: "NOT_FOUND", message: "This draft no longer exists." } };
+  }
+
+  let raw: unknown;
+  try {
+    raw = readResult(root, task.id);
+  } catch {
+    rejectResult(root, task.id, "The result file is not valid JSON");
+    return pending();
+  }
+  if (raw === null) return pending();
+
+  // The world may have moved while the task waited. A draft is never saved for a company that is blocked now, was researched again, or has a newer draft.
+  const company = await store.getRunCompany(ctx.org.id, context.company_id);
+  if (!company) return fail("NOT_FOUND", "This company no longer exists.");
+  const newest = (await store.listCompanyDrafts(ctx.org.id, company.id))[0] ?? null;
+  const refusal = companyRefusal(company.status);
+  if (refusal) return fail("CONFLICT", refusal);
+  if (newest && (newest.created_at > task.created_at || !canWriteAgain(newest.state))) return fail("CONFLICT", "This company's draft changed while the new one was being written, so this answer was not used. Write the draft again if you still want one.");
+  if (finalizing.has(task.id)) return pending();
+  finalizing.add(task.id);
+  try {
+    let m: Material;
+    try {
+      m = await gatherMaterial(ctx, store, company);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "CONFLICT") return fail("CONFLICT", e.message);
+      throw e;
+    }
+    if (m.selected.icp_version !== context.icp_version) return fail("CONFLICT", "Your ICP or offer changed while the draft was being written. Write the draft again.");
+    if (m.runId !== context.run_id) return fail("CONFLICT", "The company was researched again while the draft was being written. Write the draft again.");
+
+    let proposal: DraftProposal;
+    try {
+      proposal = parseDraftAnswer(raw);
+    } catch (e) {
+      rejectResult(root, task.id, e instanceof DraftShapeError ? e.message : "The answer was not valid");
+      return pending();
+    }
+    const started = Date.now();
+    const validation = validateDraft(proposal, validatorFactsOf(m.findings), m.vctx);
+    const invalid = (task.draft_invalid ?? 0) + (validation.passed ? 0 : 1);
+    if (!validation.passed) {
+      await audit(ctx, store, "DRAFT_INVALID", { type: "company", id: company.id }, { company_id: company.id, attempt: invalid, rules: failedRulesOf(validation) });
+      if (invalid < DRAFT_MAX_ATTEMPTS) {
+        updateTask(root, task.id, { draft_invalid: invalid });
+        rejectResult(root, task.id, reasonsText(validation.failures)); // the one regeneration: the reasons go back to whoever writes the answer file
+        return pending();
+      }
+    }
+    const row = await saveWritten(ctx, store, m, newest, proposal, validation, validation.passed ? invalid + 1 : DRAFT_MAX_ATTEMPTS);
+    updateTask(root, task.id, { status: "done", draft_invalid: invalid, draft_finalized: { draft_id: row.id, state: row.state, at: now().toISOString() } });
+    logEvent(root, { event: "task_finalized", task: task.id, kind: "draft", state: row.state, verify_ms: Date.now() - started });
+    return { status: "done", draft: await viewOfRow(ctx, store, row) };
+  } finally {
+    finalizing.delete(task.id);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Edit (Reviewer, Admin)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The failures of a refused edit as per-field messages (the field names follow the request body: `subject`, `segments.<index>`), plain words, no draft text. */
+function failureFields(failures: readonly DraftRuleFailure[]): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const f of failures) {
+    const key = f.segment === null ? "subject" : `segments.${f.segment}`;
+    fields[key] = fields[key] ? `${fields[key]} ${formatDraftFailure(f)}` : formatDraftFailure(f);
+  }
+  return fields;
+}
+
+/**
+ * PUT /api/drafts/[id]. An edit makes a NEW version. It is checked with the same six rules BEFORE anything is saved; an edit that fails is refused with the plain reasons
+ * and saves nothing, so an invalid draft never exists. The edit may cite only facts of the draft's own evidence. The server sets the version and the footer.
+ */
+export async function editDraft(ctx: SessionContext, id: string, input: EditDraftInput): Promise<DraftView> {
+  const { store } = await getDeps();
+  const l = await loadAround(ctx, store, await findDraft(ctx, store, id));
+  requireActionable("edit", l);
+
+  const segments = input.segments.map((s) => ({ ...s, text: s.text.trim() }));
+  const blank = segments.findIndex((s) => s.text === "");
+  if (blank >= 0) throw new ApiError("VALIDATION_FAILED", "Some fields are missing or invalid.", { [`segments.${blank}`]: "A sentence cannot be empty." });
+  const proposal: DraftProposal = { subject: input.subject, segments };
+
+  const selected = await requireSelectedOffer(ctx); // the sender may only say what the selected offer says
+  const evidence = await store.loadEvidence(ctx.org.id, l.row.company_id);
+  const facts = validatorFactsForEdit(l.row.evidence, labelledFindings(evidence.rows));
+  const validation = validateDraft(proposal, facts, { companyName: l.company.name, offers: offerContextsOf(selected.offers ?? [selected.offer]), today: today(), freshnessMonths: selected.criteria.freshness_months });
+  if (!validation.passed) {
+    await audit(ctx, store, "DRAFT_INVALID", { type: "draft", id: l.row.id }, draftDetails(l.row, { source: "edit", rules: failedRulesOf(validation) }));
+    throw new ApiError("VALIDATION_FAILED", "This edit breaks the rules below, so it was not saved. Fix the sentences and try again.", failureFields(validation.failures));
+  }
+
+  const saved = await store.createEditedVersion(ctx.org.id, l.row.id, {
+    id: randomUUID(),
+    subject: proposal.subject,
+    segments: proposal.segments,
+    validator_result: validation,
+    evidence: evidenceSubset(proposal, l.row.evidence),
+    requested_by: ctx.user.id,
+  });
+  if (!saved.ok) throw conflict("This draft changed while you were editing it. Open the newest version.");
+  await audit(ctx, store, "DRAFT_EDITED", { type: "draft", id: l.row.id }, draftDetails(l.row, { new_draft_id: saved.row.id, new_version: saved.row.version }));
+  await audit(ctx, store, "DRAFT_VALID", { type: "draft", id: saved.row.id }, draftDetails(saved.row, { source: "edit" }));
+  return viewOfRow(ctx, store, saved.row);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Approve, reject, revoke (Reviewer, Admin)
+// ---------------------------------------------------------------------------------------------------------------------
+
+const changedWhileDeciding = (): ApiError => conflict("This draft changed while you were deciding. Open it again to see where it stands.");
+
+/**
+ * POST /api/drafts/[id]/approve. One draft, one person, one click: there is no bulk approve and nothing approves by itself. A company in Germany needs
+ * `consent_confirmed: true` (F5). A Reviewer may approve a draft they requested; the audit row says so (F8). Stores who approved and when.
+ */
+export async function approveDraft(ctx: SessionContext, id: string, input: ApproveDraftInput): Promise<DraftView> {
+  const { store } = await getDeps();
+  const l = await loadAround(ctx, store, await findDraft(ctx, store, id));
+  requireActionable("approve", l);
+  if (isCompanyBlocked(l.company.status)) throw conflict(APPROVE_BLOCKED_MESSAGE);
+  const needsConsent = isConsentRequired(l.company.country);
+  if (needsConsent && input.consent_confirmed !== true) {
+    await audit(ctx, store, "CONSENT_MISSING", { type: "draft", id: l.row.id }, draftDetails(l.row));
+    throw conflict(CONSENT_REQUIRED_MESSAGE);
+  }
+  const at = now().toISOString();
+  const moved = await store.transitionDraft(ctx.org.id, l.row.id, ["DRAFT_READY"], "APPROVED", {
+    approved_by: ctx.user.id,
+    approved_at: at,
+    ...(needsConsent ? { consent_confirmed_by: ctx.user.id, consent_confirmed_at: at } : {}),
+  });
+  if (!moved) throw changedWhileDeciding();
+  const selfApproved = l.row.requested_by !== null && l.row.requested_by === ctx.user.id;
+  await audit(ctx, store, "DRAFT_APPROVED", { type: "draft", id: l.row.id }, draftDetails(l.row, { fact_ids: l.row.evidence.map((e) => e.fact_id), self_approved: selfApproved, consent_confirmed: needsConsent }));
+  return viewOf(ctx, { ...l, row: moved });
+}
+
+/** POST /api/drafts/[id]/reject. Asks for a reason, which is stored with the draft (never in the audit log). */
+export async function rejectDraft(ctx: SessionContext, id: string, input: RejectDraftInput): Promise<DraftView> {
+  const { store } = await getDeps();
+  const l = await loadAround(ctx, store, await findDraft(ctx, store, id));
+  requireActionable("reject", l);
+  const moved = await store.transitionDraft(ctx.org.id, l.row.id, ["DRAFT_READY"], "REJECTED", { rejection_reason: input.reason, rejected_by: ctx.user.id, rejected_at: now().toISOString() });
+  if (!moved) throw changedWhileDeciding();
+  await audit(ctx, store, "DRAFT_REJECTED", { type: "draft", id: l.row.id }, draftDetails(l.row));
+  return viewOf(ctx, { ...l, row: moved });
+}
+
+/** POST /api/drafts/[id]/revoke. Only while APPROVED (before the first copy or export): APPROVED to REVOKED to DRAFT_READY, the approval and the consent confirmation are cleared. */
+export async function revokeDraft(ctx: SessionContext, id: string): Promise<DraftView> {
+  const { store } = await getDeps();
+  const l = await loadAround(ctx, store, await findDraft(ctx, store, id));
+  requireActionable("revoke", l);
+  const revoked = await store.transitionDraft(ctx.org.id, l.row.id, ["APPROVED"], "REVOKED", { revoked_at: now().toISOString() });
+  if (!revoked) throw changedWhileDeciding();
+  const back = await store.transitionDraft(ctx.org.id, l.row.id, ["REVOKED"], "DRAFT_READY", { approved_by: null, approved_at: null, consent_confirmed_by: null, consent_confirmed_at: null });
+  await audit(ctx, store, "DRAFT_REVOKED", { type: "draft", id: l.row.id }, draftDetails(l.row));
+  return viewOf(ctx, { ...l, row: back ?? revoked });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Copy and export (Reviewer, Admin)
+// ---------------------------------------------------------------------------------------------------------------------
+
+const BLOCKED_COPY_MESSAGE = "This company is on hold or blocked, so nothing can be copied or exported. Release the hold first.";
+
+/**
+ * POST /api/drafts/[id]/copy. Returns the text to put on the clipboard: email = subject, message and the footer reminder; LinkedIn = the message only.
+ * The first copy of an APPROVED draft moves it to EXPORTED; copying an EXPORTED draft again is allowed. Every copy is logged (decision 12).
+ */
+export async function copyDraft(ctx: SessionContext, id: string, input: CopyDraftInput): Promise<CopyDraftResponse> {
+  const { store } = await getDeps();
+  const l = await loadAround(ctx, store, await findDraft(ctx, store, id));
+  requireActionable("copy", l);
+  if (isCompanyBlocked(l.company.status)) throw conflict(BLOCKED_COPY_MESSAGE);
+  let row = l.row;
+  const first = row.state === "APPROVED";
+  if (first) {
+    const moved = await store.transitionDraft(ctx.org.id, row.id, ["APPROVED"], "EXPORTED", { exported_at: now().toISOString() });
+    if (moved) row = moved;
+    else {
+      const again = await store.getDraft(ctx.org.id, row.id); // someone copied it a moment ago: copying an exported draft is allowed
+      if (!again || !COPYABLE_STATES.includes(again.state)) throw changedWhileDeciding();
+      row = again;
+    }
+  }
+  await audit(ctx, store, "DRAFT_COPIED", { type: "draft", id: row.id }, draftDetails(row, { format: input.format, first_copy: first }));
+  const text = input.format === "email" ? emailCopyText(row) : linkedinCopyText(row);
+  return { format: input.format, text, draft: viewOf(ctx, { ...l, row }) };
+}
+
+export interface DraftsExport {
+  csv: string;
+  filename: string;
+  count: number;
+}
+
+/**
+ * POST /api/drafts/export. A CSV of the chosen APPROVED (or already EXPORTED) drafts of THIS organization. All or nothing: an id that is not in this organization is 404
+ * (never revealing another organization's draft), an id in a wrong state is 409, and nothing is exported then. Each draft in it becomes EXPORTED and is logged.
+ * Not a bulk approve: nothing is approved here.
+ */
+export async function exportDrafts(ctx: SessionContext, input: ExportDraftsInput): Promise<DraftsExport> {
+  const { store } = await getDeps();
+  const ids = [...new Set(input.draft_ids)];
+  const loaded: Loaded[] = [];
+  for (const id of ids) loaded.push(await loadAround(ctx, store, await findDraft(ctx, store, id)));
+  for (const l of loaded) {
+    requireActionable("export", l);
+    if (isCompanyBlocked(l.company.status)) throw conflict(BLOCKED_COPY_MESSAGE);
+  }
+  const wasApproved = new Set(loaded.filter((l) => l.row.state === "APPROVED").map((l) => l.row.id));
+  const exported = await store.exportDrafts(ctx.org.id, ids, now().toISOString());
+  if (!exported) throw conflict("One of these drafts changed while the export was being made, so nothing was exported. Check the drafts and try again.");
+  for (const row of exported) {
+    await audit(ctx, store, "DRAFT_EXPORTED", { type: "draft", id: row.id }, draftDetails(row, { format: "csv", first_export: wasApproved.has(row.id), count: exported.length }));
+  }
+  const companies = new Map(loaded.map((l) => [l.company.id, l.company]));
+  const csv = buildDraftsCsv(exported.map((row) => ({ row, company: companies.get(row.company_id) ?? { name: "", domain: "", country: "" } })));
+  return { csv, filename: csvFilename(now()), count: exported.length };
+}

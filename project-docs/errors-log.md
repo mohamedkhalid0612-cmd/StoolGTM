@@ -2021,3 +2021,19 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | `lib/server/cr012-insights-join.test.ts` (question and rejected numbers absent from every queue file after the answer); `npm run check` exit 0 |
 | Prevention | Anything a queue or log keeps about an AI box reply is a code-written sentence; use the Edit tool for edits |
 | Related | ERR-CO-018, ERR-CO-035, ERR-AI-018 |
+
+### ERR-BE-011: M5 draft checker: two false rejections of honest wording found by my own tests, and three own expectations wrong (M5 build)
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-10 |
+| Milestone | M5 (drafting and human approval), `ws/be/m5-draft-api` |
+| Reported by | WS-BE |
+| Tags | #m5 #validator #false-rejection #tests |
+| Symptom | First run of `lib/domain/draft-validator.test.ts`: 4 of 48 failed. (1) V4 rejected an honest sentence that repeats what a VERIFIED fact says while an AI guess says nearly the same: the "supported" words were taken from the quote only, not from the fact's claim. (2) V6 rejected a courtesy sentence from the sender ("Thanks for reading and best regards."): it shares no words with the offer. (3) A test expected `numbersIn("ten thousand visitors")` to hold no number (the code correctly returns 10000). (4) The multi-problem test counted two V6 entries for one segment (relevance and results claim, by design). First run of `lib/server/m5-draft-api.test.ts`: 4 of 60 failed, all test mistakes (an id that is not a uuid is 400 not 404; facts of the wrong seeded company; a regex that matched the field name `requested_by_you`; the export size check ran as a Researcher and got 403 first) |
+| Where | `lib/domain/draft-validator.ts` (V4 supported words, V6 courtesy words), the two test files |
+| Root cause | (1) and (2) the first version of the rules was stricter than the PRD asks; this is exactly the false-rejection risk of kickoff rule 6. (3) to (4) wrong oracles written before running the code |
+| Fix | (1) the supported words are those of the claim AND the quote of every cited fact. (2) a short list of courtesy words (thanks, regards, hope, reading and so on) is not "something about the sender". (3) to (4) the expectations were corrected; no rule was loosened to make a test pass: every case that must FAIL (wrong number, unknown id, hypothesis as a fact, unsupported sender claim, own results) still has its failing test |
+| Verified by | 146 tests in the four M5 test files pass (validator 48, facts 27, states 11, API 60) |
+| Prevention | Every rule keeps a pair of tests: wording that must fail and honest wording that must pass |
+| Related | m5-kickoff.md rule 6 and "Standing rules" (false claim in a message to a real company) |
+
