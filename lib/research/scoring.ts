@@ -199,6 +199,19 @@ export function countUsableFacts(findings: Finding[], today: string, freshnessMo
   return markConflicts(applyFreshness(findings, day, freshnessMonths), factValue).filter(isUsable).length;
 }
 
+/**
+ * The facts a draft may cite (M5, kickoff decision 3): exactly the findings that `computeScore` counts as usable. Label VERIFIED_SOURCE or
+ * REGISTRY only, not STALE (a dated fact older than the ICP freshness limit, by `published_on`), not CONFLICTING (two usable facts of one field with
+ * different values, so neither side is cited), and never a contact detail. A hypothesis, a USER_SUPPLIED value, a stale fact and a conflicting fact
+ * are never returned. The facts come back unchanged and in their original order (an excluded fact is simply left out); the draft job's caller
+ * still caps the list and maps each fact to the contract's `DraftFact`. `today` is a calendar day, `YYYY-MM-DD`.
+ * This changes no scoring rule: it is the same filter as `countUsableFacts`, so `citableFacts(...).length === countUsableFacts(...)`.
+ */
+export function citableFacts(findings: Finding[], today: string, freshnessMonths: number): Finding[] {
+  const day = new Date(`${today}T00:00:00Z`);
+  return markConflicts(applyFreshness(findings, day, freshnessMonths), factValue).filter(isUsable);
+}
+
 export function computeScore(input: ScoringInput): ScoringOutcome {
   const today = new Date(`${input.today}T00:00:00Z`);
   const findings = markConflicts(applyFreshness(input.findings, today, input.icp.freshness_months), factValue);
