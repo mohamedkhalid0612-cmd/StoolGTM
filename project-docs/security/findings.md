@@ -120,29 +120,29 @@ Found in the M4b audit. `20261201010000_be_m4b_discovery.sql` grants `select, in
 **Stays in code (not provable in the database or the scan):** that a result names the company, the directory lists, dedupe by normalised URL, the 3-search budget (tested by calling `collectMentions` once it merges), and that the text is shown as text (source scan of the panel).
 **Check at merge (coordinator):** (1) BE column names and table names match the kickoff (the guard reads `to_jsonb`, so a different name is simply not checked, and the live test `rls-cr008.test.ts` SKIPS on a rejected seed: look for the "[rls-cr008] seed rejected" line); (2) if WS-BE saves a run's results with an upsert, delete or update, it now fails by design: a retry must use a new run id; ask WS-SEC if a DELETE grant is needed; (3) `run_id` must refer to a `research_runs` row of the same company, or every insert is refused; (4) run `rls-cr008.test.ts` with `APP_BASE_URL` after the migrations are applied.
 
-## M5 drafting and approval (SEC-F35 to SEC-F45)
-> Full text, the guard design, the tests and the integration checklist: `m5-security-review.md`. Written 2026-12-10, before WS-BE and WS-FE had committed (their work was reviewed as a preview).
+## M5 drafting and approval (SEC-F35 to SEC-F46)
+> Full text, the guard design, the tests, the integration checklist and the first-execution list: `m5-security-review.md`. Written 2026-12-10, updated the same day after the coordinator's rulings 18a and 18b (kickoff commit 58798ca). WS-BE, WS-FE and WS-AI were committed but not merged; their committed branches were reviewed on a throwaway copy.
 
 ## SEC-F35: The `drafts` guard trigger: proven by reading, never executed · INFO · OPEN until applied and run
-`20261210030000_sec_m5_drafts_guard.sql` (SELECT-only grant, one own-organization policy, guard trigger: legal state moves equal `DRAFT_TRANSITIONS`, SENT refused, text frozen after approval, approver must be a reviewer, Germany needs the consent record, DRAFT_READY needs a passed check, REJECTED needs a reason). No Postgres here: 48 offline tests parse the SQL and run a reference evaluator over all 144 state pairs, and five mutations of the SQL are caught. Not applied. Needs the dry run and `rls-m5.test.ts` (live, 32 tests, never run).
+`20261210030000_sec_m5_drafts_guard.sql` (deny-by-default for every signed-in user, no policy; guard trigger: legal state moves equal `DRAFT_TRANSITIONS`, SENT refused, text frozen after approval, approver must be a reviewer, Germany needs the consent record, DRAFT_READY needs a passed check, REJECTED needs a reason). No Postgres here and nothing will be downloaded: 49 offline tests parse the SQL and run a reference evaluator over all 144 state pairs, and five mutations of the SQL are caught. Not applied. First real execution: section 8 of `m5-security-review.md` lists the statements, the read-only checks and the expected errors; then `rls-m5.test.ts` (live, 33 tests, never run).
 
-## SEC-F36: Members can read `drafts` (user-id columns included) through the Data API, while the BE migration header says users never read it · LOW · OPEN (decision)
-Brief and kickoff say users read their own organization; the BE header says no policy. No app code reads `drafts` with a user session. **Recommendation:** drop the policy and the `grant select` from the sec M5 migration before it is applied (nothing in the app changes), or keep it as briefed.
+## SEC-F36: Members could read `drafts` (user-id columns included) through the Data API · LOW · CLOSED
+The brief gave members a SELECT policy; the BE header said users never read it. Ruling 18a: no user read. Policy and `grant select` removed from the migration; no grant to `anon` or `authenticated`, no policy, RLS on. Tests turned round (`sql-policies-m5.test.ts`, `rls-m5.test.ts`); `sql-policies.test.ts`, `rls.test.ts` and `lib/security/sql.ts` are back as before M5. A future screen that reads `drafts` with a user session needs a policy and a review; the answer is the route.
 
-## SEC-F37: WS-BE's CSV neutraliser misses a formula behind a leading space and duplicates `lib/security/csv.ts` · LOW · OPEN (WS-BE)
-`neutraliseCell` in `lib/domain/draft-facts.ts` uses `^[=+\-@\t\r]`; SEC-F07 says the first visible character. **Fix:** use `neutralizeCell` from `@/lib/security/csv`. Test: `drafts-m5.test.ts` group F fails until then.
+## SEC-F37: WS-BE's CSV neutraliser missed a formula behind a leading space and duplicated `lib/security/csv.ts` · LOW · CLOSED in 5c6c5be (on a preview of the committed branch; merged tree not yet run)
+`neutraliseCell` in `lib/domain/draft-facts.ts` used `^[=+\-@\t\r]`; SEC-F07 says the first visible character. Fixed by using the shared neutraliser. Test: `drafts-m5.test.ts` group F failed on 263aa16 (first value `" =1+1"`) and passes on 5c6c5be.
 
-## SEC-F38: `console.error` in `lib/server/draft-service.ts` · LOW · OPEN (WS-BE)
-Logs the error's class name only; the repo convention is no `console.*` in draft, offers and discovery code. Remove it.
+## SEC-F38: `console.error` in `lib/server/draft-service.ts` · LOW · CLOSED in 5c6c5be (preview)
+Logged the error's class name only; the repo convention is no `console.*` in draft, offers and discovery code. Removed; an unexpected error goes to the shared handler (error kind only, fixed 500 sentence). Test: `drafts-m5.test.ts` C failed on 263aa16 and passes on 5c6c5be.
 
 ## SEC-F39: A fact's source address could close its data block (AI-F1) · MEDIUM · CLOSED
 `</untrusted_page_data>` inside `source_url` ended the block (the url sits in the opening tag; `z.url()` allows `<`). WS-AI fixed it in `523b759`; `drafts-m5.test.ts` passes against that commit.
 
-## SEC-F40: Facts whose quote looks like an instruction are passed to the model, marked, not dropped · LOW · OPEN (decision)
-V1 to V6 compare a sentence with its quote, so a sentence that repeats injected text passes. **Recommendation:** drop such facts from the draft job (they stay in the evidence panel with the warning) and count the two-fact minimum after the drop.
+## SEC-F40: Facts whose quote looks like an instruction were passed to the model · LOW · CLOSED in 5c6c5be (preview), ruling 18b
+V1 to V6 compare a sentence with its quote, so a sentence that repeats injected text passes. Ruling 18b: such facts are left out of `DraftJobInput.facts`, the reviewer still sees `INJECTION_TEXT_DETECTED`, fewer than 2 remaining is the usual refusal. Test: `tests/security/draft-job-m5.test.ts` (real generate route, fake store, recording AI stand-in; 6 tests, wait for BE merge). 3 of 6 failed on 263aa16 as expected; all 6 pass on 5c6c5be.
 
-## SEC-F41: Kickoff decision 10 lets a Reviewer-only user write a draft; PRD §5.2 does not · LOW · OPEN (decision)
-PRD §5.2: Generate a draft is Admin and Researcher. Not tested either way until decided.
+## SEC-F41: Decision 10 let a Reviewer-only user write a draft; PRD §5.2 does not · LOW · CLOSED in 5c6c5be (preview), corrected in 58798ca
+PRD §5.2: Generate a draft is Admin and Researcher. `DRAFT_WRITER_ROLES` listed `reviewer` at 263aa16 and is `["researcher"]` at 5c6c5be. Tests: `drafts-m5.test.ts` A3 (role model now; the real list and both generate routes after BE merge: red at 263aa16, green at 5c6c5be) and `rls-m5.test.ts` (403 FORBIDDEN, one `ROLE_DENIED` row, no draft row; live, never run).
 
 ## SEC-F42: Draft generation is not capped in M5 · MEDIUM before a paid provider is switched on · ACCEPTED for M5 (kickoff defers caps to M6)
 FR-CAP-1 (200 drafts a month) is in the schema default and not enforced. Each generate can cost two paid AI calls. M6 must enforce it before a real organization uses a paid provider.
@@ -151,7 +151,10 @@ FR-CAP-1 (200 drafts a month) is in the schema default and not enforced. Each ge
 Needed for the 12 month retention and the organization cascade. A delete guard would block the cascade (as SEC-F33). M6 data deletion must use the cascade or a retention role.
 
 ## SEC-F44: The German consent record is a self-attestation keyed on the company's country · MEDIUM · ACCEPTED by decision 11
-A Reviewer ticks "I have confirmed prior consent"; nothing is attached. The gate looks at `companies.country = 'DE'` only (a wrong country or a `.de` domain recorded as another country passes). A revoke clears the consent columns, so the append-only audit rows are the lasting record. Whether to also gate on a `.de` domain is an owner rule.
+A Reviewer ticks "I have confirmed prior consent"; nothing is attached. The gate looks at `companies.country = 'DE'` only (a wrong country or a `.de` domain recorded as another country passes). Ruling 18e: the gate stays on country only; the coordinator raises the `.de` domain for the owner at the Green Gate. A revoke clears the consent columns, so the append-only audit rows are the lasting record.
 
 ## SEC-F45: Tests that wait for other workstreams or for the migration · INFO
-`drafts-m5.test.ts`: 31 run now, 49 wait (route allow-list, server scans, real CSV builder: BE; screen scans, shortcut logic: FE; prompt tests: AI, all 17 passed against WS-AI's commit). `rls-m5.test.ts`: all 32 wait for credentials, the migrations and, for 11 of them, the BE routes and `APP_BASE_URL`.
+`drafts-m5.test.ts`: 32 run now, 52 wait (route allow-list, generate-route roles, server scans, real CSV builder: BE; screen scans, shortcut logic: FE; prompt tests: AI). `draft-job-m5.test.ts`: all 6 wait for BE. `rls-m5.test.ts`: all 33 wait for credentials, the migrations and, for 13 of them, the BE routes and `APP_BASE_URL`. On a throwaway copy with the latest committed AI (523b759), BE (5c6c5be) and FE (a81b838) branches: `drafts-m5` 84 of 84 passed, `draft-job-m5` 6 of 6 passed, `tests/security` 674 passed, 0 failed (190 live tests skipped), safety scan clean. Against BE's first commit (263aa16) six of these failed (SEC-F37, F38, F40, F41, F46); all were fixed in 5c6c5be. Not a merged tree.
+
+## SEC-F46: A fact left out of the job must not stay citable by the validator · LOW · CLOSED in 5c6c5be (preview)
+At 263aa16 BE built the validator's facts from all findings and the AI's job from the citable ones. After 18b the validator must not accept a citation of a left-out fact. The AI cannot cite what it never saw, so only a misbehaving generator (a hallucinated id, a replayed development-queue answer) could do it. Fixed with `validatorFactsOf(findings, leftOut)`. Test: `draft-job-m5.test.ts`, "a fact that was left out cannot be cited either": green on 5c6c5be.

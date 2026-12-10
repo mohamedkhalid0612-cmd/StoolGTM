@@ -140,6 +140,42 @@ describe("A3 roles: the people who may act (kickoff decision 10, FR-APR-2, AC27,
     expect(decideAccess({ userId: null, roles: null }, [...reviewerOnly])).toBe("unauthenticated");
     expect(decideAccess({ userId: "u", roles: null }, [...reviewerOnly])).toBe("org_not_found");
   });
+  it("WRITING a draft (generate) is Researcher or Admin only, PRD 5.2 (kickoff decision 10 as corrected 2026-12-10): a person who holds ONLY the Reviewer role is forbidden; a two-role person and an Admin are not", () => {
+    const writers = ["researcher"] as const; // Admin counts as every role
+    expect(decideAccess({ userId: "u", roles: ["reviewer"] }, [...writers])).toBe("forbidden");
+    expect(decideAccess({ userId: "u", roles: ["researcher"] }, [...writers])).toBe("ok");
+    expect(decideAccess({ userId: "u", roles: ["admin"] }, [...writers])).toBe("ok");
+    expect(decideAccess({ userId: "u", roles: ["researcher", "reviewer"] }, [...writers])).toBe("ok");
+  });
+});
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore import.meta.glob is a Vite feature: an absent file gives an empty object, so this compiles before WS-BE merges
+const statesMod = import.meta.glob("/lib/domain/draft-states.ts") as Record<string, () => Promise<Record<string, unknown>>>;
+const statesLoad = Object.values(statesMod)[0];
+if (!statesLoad) console.warn("[drafts-m5.test] writer-role tests SKIPPED until WS-BE's lib/domain/draft-states.ts is merged.");
+describe.skipIf(!statesLoad)("A3 roles in the real code (WS-BE): only Researcher and Admin may write a draft, and both generate routes use that list (PRD 5.2, AC68)", () => {
+  const ROUTES = ["app/api/drafts/generate/route.ts", "app/api/drafts/generate/[taskId]/route.ts"];
+  it("DRAFT_WRITER_ROLES never lets a Reviewer-only person in: they are forbidden, a Researcher, an Admin and a two-role person are allowed", async () => {
+    const m = (await statesLoad!()) as { DRAFT_WRITER_ROLES: readonly string[] };
+    expect(m.DRAFT_WRITER_ROLES, "the writer list must not name reviewer").not.toContain("reviewer");
+    const allowed = [...m.DRAFT_WRITER_ROLES] as never[];
+    expect(decideAccess({ userId: "u", roles: ["reviewer"] }, allowed)).toBe("forbidden");
+    expect(decideAccess({ userId: "u", roles: ["researcher"] }, allowed)).toBe("ok");
+    expect(decideAccess({ userId: "u", roles: ["admin"] }, allowed)).toBe("ok");
+    expect(decideAccess({ userId: "u", roles: ["researcher", "reviewer"] }, allowed)).toBe("ok");
+  });
+  for (const route of ROUTES) {
+    it.skipIf(!existsSync(join(ROOT, route)))(`${route} checks the role before it does anything else, with DRAFT_WRITER_ROLES (or a literal list without reviewer)`, () => {
+      const src = strip(read(join(ROOT, route)));
+      const calls = [...src.matchAll(/requireRole\s*\(([^)]*)\)/g)].map((x) => x[1].trim());
+      expect(calls.length, "the route must call requireRole").toBeGreaterThan(0);
+      for (const args of calls) {
+        expect(args, "the role list of a write route").not.toMatch(/["']reviewer["']/);
+        expect(args === "...DRAFT_WRITER_ROLES" || /^["']researcher["']\s*(?:,\s*["']admin["'])?$/.test(args), `unexpected role list: ${args}`).toBe(true);
+      }
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

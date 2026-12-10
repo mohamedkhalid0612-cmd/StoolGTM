@@ -1,11 +1,12 @@
--- WS-SEC M5 (1/1): drafts. Grants, the read policy and the guard trigger (m5-kickoff.md decisions 8 to 13, AC67, AC68, AC29 security half, AC27, AC28, AC25).
+-- WS-SEC M5 (1/1): drafts. Deny-by-default grants and the guard trigger (m5-kickoff.md decisions 8 to 13 and 18a, AC67, AC68, AC29 security half, AC27, AC28, AC25).
 -- NOT APPLIED by WS-SEC: the coordinator applies it after the owner's yes (dry run first). It sorts after the WS-BE migration 2026121001xxxx that adds the
 -- M5 columns, and it reads every column through to_jsonb(new) / to_jsonb(old), so it also runs before those columns exist (an absent column is null).
 --
--- Principle: USERS READ, THE SERVER WRITES (ERR-CO-025). A draft is the text a Reviewer approves and a person later sends from their own mailbox, so every
--- write goes through the server with the organization id taken from the verified session. The database therefore gives `authenticated` SELECT only
--- (table level, so a column added later gets no write privilege) and adds NO insert, update or delete policy. The service role bypasses RLS and
--- application code can have a bug, so the guard trigger below refuses what must never be stored, whoever writes (defence in depth).
+-- Principle: THE SERVER READS AND WRITES, A SIGNED-IN USER DOES NEITHER (ERR-CO-025, coordinator ruling 18a in m5-kickoff.md). A draft is the text a Reviewer
+-- approves and a person later sends from their own mailbox, and its row names who asked for it and who approved it. Every read and every write therefore goes
+-- through the server routes (roles applied, no user id returned) with the organization id taken from the verified session. The table stays deny-by-default for
+-- `anon` and `authenticated`: row level security is on (M0), there is NO policy of any kind, and no table privilege is granted to either role. The service
+-- role bypasses RLS and application code can have a bug, so the guard trigger below refuses what must never be stored, whoever writes (defence in depth).
 --
 -- What the guard refuses (each rule has a test in tests/security/sql-policies-m5.test.ts):
 --   (c) the state SENT, always: nothing is sent by the product (F1 stays off, PRD P1);
@@ -26,29 +27,23 @@
 -- requested_by, evidence, consent_confirmed_at (approved_by, approved_at, consent_confirmed_by, rejection_reason, validator_result already exist); the approval,
 -- the consent record and the validator result are written in the SAME statement that sets the new state; validator_result holds the DraftValidation JSON
 -- {passed, failures}. If BE stores one of them differently, change that one rule here (they are separate checks) and its test.
--- SECURITY DEFINER with a fixed search_path (scan rule S9). Idempotent: grants can be re-run, create or replace, drop policy and drop trigger if exists.
+-- SECURITY DEFINER with a fixed search_path (scan rule S9). Idempotent: grants can be re-run, create or replace, drop trigger if exists.
 
--- ---------- 1. Grants: users read, the server writes ----------
+-- ---------- 1. Grants: no signed-in read, no signed-in write; the server does both ----------
 do $$
 begin
   if to_regclass('public.drafts') is not null then
+    alter table public.drafts enable row level security;   -- already on since M0; stated again so this file stands alone
     revoke all on public.drafts from anon;
     revoke all on public.drafts from authenticated;
-    grant select on public.drafts to authenticated;
     revoke all on public.drafts from service_role;
     grant select, insert, update, delete on public.drafts to service_role;
-    comment on table public.drafts is 'M5 (WS-SEC): users read own org (policy drafts_select_own_org); ALL writes server-side (service role, organization id from the verified session). Guard trigger private.m5_check_drafts() keeps the state machine, the approved text, the approval record, the consent record and the SENT ban.';
+    comment on table public.drafts is 'M5 (WS-SEC): deny-by-default for every signed-in user (RLS on, no policy, no table privilege for the API roles); every read and write is server-side (service role, organization id from the verified session). Guard trigger private.m5_check_drafts() keeps the state machine, the approved text, the approval record, the consent record and the SENT ban.';
   end if;
 end
 $$;
 
--- ---------- 2. Policy: members of the organization read its drafts, every role ----------
-drop policy if exists drafts_select_own_org on public.drafts;
-create policy drafts_select_own_org on public.drafts
-  for select to authenticated
-  using (org_id = (select private.current_org_id()));
-
--- ---------- 3. Guard trigger ----------
+-- ---------- 2. Guard trigger ----------
 create or replace function private.m5_check_drafts()
 returns trigger
 language plpgsql

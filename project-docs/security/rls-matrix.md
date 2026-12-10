@@ -163,12 +163,12 @@ Database rules proved by direct tests (live, as the server): `unique (org_id, do
 
 ## M5: drafts (WS-SEC)
 
-> Migration: `20261210030000_sec_m5_drafts_guard.sql` (one file: grants, the read policy and the guard trigger; after the WS-BE column migration in block `20261210010000`). **Written, not applied**: the coordinator applies it after the owner's yes (dry run first). Source of "who writes what": `lib/contracts/draft.ts` and `m5-kickoff.md` decisions 8 to 13. Offline proof: `tests/security/sql-policies-m5.test.ts`, `drafts-m5.test.ts`. Live proof (coordinator runs it after the migrations are applied and WS-BE and WS-FE are merged): `tests/security/rls-m5.test.ts`. Review: `m5-security-review.md`.
-> Principle: **users read, the server writes.** A draft is the text a Reviewer approves and a person later sends from their own mailbox. Approve, reject, revoke, edit, copy and export are role checks in the routes (Reviewer or Admin; a Researcher gets 403 and a `ROLE_DENIED` audit row), and every write uses the service role with the organization id from the verified session. The database gives `authenticated` SELECT only (table level) and no insert, update or delete policy, so no member, not even an Admin, can change a draft through the Data API.
+> Migration: `20261210030000_sec_m5_drafts_guard.sql` (one file: deny-by-default grants and the guard trigger, no policy; after the WS-BE column migration in block `20261210010000`). **Written, not applied**: the coordinator applies it after the owner's yes (dry run first). Source of "who writes what": `lib/contracts/draft.ts` and `m5-kickoff.md` decisions 8 to 13. Offline proof: `tests/security/sql-policies-m5.test.ts`, `drafts-m5.test.ts`. Live proof (coordinator runs it after the migrations are applied and WS-BE and WS-FE are merged): `tests/security/rls-m5.test.ts`. Review: `m5-security-review.md`.
+> Principle: **the server reads and writes, a signed-in user does neither** (coordinator ruling 18a, 2026-12-10; the first draft of this migration gave members a read policy and it was removed). A draft is the text a Reviewer approves and a person later sends from their own mailbox, and the row names who asked for it and who approved it. Every read goes through the routes (all roles may read the queue and a draft; the API applies the role and never returns a user id), approve, reject, revoke, edit, copy and export are role checks in the routes (Reviewer or Admin; a Researcher gets 403 and a `ROLE_DENIED` audit row), generating a draft is Researcher or Admin only (PRD §5.2), and every read and write uses the service role with the organization id from the verified session. The database has **no policy** on `drafts`, grants nothing to `anon` or `authenticated`, and keeps row level security on, so no member, not even an Admin, can read or change a draft through the Data API.
 
 | Table | Operation | Admin | Researcher | Reviewer | Anon | Service role (server only) |
 |-------|-----------|:-----:|:----------:|:--------:|:----:|-------|
-| `drafts` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | SELECT. Policy `drafts_select_own_org`; every role reads the queue and a draft (kickoff decision 10). |
+| `drafts` | SELECT | ⛔ | ⛔ | ⛔ | ⛔ | SELECT. No policy exists, so a Data API read answers nothing (or a permission error); the routes read for every role. |
 | | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | SELECT, INSERT, UPDATE, DELETE (the 12 month retention delete of NFR-PRIV-2 needs DELETE; no TRUNCATE, REFERENCES or TRIGGER). |
 
 **Guard trigger** `private.m5_check_drafts()` (SECURITY DEFINER, empty `search_path`, not executable by API roles, `before insert or update`, reads the row through `to_jsonb(new)` and `to_jsonb(old)`), so even a server bug cannot store what must never exist:
@@ -188,7 +188,7 @@ Not in SQL (code only): the wording rules V1 to V6, that cited facts exist, that
 
 ## Remaining tables
 
-None. With M5 every one of the 18 tables has its grants, its read policy where users need one, and its server-only write rule. Tables added later follow the rules below.
+None. With M5 every one of the 18 tables has its grants, its read policy where users need one (`drafts` needs none: the server reads it), and its server-only write rule. Tables added later follow the rules below.
 
 ## Rules for every future table
 

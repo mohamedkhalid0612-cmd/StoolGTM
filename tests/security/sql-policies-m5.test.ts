@@ -49,12 +49,10 @@ describe("sec M5 migration: the file", () => {
   it("is safe when the table is missing: grants and trigger sit behind to_regclass; no statement touches public.drafts outside the guarded blocks", () => {
     expect(sql).toMatch(/to_regclass\('public\.drafts'\) is not null/);
     const outside = sql.replace(/do\s+\$\$[\s\S]*?\$\$\s*;/gi, "").replace(/create or replace function private\.m5_check_drafts[\s\S]*?\$\$;/i, "");
-    // the policy statements name the table by design (the M0 table exists); nothing else does
-    expect(outside.replace(/drop policy if exists drafts_select_own_org on public\.drafts;/i, "").replace(/create policy drafts_select_own_org on public\.drafts[\s\S]*?;/i, "")).not.toMatch(/public\.drafts/);
+    expect(outside).not.toMatch(/public\.drafts/);
   });
-  it("is idempotent: create or replace, drop policy if exists, drop trigger if exists, REVOKE and GRANT only", () => {
+  it("is idempotent: create or replace, drop trigger if exists, REVOKE and GRANT only", () => {
     expect(sql).toMatch(/create or replace function private\.m5_check_drafts/i);
-    expect(sql).toMatch(/drop policy if exists drafts_select_own_org on public\.drafts/i);
     expect(sql).toMatch(/drop trigger if exists drafts_m5_guard on public\.drafts/i);
     expect(sql).not.toMatch(/\bcreate\s+(table|index|type)\b/i);
   });
@@ -69,16 +67,22 @@ describe("sec M5 migration: the file", () => {
   });
 });
 
-describe("drafts grants: users read, the server writes (ERR-CO-025)", () => {
-  it("authenticated gets SELECT and nothing else; every other privilege is revoked first, anon too", () => {
+describe("drafts grants: deny-by-default for every signed-in user, the server reads and writes (ERR-CO-025, ruling 18a)", () => {
+  it("anon and authenticated lose every privilege, and NOTHING is granted back to either (a signed-in user cannot read a draft through the Data API)", () => {
     expect(sql).toMatch(/revoke all on public\.drafts from authenticated/i);
     expect(sql).toMatch(/revoke all on public\.drafts from anon/i);
-    const toAuth = [...sql.matchAll(/grant\s+([^;]*?)\s+on\s+public\.drafts\s+to\s+authenticated/gi)].map((m) => m[1].trim().toLowerCase());
-    expect(toAuth).toEqual(["select"]);
+    expect(sql).not.toMatch(/grant\s+[^;]*\bon\s+public\.drafts\s+to\s+(authenticated|anon|public)\b/i);
+    expect(sql).not.toMatch(/grant\s+[^;]*\([^)]*\)\s+on\s+public\.drafts/i);
   });
-  it("grants no column-level write to authenticated, so a column added later (evidence, approved_by, state) cannot be written through the Data API", () => {
-    expect(sql).not.toMatch(/grant\s+(insert|update)\s*\(/i);
-    expect(sql).not.toMatch(/grant\s+[^;]*\b(insert|update|delete|truncate|references|trigger|all)\b[^;]*\bto\s+authenticated/i);
+  it("no migration in the tree grants a privilege on drafts to authenticated, anon or public (column grants included)", () => {
+    for (const m of migrations) {
+      const body = stripSqlComments(m.sql);
+      expect(body, m.name).not.toMatch(/grant\s+[^;]*\bon\s+(?:table\s+)?(?:public\.)?drafts\s+to\s+[^;]*\b(authenticated|anon|public)\b/i);
+    }
+  });
+  it("row level security stays on and is never forced off", () => {
+    expect(sql).toMatch(/alter table public\.drafts enable row level security/i);
+    expect(sql).not.toMatch(/disable\s+row\s+level\s+security/i);
   });
   it("the service role keeps select, insert, update and delete (the 12 month retention job deletes drafts, NFR-PRIV-2); no truncate, no references, no trigger", () => {
     expect(sql).toMatch(/revoke all on public\.drafts from service_role/i);
@@ -87,27 +91,17 @@ describe("drafts grants: users read, the server writes (ERR-CO-025)", () => {
   });
 });
 
-describe("drafts policy: every role reads its own organization, nothing else", () => {
-  const policies = secM5.flatMap((m) => parsePolicies(m.sql));
-  it("exactly one policy: select, to authenticated, scoped by private.current_org_id(); no insert, update, delete or all policy", () => {
-    expect(policies).toHaveLength(1);
-    const p = policies[0];
-    expect(p.name).toBe("drafts_select_own_org");
-    expect(p.table).toBe("drafts");
-    expect(p.command).toBe("select");
-    expect(p.roles).toEqual(["authenticated"]);
-    expect(p.using?.replace(/\s+/g, " ")).toBe("org_id = (select private.current_org_id())");
-    expect(p.withCheck).toBeNull();
+describe("drafts policy: NONE, for any command and any role (ruling 18a: every read goes through the server routes, which apply roles and return no user id)", () => {
+  it("the WS-SEC migration creates no policy", () => {
+    expect(secM5.flatMap((m) => parsePolicies(m.sql))).toEqual([]);
+    expect(sql).not.toMatch(/\bcreate\s+policy\b/i);
   });
-  it("is not role specific: a Researcher reads the queue and a draft too (kickoff decision 10: view is open to all roles)", () => {
-    expect(policies[0].statement).not.toMatch(/has_role|reviewer|researcher|admin/i);
+  it("no migration in the tree gives a signed-in user a policy on drafts (read, insert, update, delete or all)", () => {
+    for (const m of migrations) expect(parsePolicies(m.sql).filter((x) => x.table === "drafts").map((x) => x.name), m.name).toEqual([]);
   });
-  it("no other migration gives users a write policy on drafts", () => {
-    for (const m of migrations) {
-      for (const p of parsePolicies(m.sql).filter((x) => x.table === "drafts")) {
-        expect(p.command, `${m.name}: ${p.name}`).toBe("select");
-      }
-    }
+  it("the migration header records the ruling: deny-by-default, no policy, no user id returned", () => {
+    expect(raw).toMatch(/ruling 18a/);
+    expect(raw).toMatch(/there is NO policy of any kind/);
   });
 });
 
@@ -318,11 +312,12 @@ describe("no draft text in the database's own errors (FR-LOG-5, NFR-SEC-1)", () 
   });
 });
 
-describe("rls-matrix.md documents the M5 drafts policy and guard", () => {
+describe("rls-matrix.md documents the M5 drafts rule and guard", () => {
   const matrix = readFileSync(join(process.cwd(), "project-docs", "security", "rls-matrix.md"), "utf8");
-  it("names the migration, the policy, the guard function and the rules", () => {
+  it("names the migration, the guard function, the deny-by-default ruling and the rules", () => {
     expect(matrix).toContain("20261210030000_sec_m5_drafts_guard.sql");
-    expect(matrix).toContain("drafts_select_own_org");
+    expect(matrix).not.toContain("drafts_select_own_org");
+    expect(matrix).toMatch(/no policy/i);
     expect(matrix).toContain("private.m5_check_drafts()");
     expect(matrix).toMatch(/SENT/);
   });
