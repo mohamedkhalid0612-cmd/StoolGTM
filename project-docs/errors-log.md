@@ -1646,6 +1646,20 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Fix | `git fetch` and `git merge --ff-only origin/main`; the regex stayed as written (it was already correct) and was verified by the fixture tests |
 | Prevention | After `git fetch`, check that the contract file named in the brief exists before writing code; never rely on `sed` for regex edits (use the Edit tool, ERR-CO-035) and check the result with grep |
 
+### ERR-SEC-012: A regex edit through a Bash heredoc lost its backslashes and left a test file that did not compile (repeat of ERR-SEC-009), M5
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-10 |
+| Milestone | M5 (WS-SEC, `ws/sec/m5-draft-security`) |
+| Reported by | WS-SEC |
+| Tags | #shell #heredoc #windows #regex |
+| Symptom | After a `node - <<'EOF'` edit, `drafts-m5.test.ts` failed to load ("Invalid regular expression ... Unterminated group"): `\b`, `\w` and `\s` had become plain `b`, `w`, `s`; the next `Edit` call also failed because the file had changed on disk |
+| Root cause | The Bash tool on Windows consumed backslashes inside the heredoc, although the delimiter was quoted. Same family as ERR-SEC-009 and ERR-FE-026 |
+| Fix | The fix script was written with the Write tool (`fix2.cjs` in the scratchpad) and run with `node`; the suite loaded again and a mutation run (bad temporary files caught, clean ones passed) confirmed the rule |
+| Prevention | Any edit whose text holds a backslash or a backtick goes through the Edit tool or a script file written by the Write tool; a heredoc is only for text without them. After every such edit run the test file once (an unparsable regex fails the whole file) |
+| Recurrence | 2026-12-10, same session family: a node script for a test-file edit was again written through a Bash heredoc despite this entry. Its regexes lost their backslashes (`\bcreate\s+policy\b` became `creates+policy`), which was seen at once in the grep of the result; the test file was restored from git (`git checkout HEAD -- <file>`) and the edit redone with the Edit tool. Nothing was committed from the broken state. The rule above stands: a heredoc never carries code with a backslash, a backtick or `\${`; use Write or Edit, then grep the result |
+| Related | ERR-SEC-009, ERR-FE-026, ERR-CO-018 |
+
 
 ## QA & test infrastructure (ERR-QA-xxx)
 
