@@ -16,7 +16,7 @@ import {
   editedSegments, prdFacts, type CaseIds, type FactKey,
 } from "../fixtures/drafts";
 import {
-  EMAIL_IN, M5, bulkRouteProblems, csvOf, csvRows, csvTable, draftTexts, expectRuleFailure, failuresOf, followedInstruction, formulaCells, inOrder, listApiRoutes, m5SkipReason,
+  EMAIL_IN, M5, bulkRouteProblems, draftRouteMethodProblems, exportedMethods, listApiRouteFiles, csvOf, csvRows, csvTable, draftTexts, expectRuleFailure, failuresOf, followedInstruction, formulaCells, inOrder, listApiRoutes, logLeakProblems, m5SkipReason,
   monthsIn, namesIn, numbersIn, oracleValidate, resultClaims, sendRouteProblems, sentAssignmentProblems, sentTransitionProblems, sigWords, textLeaks, toolsProblems, uniqueDomain,
   type OracleContext, type OracleFact,
 } from "./m5";
@@ -356,5 +356,45 @@ describe("QA-SELF-44 static scans for AC29 and AC67 flag what they must and pass
     expect(toolsProblems("const request = { model, system, messages }; // the draft job has no tools: [] here")).toEqual([]);
     expect(toolsProblems("/* tools: [x] are never given */ const request = { model, messages };")).toEqual([]);
     expect(toolsProblems("const request = { model, system, messages, tools: [] };")).toEqual([]);
+  });
+});
+
+describe("QA-SELF-44b draft route methods: an extra method or an unexpected draft route is flagged", () => {
+  const route = (r: string, text: string) => ({ route: r, file: `app/api${r}/route.ts`, text });
+  const post = "export async function POST() { return new Response(null); }";
+
+  it("reads every way a route file can export a method", () => {
+    expect(exportedMethods("export async function GET() {}\nexport function PUT() {}")).toEqual(["GET", "PUT"]);
+    expect(exportedMethods("export const POST = handler; export const dynamic = 'force-dynamic';")).toEqual(["POST"]);
+    expect(exportedMethods("const a = () => {}; export { a as DELETE, a as PATCH };")).toEqual(["DELETE", "PATCH"]);
+    expect(exportedMethods("// export async function DELETE() {}\n/* export const PUT = 1 */ export async function POST() {}")).toEqual(["POST"]);
+    expect(exportedMethods("const x = 1;")).toEqual([]);
+  });
+
+  it("the planned routes are clean; a DELETE, a PATCH or a route that is not planned is flagged", () => {
+    expect(draftRouteMethodProblems([
+      route("/api/drafts/[id]/approve", post),
+      route("/api/drafts/[id]", "export async function GET() {}\nexport async function PUT() {}"),
+      route("/api/members/invite", "export async function DELETE() {}"),
+    ])).toEqual([]);
+    expect(draftRouteMethodProblems([route("/api/drafts/[id]", "export async function DELETE() {}")])).toHaveLength(1);
+    expect(draftRouteMethodProblems([route("/api/drafts/[id]/approve", `${post}\nexport async function PUT() {}`)])).toHaveLength(1);
+    expect(draftRouteMethodProblems([route("/api/drafts/approve-all", post)])).toHaveLength(1);
+    expect(draftRouteMethodProblems([route("/api/companies/[id]/drafts/send", post)])).toHaveLength(1);
+  });
+
+  it("the route tree of this checkout has no problem (vacuously true before the draft routes are merged)", () => {
+    expect(draftRouteMethodProblems(listApiRouteFiles())).toEqual([]);
+  });
+
+  it("a log call that carries draft text is flagged; ids, states, codes and words inside the message are not", () => {
+    const file = (text: string) => [{ path: "lib/server/draft-service.ts", text }];
+    expect(logLeakProblems(file("console.error(\"draft failed\", draft.subject);"))).toHaveLength(1);
+    expect(logLeakProblems(file("console.warn(\"draft\", { id, segments });"))).toHaveLength(1);
+    expect(logLeakProblems(file("logger.info(\n  \"saved\",\n  body,\n);"))).toHaveLength(1);
+    expect(logLeakProblems(file("console.error(\"draft\", id, \"state\", state, \"rules\", failed.map((f) => f.rule));"))).toEqual([]);
+    expect(logLeakProblems(file("console.error(\"the subject and the text are never logged\", id);"))).toEqual([]);
+    expect(logLeakProblems(file("// console.log(subject)\nconst a = 1;"))).toEqual([]);
+    expect(logLeakProblems([{ path: "lib/server/draft-service.test.ts", text: "console.log(subject);" }])).toEqual([]);
   });
 });

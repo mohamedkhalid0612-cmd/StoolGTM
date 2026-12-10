@@ -731,6 +731,56 @@ export function toolsProblems(source: string): string[] {
   return out;
 }
 
+/**
+ * The HTTP methods each draft route may export (m5-kickoff.md, WS-BE row). A draft is never deleted, never patched and never created by a client
+ * with a PUT on a collection: any other method, and any draft route that is not in this table, is a finding.
+ */
+export const DRAFT_ROUTE_METHODS: Record<string, readonly string[]> = {
+  "/api/drafts/queue": ["GET"],
+  "/api/drafts/[id]": ["GET", "PUT"],
+  "/api/drafts/generate": ["POST"],
+  "/api/drafts/generate/[taskId]": ["GET"],
+  "/api/drafts/[id]/approve": ["POST"],
+  "/api/drafts/[id]/reject": ["POST"],
+  "/api/drafts/[id]/revoke": ["POST"],
+  "/api/drafts/[id]/copy": ["POST"],
+  "/api/drafts/export": ["POST"],
+  "/api/companies/[id]/drafts": ["GET"],
+};
+
+const HTTP_METHOD = "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS";
+/** The HTTP methods a Next.js route file exports (function, const, or an export list). */
+export function exportedMethods(source: string): string[] {
+  const out = new Set<string>();
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  for (const m of code.matchAll(new RegExp(`export\\s+(?:async\\s+)?function\\s+(${HTTP_METHOD})\\b`, "g"))) out.add(m[1]);
+  for (const m of code.matchAll(new RegExp(`export\\s+const\\s+(${HTTP_METHOD})\\b`, "g"))) out.add(m[1]);
+  for (const m of code.matchAll(/export\s*\{([^}]*)\}/g)) {
+    for (const part of m[1].split(",")) {
+      const name = part.trim().split(/\s+as\s+/).pop()?.trim() ?? "";
+      if (new RegExp(`^(${HTTP_METHOD})$`).test(name)) out.add(name);
+    }
+  }
+  return [...out].sort();
+}
+
+export interface RouteFile { route: string; file: string; text: string }
+export function listApiRouteFiles(root = REPO_ROOT): RouteFile[] {
+  return walkFiles(path.join(root, "app", "api"), (f) => /[\\/]route\.ts$/.test(f)).map((f) => ({ route: routePathOf(f), file: path.relative(root, f).split(path.sep).join("/"), text: readFileSync(f, "utf8") })).sort((a, b) => a.route.localeCompare(b.route));
+}
+export const isDraftRoute = (route: string): boolean => /^\/api\/drafts(\/|$)/.test(route) || /^\/api\/companies\/\[[^\]]+\]\/drafts(\/|$)/.test(route);
+
+/** Draft routes that are not in DRAFT_ROUTE_METHODS, and methods they export beyond the allowed ones. */
+export function draftRouteMethodProblems(files: readonly RouteFile[]): string[] {
+  const out: string[] = [];
+  for (const f of files.filter((x) => isDraftRoute(x.route))) {
+    const allowed = DRAFT_ROUTE_METHODS[f.route];
+    if (!allowed) { out.push(`${f.route}: a draft route that is not in the list of expected routes`); continue; }
+    for (const m of exportedMethods(f.text)) if (!allowed.includes(m)) out.push(`${f.route}: exports ${m}, allowed ${allowed.join(" and ")}`);
+  }
+  return out;
+}
+
 /** Source files of the draft feature that exist now (lib/ai/draft*.ts, lib/domain/draft*.ts, lib/server/draft*.ts, app/api/drafts/**), tests excluded. */
 export function draftSourceFiles(): { path: string; text: string }[] {
   const accept = (f: string): boolean => /\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f);
@@ -743,6 +793,27 @@ export function draftSourceFiles(): { path: string; text: string }[] {
       const rel = path.relative(REPO_ROOT, f).split(path.sep).join("/");
       if (r.re.test(rel)) out.push({ path: rel, text: readFileSync(f, "utf8") });
     }
+  }
+  return out;
+}
+
+/**
+ * Logging calls in the draft sources that put draft text into a log line (no draft text in logs, decision 15). A call is read up to its closing
+ * `);` (at most six lines). A log line may carry ids, counts, states and error codes, never the subject, a segment, a quote or a request body.
+ * Words inside string literals do not count: only the values that are logged.
+ */
+export function logLeakProblems(files: readonly { path: string; text: string }[]): string[] {
+  const out: string[] = [];
+  for (const f of files) {
+    if (/\.test\.tsx?$/.test(f.path)) continue;
+    const lines = f.text.split(/\r?\n/);
+    lines.forEach((line, i) => {
+      if (!/\b(console|logger|log)\.(log|info|warn|error|debug)\s*\(/.test(line.replace(/\/\/.*$/, ""))) return;
+      const call = lines.slice(i, i + 6).map((l) => l.replace(/\/\/.*$/, "")).join(" ");
+      const end = call.indexOf(");");
+      const statement = (end >= 0 ? call.slice(0, end) : call).replace(/"[^"]*"|'[^']*'|`[^`]*`/g, '""');
+      if (/\b(subject|segments?|snippet|claim|quote|body|payload|proposal|draft_text|text)\b/.test(statement)) out.push(`${f.path}:${i + 1}: a log call that may carry draft text`);
+    });
   }
   return out;
 }
