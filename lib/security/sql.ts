@@ -32,6 +32,9 @@ export const M3_TABLES = ["research_runs", "run_log_entries", "findings", "usage
  */
 export const M4_TABLES = ["findings", "scores"] as const;
 
+/** Tables the M5 drafting and approval work touches. Members read their own organization's rows; every write is server side (lib/contracts/draft.ts, migration `*_sec_m5_drafts_guard.sql`). */
+export const M5_TABLES = ["drafts"] as const;
+
 /** Functions of the M3 research queue (WS-AI migration `*_ai_m3_*.sql`): service role only, never reachable by users. */
 export const M3_QUEUE_FUNCTIONS = [
   "enqueue_research_run", "research_queue_read", "research_queue_delete", "research_queue_archive", "research_wake_worker",

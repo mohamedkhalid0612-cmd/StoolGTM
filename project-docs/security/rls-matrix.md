@@ -1,4 +1,4 @@
-# RLS and grants matrix (WS-SEC, Milestones 1 to 4)
+# RLS and grants matrix (WS-SEC, Milestones 1 to 5)
 
 > Owner: WS-SEC. Requirements: NFR-SEC-1, NFR-SEC-2, NFR-SEC-3, FR-REC-1, FR-LOG-1, FR-LOG-4, AC30. Migrations: `supabase/migrations/20261124030000` to `…0300_sec_m1_*.sql`.
 > Offline proof: `tests/security/sql-policies.test.ts`. Live proof (needs credentials, coordinator runs it): `tests/security/rls.test.ts`.
@@ -161,13 +161,34 @@ Database rules proved by direct tests (live, as the server): `unique (org_id, do
 
 **Both migrations are safe if the tables do not exist** (each statement sits behind `to_regclass`) and idempotent; re-run them after the BE migration if they ran first.
 
-## Remaining tables (deny-by-default placeholders until their milestone)
+## M5: drafts (WS-SEC)
 
-RLS enabled, **no policy, and no privilege for `authenticated`** (revoked in `…030200_sec_m1_grants_review.sql`). Only `service_role` can touch them. Each later milestone adds a `sec` migration with its grants and policies and extends this matrix.
+> Migration: `20261210030000_sec_m5_drafts_guard.sql` (one file: grants, the read policy and the guard trigger; after the WS-BE column migration in block `20261210010000`). **Written, not applied**: the coordinator applies it after the owner's yes (dry run first). Source of "who writes what": `lib/contracts/draft.ts` and `m5-kickoff.md` decisions 8 to 13. Offline proof: `tests/security/sql-policies-m5.test.ts`, `drafts-m5.test.ts`. Live proof (coordinator runs it after the migrations are applied and WS-BE and WS-FE are merged): `tests/security/rls-m5.test.ts`. Review: `m5-security-review.md`.
+> Principle: **users read, the server writes.** A draft is the text a Reviewer approves and a person later sends from their own mailbox. Approve, reject, revoke, edit, copy and export are role checks in the routes (Reviewer or Admin; a Researcher gets 403 and a `ROLE_DENIED` audit row), and every write uses the service role with the organization id from the verified session. The database gives `authenticated` SELECT only (table level) and no insert, update or delete policy, so no member, not even an Admin, can change a draft through the Data API.
 
-| Table | Planned user access (when its milestone arrives) | Arrives | Now (all roles incl. anon) |
-|-------|--------------------------------------------------|---------|-----|
-| `drafts` | All read own org; Admin, Reviewer edit/approve/reject/revoke; writes of generated text by server | M5 | 🕓 ⛔ |
+| Table | Operation | Admin | Researcher | Reviewer | Anon | Service role (server only) |
+|-------|-----------|:-----:|:----------:|:--------:|:----:|-------|
+| `drafts` | SELECT | ✅ own org | ✅ own org | ✅ own org | ⛔ | SELECT. Policy `drafts_select_own_org`; every role reads the queue and a draft (kickoff decision 10). |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | SELECT, INSERT, UPDATE, DELETE (the 12 month retention delete of NFR-PRIV-2 needs DELETE; no TRUNCATE, REFERENCES or TRIGGER). |
+
+**Guard trigger** `private.m5_check_drafts()` (SECURITY DEFINER, empty `search_path`, not executable by API roles, `before insert or update`, reads the row through `to_jsonb(new)` and `to_jsonb(old)`), so even a server bug cannot store what must never exist:
+
+| Rule | What the database refuses | Source |
+|------|---------------------------|--------|
+| (c) No SENT | The state `SENT`, on insert and on update, from every state. | P1, F1 off, AC29 |
+| (a) State machine | A state move that `DRAFT_TRANSITIONS` does not allow. The trigger holds the table as `v_moves` (one `FROM>TO` per edge); the offline test compares it with the contract in both directions and over all 144 pairs. A new row may only start in a production state (`GENERATING`, `VALIDATING`, `REGENERATING`, `EDITED`, `DRAFT_READY`, `NEEDS_RESOLUTION`), never in `APPROVED`, `EXPORTED`, `REJECTED`, `REVOKED`, `VOIDED` or `SENT`. | FR-APR-1, decision 8 |
+| (b) Approved text is fixed | A change of `subject`, `segments` or `evidence` once the draft is `APPROVED`, `EXPORTED` or `REJECTED` (also in the statement that moves it there), and after `REVOKED`, `VOIDED` or `NEEDS_RESOLUTION`. An edit is a new row (version n+1). | FR-APR-1, AC64 |
+| Approval record | An `APPROVED` or `EXPORTED` draft always has `approved_by` and `approved_at`. Entering `APPROVED` needs an **active** reviewer or admin of the draft's own organization as approver. | FR-LOG-3, P7, AC27 |
+| Germany | Entering `APPROVED` for a company whose country is `DE` needs `consent_confirmed_by` and `consent_confirmed_at`. | F5, AC28 |
+| Rejection | `REJECTED` needs a reason of at least 3 characters (the contract's `RejectDraftInput`). | decision 9 |
+| Ready means checked | `DRAFT_READY` needs `validator_result.passed = true`. | FR-DRF-4, AC25 |
+| Own organization | A new draft belongs to a company of its own organization; a recorded requester is an active member of it. `id`, `org_id`, `company_id`, `version` and `created_at` never change; `requested_by` never changes once set. | P8, F8 |
+
+Not in SQL (code only): the wording rules V1 to V6, that cited facts exist, that the validator result belongs to the text beside it (an edit creates a new row that is checked again), the Germany country beyond `companies.country`, rate limits, and deletes. No draft text appears in any guard message (names of states and columns only).
+
+## Remaining tables
+
+None. With M5 every one of the 18 tables has its grants, its read policy where users need one, and its server-only write rule. Tables added later follow the rules below.
 
 ## Rules for every future table
 

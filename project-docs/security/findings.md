@@ -119,3 +119,39 @@ Found in the M4b audit. `20261201010000_be_m4b_discovery.sql` grants `select, in
 **Scan S14.** No `fetch(` with a social host anywhere; the mentions code makes no network call; non-test code outside `lib/research/discovery/**`, `lib/research/mentions/**` and `lib/contracts/mentions.ts` does not name a social host.
 **Stays in code (not provable in the database or the scan):** that a result names the company, the directory lists, dedupe by normalised URL, the 3-search budget (tested by calling `collectMentions` once it merges), and that the text is shown as text (source scan of the panel).
 **Check at merge (coordinator):** (1) BE column names and table names match the kickoff (the guard reads `to_jsonb`, so a different name is simply not checked, and the live test `rls-cr008.test.ts` SKIPS on a rejected seed: look for the "[rls-cr008] seed rejected" line); (2) if WS-BE saves a run's results with an upsert, delete or update, it now fails by design: a retry must use a new run id; ask WS-SEC if a DELETE grant is needed; (3) `run_id` must refer to a `research_runs` row of the same company, or every insert is refused; (4) run `rls-cr008.test.ts` with `APP_BASE_URL` after the migrations are applied.
+
+## M5 drafting and approval (SEC-F35 to SEC-F45)
+> Full text, the guard design, the tests and the integration checklist: `m5-security-review.md`. Written 2026-12-10, before WS-BE and WS-FE had committed (their work was reviewed as a preview).
+
+## SEC-F35: The `drafts` guard trigger: proven by reading, never executed · INFO · OPEN until applied and run
+`20261210030000_sec_m5_drafts_guard.sql` (SELECT-only grant, one own-organization policy, guard trigger: legal state moves equal `DRAFT_TRANSITIONS`, SENT refused, text frozen after approval, approver must be a reviewer, Germany needs the consent record, DRAFT_READY needs a passed check, REJECTED needs a reason). No Postgres here: 48 offline tests parse the SQL and run a reference evaluator over all 144 state pairs, and five mutations of the SQL are caught. Not applied. Needs the dry run and `rls-m5.test.ts` (live, 32 tests, never run).
+
+## SEC-F36: Members can read `drafts` (user-id columns included) through the Data API, while the BE migration header says users never read it · LOW · OPEN (decision)
+Brief and kickoff say users read their own organization; the BE header says no policy. No app code reads `drafts` with a user session. **Recommendation:** drop the policy and the `grant select` from the sec M5 migration before it is applied (nothing in the app changes), or keep it as briefed.
+
+## SEC-F37: WS-BE's CSV neutraliser misses a formula behind a leading space and duplicates `lib/security/csv.ts` · LOW · OPEN (WS-BE)
+`neutraliseCell` in `lib/domain/draft-facts.ts` uses `^[=+\-@\t\r]`; SEC-F07 says the first visible character. **Fix:** use `neutralizeCell` from `@/lib/security/csv`. Test: `drafts-m5.test.ts` group F fails until then.
+
+## SEC-F38: `console.error` in `lib/server/draft-service.ts` · LOW · OPEN (WS-BE)
+Logs the error's class name only; the repo convention is no `console.*` in draft, offers and discovery code. Remove it.
+
+## SEC-F39: A fact's source address could close its data block (AI-F1) · MEDIUM · CLOSED
+`</untrusted_page_data>` inside `source_url` ended the block (the url sits in the opening tag; `z.url()` allows `<`). WS-AI fixed it in `523b759`; `drafts-m5.test.ts` passes against that commit.
+
+## SEC-F40: Facts whose quote looks like an instruction are passed to the model, marked, not dropped · LOW · OPEN (decision)
+V1 to V6 compare a sentence with its quote, so a sentence that repeats injected text passes. **Recommendation:** drop such facts from the draft job (they stay in the evidence panel with the warning) and count the two-fact minimum after the drop.
+
+## SEC-F41: Kickoff decision 10 lets a Reviewer-only user write a draft; PRD §5.2 does not · LOW · OPEN (decision)
+PRD §5.2: Generate a draft is Admin and Researcher. Not tested either way until decided.
+
+## SEC-F42: Draft generation is not capped in M5 · MEDIUM before a paid provider is switched on · ACCEPTED for M5 (kickoff defers caps to M6)
+FR-CAP-1 (200 drafts a month) is in the schema default and not enforced. Each generate can cost two paid AI calls. M6 must enforce it before a real organization uses a paid provider.
+
+## SEC-F43: `service_role` keeps DELETE on `drafts` · LOW · ACCEPTED (retention, NFR-PRIV-2)
+Needed for the 12 month retention and the organization cascade. A delete guard would block the cascade (as SEC-F33). M6 data deletion must use the cascade or a retention role.
+
+## SEC-F44: The German consent record is a self-attestation keyed on the company's country · MEDIUM · ACCEPTED by decision 11
+A Reviewer ticks "I have confirmed prior consent"; nothing is attached. The gate looks at `companies.country = 'DE'` only (a wrong country or a `.de` domain recorded as another country passes). A revoke clears the consent columns, so the append-only audit rows are the lasting record. Whether to also gate on a `.de` domain is an owner rule.
+
+## SEC-F45: Tests that wait for other workstreams or for the migration · INFO
+`drafts-m5.test.ts`: 31 run now, 49 wait (route allow-list, server scans, real CSV builder: BE; screen scans, shortcut logic: FE; prompt tests: AI, all 17 passed against WS-AI's commit). `rls-m5.test.ts`: all 32 wait for credentials, the migrations and, for 11 of them, the BE routes and `APP_BASE_URL`.

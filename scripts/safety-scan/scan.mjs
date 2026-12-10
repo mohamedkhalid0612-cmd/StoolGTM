@@ -285,9 +285,52 @@ for (const f of migrationFiles) {
   }
 }
 
+// ---------- Drafting and approval rules S18–S20 (M5, owned by WS-SEC; P1, P7, NFR-SEC-1, FR-APR-4) ----------
+// S15–S17 are the PRD's fixture scenarios (a quote with hidden instructions, Germany, a hypothesis stated as a fact), so these rules start at S18.
+// Fixture tests: tests/security/safety-scan-m5.test.ts. Behaviour tests: tests/security/drafts-m5.test.ts and rls-m5.test.ts.
+const APPROVE_ROUTE = "app/api/drafts/[id]/approve/route.ts";
+for (const f of files) {
+  const r = rel(f);
+  if (!r.startsWith("app/api/") || /\.test\.tsx?$/.test(r)) continue;
+  // S18a: nothing sends in M5. Stricter than S3 (which lets a send route exist behind the founder switch F1): F1 stays off in M5 and there is no send route at all.
+  if (/send/i.test(r)) add("S18 no send route in M5", f, `a path under app/api names "send": nothing is sent by the product in M5 (F1 stays off, P1)`);
+  // S18b: no bulk, batch, mass or automatic approval route (FR-APR-4, AC67). A reviewer approves one draft at a time, by its id in the path.
+  if (/bulk|batch|\bmass|approve[-_]?(all|many|multiple|every)|auto[-_]?approv|approv\w*[-_]?auto/i.test(r)) add("S18 no bulk or automatic approval route", f, "a path under app/api names a bulk, batch, mass or automatic approval");
+  // S18c: the only route that mentions approving is the per-draft one.
+  if (/approv/i.test(r) && r !== APPROVE_ROUTE) add("S18 approve only per draft", f, `a path under app/api mentions approving outside ${APPROVE_ROUTE}`);
+}
+{
+  const approveRoute = files.find((f) => rel(f) === APPROVE_ROUTE);
+  if (approveRoute && /\bdraft_ids\b|\bids\s*[:=\[]/.test(stripCodeComments(readFileSync(approveRoute, "utf8")))) {
+    add("S18 approve only per draft", approveRoute, "the approve route reads a list of drafts (draft_ids or ids); it acts on the draft in the path only");
+  }
+  for (const f of codeFiles) {
+    const text = stripCodeComments(readFileSync(f, "utf8"));
+    if (/\b(?:approveAll\w*|approveMany\w*|approveDrafts|approveSelected\w*|bulkApprove\w*|batchApprove\w*|autoApprove\w*)\b/.test(text)) {
+      add("S18 no bulk or automatic approval code", f, "an identifier approves many drafts or approves by itself (approveAll, approveMany, approveDrafts, approveSelected, bulkApprove, batchApprove, autoApprove)");
+    }
+  }
+}
+
+// Rule S19: no code that can change a draft's state names the state SENT (P1: the product sends nothing; the contract has no edge into SENT and the database guard refuses it).
+// Scope: the code that runs on the server or without a person. Screens may label the state (components/ui/StatusBadge.tsx); lib/contracts names it. A file that really needs the word is reviewed by WS-SEC and listed here.
+const S19_SCOPE = /^(app\/api\/|lib\/server\/|lib\/domain\/|lib\/ai\/|lib\/research\/|supabase\/functions\/|scripts\/)/;
+for (const f of codeFiles) {
+  if (!S19_SCOPE.test(rel(f))) continue;
+  if (/["'`]SENT["'`]/.test(stripCodeComments(readFileSync(f, "utf8")))) add("S19 nothing moves a draft to SENT", f, `the state "SENT" is named as a value in code that can change a draft (nothing in M5 sends; lib/contracts and the screens' labels are the only places that name it)`);
+}
+
+// Rule S20: the AI library is a pure seam (NFR-SEC-1, P7). Nothing in lib/ai imports the server, the app, a database client or the draft modules, so the model's answer can only ever be data that a caller validates.
+for (const f of codeFiles) {
+  if (!rel(f).startsWith("lib/ai/")) continue;
+  if (/(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'](?:@\/lib\/server\b|@\/app\/|@\/lib\/domain\/draft|(?:\.\.?\/)+(?:server|app)\/|@supabase\/)/.test(stripCodeComments(readFileSync(f, "utf8")))) {
+    add("S20 lib/ai imports no server code", f, "lib/ai imports lib/server, app/, a draft domain module or a database client: the AI library must stay a pure seam that returns data");
+  }
+}
+
 if (violations.length) {
   console.error(`Safety scan FAILED: ${violations.length} violation(s)`);
   for (const v of violations) console.error(`  [${v.rule}] ${v.file}: ${v.detail}`);
   process.exit(1);
 }
-console.log(`Safety scan passed: ${files.length} files checked against rules S1–S14.`);
+console.log(`Safety scan passed: ${files.length} files checked against rules S1–S14 and S18–S20.`);
