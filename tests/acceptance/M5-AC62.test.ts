@@ -62,7 +62,7 @@ describe.skipIf(!citableFacts)("M5-AC62 unit: citableFacts (lib/research/scoring
     const a: Finding = { ...asFinding("va", facts.leeds), id: "va", claim: "Has 120 employees", field: "employee_count", signal_type: undefined, published_on: undefined };
     const b: Finding = { ...a, id: "vb", claim: "Has 300 employees" };
     const ids = citableFacts!([a, b, asFinding("ok", facts.careers)], today(), 12).map((f) => f.id);
-    expect(ids).toEqual(["ok"]);
+    expect(ids).toEqual(["f_ok"]); // `asFinding` prefixes every id with "f_"
   });
 });
 

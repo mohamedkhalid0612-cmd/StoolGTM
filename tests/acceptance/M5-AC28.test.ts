@@ -88,7 +88,13 @@ describe.skipIf(screens.length === 0)("M5-AC28 screen: the approval screen binds
     const consentFiles = screens.filter((f) => /consent/i.test(f.text));
     expect(consentFiles.length, "a file that handles consent").toBeGreaterThan(0);
     expect(consentFiles.some((f) => /type=["']checkbox["']|<Checkbox|role=["']checkbox["']/.test(f.text)), "a checkbox").toBe(true);
-    expect(consentFiles.some((f) => /disabled\s*=\s*\{[^}]*(consent|confirmed|ticked|checked)/i.test(f.text)), "Approve disabled until ticked").toBe(true);
+    // Approve is bound to the consent box either by a `disabled={... consent ...}` on the button, or (as the approval screen does) by passing the ticked state
+    // into the gate that switches the button off: `approveGate(view, roles, consent, ...)` and `disabled = !gates.approve.allowed`. The gate itself is
+    // unit-tested in lib/ui/approvals.test.ts.
+    expect(
+      consentFiles.some((f) => /disabled\s*=\s*\{[^}]*(consent|confirmed|ticked|checked)/i.test(f.text) || /approveGate\([^)]*(consent|ticked|checked)/i.test(f.text)),
+      "Approve disabled until ticked",
+    ).toBe(true);
   });
 
   it("M5-AC28 screen: the consent value is sent as consent_confirmed in the approve call", () => {
