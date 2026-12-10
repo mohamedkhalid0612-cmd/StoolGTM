@@ -9,6 +9,8 @@ import type { CompanyDetail, ImportDetail, ListEntry } from "@/lib/contracts/com
 import type { RunDetail } from "@/lib/contracts/run";
 import type { Offer } from "@/lib/contracts/offers";
 import type { Candidate, DiscoveryRun } from "@/lib/contracts/discovery";
+import type { DraftSegmentView, DraftValidation, DraftWarning } from "@/lib/contracts/draft";
+import type { DraftState } from "@/lib/contracts/status";
 import { Role as RoleSchema } from "@/lib/contracts/status";
 
 export interface MockDb {
@@ -37,6 +39,37 @@ export interface MockDb {
   /** CR-012 Home: which activity the mock shows (set by `?mock-seed=activity*`; busy once there are companies, otherwise empty) and when the AI box was asked (the daily limit). */
   activityProfile?: "busy" | "sparse" | "spike" | "empty";
   insightAsks?: string[];
+  /** M5: the drafts of every company (every version is a row), and the draft tasks that are waiting for "the AI step" (see mocks/drafts.ts). */
+  drafts: MockDraft[];
+  draftTasks: MockDraftTask[];
+}
+
+/** A draft in the mock backend: the stored part of the contract's DraftView (the server adds `can`, the footer and the warnings that depend on who looks). */
+export interface MockDraft {
+  id: string;
+  company_id: string;
+  version: number;
+  state: DraftState;
+  subject: string;
+  segments: DraftSegmentView[];
+  validation: DraftValidation | null;
+  /** Warnings stored with the draft (the view adds DE consent, self-approval and a hold on the company). */
+  warnings: DraftWarning[];
+  consent_confirmed: boolean;
+  /** The mock user id that asked for the draft (the view only says `requested_by_you`). */
+  requested_by: string;
+  approved_at: string | null;
+  rejection_reason: string | null;
+  created_at: string;
+}
+
+/** A "write a draft" request that waits for the AI step: it finishes after a few reads, like a research run advances. */
+export interface MockDraftTask {
+  id: string;
+  company_id: string;
+  polls: number;
+  /** Set once the task is done, so reading it again answers the same draft. */
+  draft_id: string | null;
 }
 
 export interface MockDiscovery {
@@ -86,6 +119,8 @@ export function createMockDb(overrides: Partial<MockDb> = {}): MockDb {
     offerSelections: {},
     offerRuns: 0,
     discovery: emptyDiscovery(),
+    drafts: [],
+    draftTasks: [],
     ...overrides,
   };
 }
@@ -151,6 +186,17 @@ export async function applyMockQuery(): Promise<void> {
     seedM4(mockDb);
     saveMockDb();
     return;
+  }
+  // `?mock-seed=approvals` (or `m5`) adds researched companies with drafts in every state, so the approval queue, the approval view and the company page can be
+  // seen; `approvals-empty` has researched companies and no draft yet (see mocks/drafts.ts). Combine with `&mock-roles=researcher` for the read-only view.
+  {
+    const wanted = new URLSearchParams(window.location.search).get("mock-seed") ?? "";
+    if ((wanted.startsWith("approvals") || wanted.startsWith("m5")) && mockDb.companies.length === 0) {
+      const { seedM5 } = await import("./drafts");
+      seedM5(mockDb, wanted);
+      saveMockDb();
+      return;
+    }
   }
   // `?mock-seed=m4d` adds a complete rich ICP (so the Offers page can make offers), `m4d-offers` also saves the three offers, `m4d-stale` saves them for version 1 and adds a newer ICP version.
   const seed = new URLSearchParams(window.location.search).get("mock-seed") ?? "";

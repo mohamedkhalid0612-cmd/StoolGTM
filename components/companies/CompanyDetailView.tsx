@@ -22,6 +22,7 @@ import { CancelResearchDialog, ResearchPanel } from "@/components/research/Resea
 import { PublicSourcesPanel } from "@/components/research/PublicSourcesPanel";
 import { useCompanyResearch } from "@/components/research/useCompanyResearch";
 import { EvidencePanel } from "@/components/evidence/EvidencePanel";
+import { CompanyDraftsCard } from "@/components/approvals/CompanyDraftsCard";
 import { CompanyContactDetails } from "@/components/evidence/CompanyContactDetails";
 import { Banner } from "./Banner";
 import { Btn } from "./Btn";
@@ -208,6 +209,7 @@ function CompanyBody({ company, onChanged, refresh }: { company: CompanyDetail; 
         <BentoCell span={{ xl: 8 }}>
           <ResearchPanel company={company} research={research} />
           <EvidencePanel company={company} onCompanyChanged={refresh} />
+          <CompanyDraftsCard company={company} />
           <PublicSourcesPanel company={company} />
         </BentoCell>
         <BentoCell span={{ xl: 4 }}>

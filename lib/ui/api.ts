@@ -83,6 +83,11 @@ export async function request<S extends z.ZodType>(method: string, path: string,
     return parsed.data;
   }
 
+  return failWith(res);
+}
+
+/** Turns a non-2xx answer into an ApiClientError (the ApiError body when there is one, a plain fallback otherwise). */
+async function failWith(res: Response): Promise<never> {
   const payload = ApiError.safeParse(await res.json().catch(() => undefined));
   if (res.status === 401) onUnauthenticated?.();
   if (payload.success) {
@@ -94,6 +99,28 @@ export async function request<S extends z.ZodType>(method: string, path: string,
     res.status >= 500 ? "INTERNAL" : "VALIDATION_FAILED",
     FALLBACK_MESSAGES[res.status] ?? "Something went wrong. Please try again.",
   );
+}
+
+/**
+ * M5: for the one route that answers with a file, not JSON (POST /api/drafts/export, a CSV). Same errors as `request`; a good answer is
+ * the body text and the file name from Content-Disposition (null when the server sent none).
+ */
+export async function requestText(method: string, path: string, body?: unknown): Promise<{ text: string; filename: string | null; contentType: string }> {
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}${path}`, {
+      method,
+      credentials: "same-origin",
+      headers: body === undefined ? { Accept: "text/csv, application/json" } : { Accept: "text/csv, application/json", "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiClientError(0, "NETWORK", "We could not reach the server. Check your connection and try again.");
+  }
+  if (!res.ok) return failWith(res);
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const named = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)?.[1] ?? null;
+  return { text: await res.text(), filename: named ? decodeURIComponent(named) : null, contentType: res.headers.get("content-type") ?? "" };
 }
 
 /** M2 query string for GET /api/companies (route table: lib/contracts/company.ts). Empty values are left out. */

@@ -1,4 +1,4 @@
-import { Building2, FileUp, House, ListChecks, Pause, Search, Tag, Target, Users, type LucideIcon } from "lucide-react";
+import { Building2, ClipboardCheck, FileUp, House, ListChecks, Pause, Search, Tag, Target, Users, type LucideIcon } from "lucide-react";
 import { can } from "@/lib/ui/permissions";
 
 export interface NavItem {
@@ -10,7 +10,8 @@ export interface NavItem {
 
 /**
  * The app's pages in workflow order, the same list in the top bar pills and in the Menu (CR-012 shell board, rows 1, 2
- * and 5). Members comes last and only admins see it (`can(roles, "admin")`, CR-012 decision 12).
+ * and 5). Members comes last and only admins see it (`can(roles, "admin")`, CR-012 decision 12). Approvals (M5) comes after Companies, where a
+ * draft is written, and every role sees it: a researcher reads the queue and the drafts, a reviewer or admin decides.
  */
 export const NAV: NavItem[] = [
   { href: "/dashboard", label: "Home", icon: House },
@@ -19,6 +20,7 @@ export const NAV: NavItem[] = [
   { href: "/discover", label: "Discover", icon: Search },
   { href: "/import", label: "Import", icon: FileUp },
   { href: "/companies", label: "Companies", icon: Building2 },
+  { href: "/approvals", label: "Approvals", icon: ClipboardCheck },
   { href: "/holds", label: "Holds", icon: Pause },
   { href: "/lists", label: "Lists", icon: ListChecks },
   { href: "/members", label: "Members", icon: Users, adminOnly: true },
