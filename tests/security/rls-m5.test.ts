@@ -311,11 +311,13 @@ describe.skipIf(!!skipDb)("M5 drafts: users read, the server writes, the guard r
   it("id, organization, company and version of a draft never change", async (ctx) => {
     if (!table) return ctx.skip();
     const id = await w.seedDraft(w.orgA, w.gbA);
+    const before = await w.row(id); // `seedDraft` numbers the versions of a company 1, 2, 3 ... so this draft is not necessarily version 1
+    expect(before.version).not.toBe(99);
     refused(await w.patch(w.orgA, id, { company_id: w.gbA2 }), "company changed");
     refused(await w.patch(w.orgA, id, { org_id: w.orgB }), "organization changed");
     refused(await w.patch(w.orgA, id, { version: 99 }), "version changed");
     const r = await w.row(id);
-    expect([r.org_id, r.company_id, r.version]).toEqual([w.orgA, w.gbA, 1]);
+    expect([r.org_id, r.company_id, r.version]).toEqual([w.orgA, w.gbA, before.version]);
   });
   it("who asked for a draft never changes once it is recorded (the self-approval log depends on it)", async (ctx) => {
     if (!table || !w.has.requested_by) return ctx.skip();
