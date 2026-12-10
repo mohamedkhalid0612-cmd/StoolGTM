@@ -176,7 +176,8 @@ export const CONTACT_REDACTED = "[contact detail removed]";
 
 const redact = (t: string): string => t.replace(EMAIL_RE, CONTACT_REDACTED).replace(PLUS_PHONE_RE, CONTACT_REDACTED);
 const clean = (t: string): string => escapeDataBlock(redact(t).replace(/\s+/g, " ").trim());
-const urlAttr = (u: string): string => u.replace(/"/g, "%22").replace(/[\r\n]/g, " ");
+/** The url goes into an attribute of the block tag: no quote, angle bracket or line break can leave the attribute or close the block (ERR-AI-021). */
+const urlAttr = (u: string): string => u.replace(/"/g, "%22").replace(/</g, "%3C").replace(/>/g, "%3E").replace(/[\u0000-\u001f\u007f]/g, " ");
 const attrText = (t: string): string => clean(t).replace(/"/g, "'");
 const day = (iso: string): string => iso.slice(0, 10);
 const NOT_SHOWN = "(not shown)";
