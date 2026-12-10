@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ApproveDraftInput, CopyDraftInput, DRAFT_CSV_COLUMNS, DRAFT_EXPORT_MAX, DRAFT_FOOTER_REMINDER, DRAFT_MIN_FACTS, DRAFT_TRANSITIONS, DraftFact, DraftJobInput, DraftProposal,
-  DraftSegment, DraftValidatorFact, EditDraftInput, ExportDraftsInput, GenerateDraftInput, M5_AUDIT_ACTIONS, RejectDraftInput, canDraftTransition,
+  DraftSegment, EditDraftInput, ExportDraftsInput, GenerateDraftInput, M5_AUDIT_ACTIONS, RejectDraftInput, canDraftTransition,
   type DraftSegment as Segment,
 } from "../../lib/contracts/draft";
 import {

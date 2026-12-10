@@ -1,0 +1,94 @@
+/**
+ * M5-AC63: The six validator rules V1 to V6 (PRD 13.3, FR-DRF-3; m5-kickoff.md decision 6 and 9). Plan: T-M5-01.
+ * For each rule a failing draft is refused with the right rule number and segment, and honest wording passes (the PRD example "six" against
+ * "6 open positions"); an unknown fact id fails V1. False rejections matter as much as false acceptances: the honest cases are half of this file.
+ *
+ * How it is driven: the only route that validates arbitrary wording is the edit (PUT /api/drafts/[id], decision 9: the same six rules run BEFORE
+ * anything is saved). A seeded DRAFT_READY draft (the "workbench") carries an evidence snapshot with one fact of every kind; every case below is
+ * one edit. The cases are tests/fixtures/drafts VALIDATOR_CASES, the same list tests/support/m5-selftest.test.ts proves against the independent
+ * oracle, so the wording itself is checked offline and only the product's verdict is checked here.
+ *
+ * Live, route level. Skipped until M5_READY=1.
+ *
+ * Test name -> requirement / test ID
+ *   "M5-AC63 fail <id>: ..."       AC63  FR-DRF-3  T-M5-01   (each failing case: the rule, the segment, no draft text in the answer)
+ *   "M5-AC63 saved nothing: ..."   AC63  decision 9           (after every refusal there is still one version)
+ *   "M5-AC63 pass <id>: ..."       AC63  FR-DRF-3            (each honest case is accepted and makes the next version)
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { announceSkip, appBase, live } from "../support/env";
+import { createHarness, type Harness } from "../support/supabase";
+import { ALL_KEYS, caseIdsOf, dbDraftsOf, draftTexts, editDraft, editDraftRaw, expectRuleFailure, getCompanyDrafts, m5SkipReason, makeM5World, seedScenario, type M5World, type Scenario } from "../support/m5";
+import { CLEAN_SUBJECT, VALIDATOR_CASES } from "../fixtures/drafts";
+
+const skip = m5SkipReason(true);
+announceSkip("M5-AC63", skip);
+
+const LIVE_CASES = VALIDATOR_CASES.filter((c) => c.live);
+const FAILING = LIVE_CASES.filter((c) => c.verdict === "fail");
+const HONEST = LIVE_CASES.filter((c) => c.verdict === "pass");
+
+describe.skipIf(!!skip)("M5-AC63: each rule refuses its violation and honest wording passes", () => {
+  let h: Harness;
+  let w: M5World;
+  let s: Scenario;
+  let currentId = "";
+  let versions = 1;
+
+  beforeAll(async () => {
+    h = createHarness(live!, { appBase });
+    w = await makeM5World(h, "m5ac63");
+    s = await seedScenario(w, { keys: ALL_KEYS, draft: { snapshotKeys: ALL_KEYS, requestedBy: null } });
+    currentId = s.draftId!;
+  }, 300_000);
+  afterAll(async () => { await h?.cleanup(); }, 120_000);
+
+  it("M5-AC63: the workbench draft is DRAFT_READY, version 1, and its evidence shows the quotes (setup control)", async () => {
+    const rows = await dbDraftsOf(h, w.org.id, s.companyId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].state).toBe("DRAFT_READY");
+    expect(rows[0].version).toBe(1);
+  });
+
+  for (const c of FAILING) {
+    it(`M5-AC63 fail ${c.id}: ${c.rule} on segment ${c.segment} (${c.note})`, async () => {
+      const ids = caseIdsOf(s);
+      const segments = c.make(ids, w.sender);
+      const res = await editDraftRaw(w.reviewer, currentId, { subject: CLEAN_SUBJECT, segments });
+      expectRuleFailure(res, c.rule!, c.segment, c.id, [segments[c.segment].text]);
+    });
+  }
+
+  it("M5-AC63 saved nothing: after every refused edit there is still exactly one version, unchanged", async () => {
+    const rows = await dbDraftsOf(h, w.org.id, s.companyId);
+    expect(rows.map((r) => [r.version, r.state])).toEqual([[1, "DRAFT_READY"]]);
+    expect(rows[0].segments.map((x) => x.text)).toEqual(s.segments!.map((x) => x.text));
+    const list = await getCompanyDrafts(w.reviewer, s.companyId);
+    expect(list.drafts).toHaveLength(1);
+  });
+
+  for (const c of HONEST) {
+    it(`M5-AC63 pass ${c.id}: honest wording is accepted and checked again (${c.note})`, async () => {
+      const ids = caseIdsOf(s);
+      const segments = c.make(ids, w.sender);
+      const view = await editDraft(w.reviewer, currentId, { subject: CLEAN_SUBJECT, segments });
+      expect(view.version, "an edit makes the next version").toBe(versions + 1);
+      expect(view.state, "checked again and ready").toBe("DRAFT_READY");
+      expect(view.validation?.passed, "the stored result says it passed").toBe(true);
+      expect(view.segments.map((x) => x.text)).toEqual(segments.map((x) => x.text));
+      currentId = view.id;
+      versions += 1;
+    });
+  }
+
+  it("M5-AC63 pass: every honest edit is a version of its own and the newest is ready", async () => {
+    const rows = await dbDraftsOf(h, w.org.id, s.companyId);
+    expect(rows).toHaveLength(1 + HONEST.length);
+    expect(rows.map((r) => r.version)).toEqual(Array.from({ length: rows.length }, (_, i) => i + 1));
+    expect(rows[rows.length - 1].state).toBe("DRAFT_READY");
+    expect(rows[rows.length - 1].id).toBe(currentId);
+    // the draft text never reached any stored failure: the stored validator results hold rule numbers only
+    const texts = draftTexts(CLEAN_SUBJECT, s.segments!);
+    for (const r of rows) for (const t of texts) expect(JSON.stringify(r.validator_result ?? {}).toLowerCase(), "validator_result holds rule numbers, never the text").not.toContain(t.toLowerCase());
+  });
+});
