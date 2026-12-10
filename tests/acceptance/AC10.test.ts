@@ -4,14 +4,17 @@
  * the company moves to SUPPRESSED, the draft is voided and queued runs are cancelled.   Log: SUPPRESSION_ADDED, DRAFT_VOIDED.
  *
  * Gate half (live now): the company moves to SUPPRESSED, the count is reported, SUPPRESSION_ADDED is audited, only admins
- * may change the list, removal is audited. Draft voiding and run cancellation: BLOCKED (M5 / M3). Written, skipped, never passed.
+ * may change the list, removal is audited. Draft voiding: live since M5 (issue M2-I4), skipped with a PENDING reason until M5_READY=1 (the draft routes
+ * are joined at integration), never reported as passed before it runs. Run cancellation: M3 (below).
  *
  * Test name -> requirement / test ID
  *   "AC10: adding northwind.example suppresses the S01 company and reports it"   AC10  FR-SUP-3  T-M2-A08
  *   "AC10: SUPPRESSION_ADDED is audited"                                          AC10  T-M2-A08
  *   "AC10: a researcher cannot change the suppression list (403)"                 AC10  FR-ORG-2  T-M2-A08
  *   "AC10: removing the entry is 204 and SUPPRESSION_REMOVED is audited"          AC10  T-M2-A08
- *   "AC10 BLOCKED: needs M3 or M5 - the un-exported draft is voided"              FR-SUP-3  T-M2-A08
+ *   "AC10 M5: the un-exported draft of the S01 company is VOIDED"                  FR-SUP-3  T-M2-A08  (M5)
+ *   "AC10 M5: DRAFT_VOIDED is audited, without draft text"                           FR-SUP-3  (M5)
+ *   "AC10 M5: the voided draft leaves the queue and cannot be approved (409)"        FR-SUP-3  (M5)
  *   "AC10 queued: a QUEUED run is CANCELLED when its company is suppressed"       FR-SUP-3  T-M2-A08  (M3)
  *   "AC10 queued: a start is refused after the suppression, with 0 pages"          FR-SUP-2/3  (M3)
  *   "AC10 queued: a finished run is not changed by a later suppression"            FR-SUP-3  (M3)
@@ -22,10 +25,13 @@ import { toCsv } from "../support/csv";
 import { expectApiError } from "../support/assertions";
 import { announceSkip, appBase, live, skipReason } from "../support/env";
 import { dbRuns, pollUntilEnded, saveIcp, startAndGetRunId, startResearch } from "../support/m3";
-import { BLOCKED_M3_M5, addUser, getCompany, importAndLoad, makeWorkspace, readList, rowAt, uploadList, type Workspace } from "../support/m2";
+import { addUser, getCompany, importAndLoad, makeWorkspace, readList, rowAt, uploadList, type Workspace } from "../support/m2";
 import { createHarness, type Harness } from "../support/supabase";
 import type { ListUploadResult } from "../../lib/contracts/company";
 import type { TestClient } from "../support/supabase";
+import {
+  approveRaw, countAction, dbDraftById, draftTexts, ensureResearched, getQueue, m5AuditRows, m5SkipReason, makeM5World, rowsFor, seedDraftOnCompany, textLeaks, type M5World,
+} from "../support/m5";
 
 const skip = skipReason(true);
 announceSkip("AC10", skip);
@@ -75,10 +81,47 @@ describe.skipIf(!!skip)("AC10: suppressing a company that is already in the work
   });
 });
 
-describe("AC10: draft voiding and run cancellation (BLOCKED)", () => {
-  // M5 suite owner: seed an un-exported draft for S01, add the suppression, expect draft state VOIDED and DRAFT_VOIDED audited.
-  it.skip(`AC10 ${BLOCKED_M3_M5} - the un-exported draft is voided`, () => {
-    expect.fail("not implemented until drafts exist (M5)");
+const m5skip = m5SkipReason(true);
+announceSkip("AC10 M5", m5skip);
+
+describe.skipIf(!!m5skip)("AC10 M5: suppressing a company voids its un-exported draft (FR-SUP-3)", () => {
+  let h: Harness;
+  let w: M5World;
+  let companyId: string;
+  let draft: Awaited<ReturnType<typeof seedDraftOnCompany>>;
+  let result: ListUploadResult;
+
+  beforeAll(async () => {
+    h = createHarness(live!, { appBase });
+    w = await makeM5World(h, "ac10m5");
+    const s01 = syntheticLeads().find((r) => r.record_id === "S01")!;
+    const { detail } = await importAndLoad(w.admin, toCsv([s01]));
+    companyId = rowAt(detail, 1).company_id!;
+    await ensureResearched(w, companyId);
+    draft = await seedDraftOnCompany(w, companyId); // an un-exported draft (DRAFT_READY), as PRD AC10 describes
+    expect((await dbDraftById(h, w.org.id, draft.draftId)).state).toBe("DRAFT_READY");
+    result = await uploadList(w.admin, "suppression", ["northwind.example"], { reason: "opted out" });
+  }, 300_000);
+  afterAll(async () => { await h?.cleanup(); }, 120_000);
+
+  it("AC10 M5: the un-exported draft of the S01 company is VOIDED when northwind.example is suppressed", async () => {
+    expect(result.companies_suppressed).toBe(1);
+    expect((await getCompany(w.admin, companyId)).status).toBe("SUPPRESSED");
+    expect((await dbDraftById(h, w.org.id, draft.draftId)).state).toBe("VOIDED");
+  });
+
+  it("AC10 M5: DRAFT_VOIDED is audited (once for this draft) and the row holds no draft text", async () => {
+    const rows = rowsFor(await m5AuditRows(h, w.org.id), "DRAFT_VOIDED", draft.draftId);
+    expect(rows).toHaveLength(1);
+    expect(textLeaks(JSON.stringify(rows[0]), draftTexts(draft.subject, draft.segments))).toEqual([]);
+    expect(countAction(await m5AuditRows(h, w.org.id), "DRAFT_VOIDED")).toBe(1);
+  });
+
+  it("AC10 M5: the voided draft leaves the approval queue and cannot be approved (409)", async () => {
+    expect((await getQueue(w.reviewer)).items.map((i) => i.id)).not.toContain(draft.draftId);
+    const res = await approveRaw(w.reviewer, draft.draftId);
+    expect(res.status, res.text.slice(0, 200)).toBe(409);
+    expect((await dbDraftById(h, w.org.id, draft.draftId)).state).toBe("VOIDED");
   });
 });
 

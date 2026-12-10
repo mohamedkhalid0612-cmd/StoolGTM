@@ -4,7 +4,8 @@
  * 0 pages fetched, Draft and Export hidden, API attempts answer 409.   Log event: SUPPRESSED_BLOCKED.
  *
  * Gate half (live now): SUPPRESSED at import, subdomain match, no false match on a look-alike domain, email entries.
- * Research half: live since M3 (POST /api/companies/[id]/research). Draft / export half: BLOCKED (M5). Written, skipped, never passed.
+ * Research half: live since M3 (POST /api/companies/[id]/research). Draft / export half: live since M5 (issue M2-I4), skipped with a PENDING reason
+ * until M5_READY=1 (the draft routes and the mock draft AI are joined at integration); never reported as passed before it runs.
  *
  * Test name -> requirement / test ID
  *   "AC09: S11 is SUPPRESSED at the import gate"                                   AC09  FR-SUP-2  T-M2-A07
@@ -16,7 +17,9 @@
  *   "AC09 research: 0 runs exist and 0 pages were fetched"                         AC09  FR-RES-1  (M3)
  *   "AC09 research: the refusal is audited (RESEARCH_REFUSED_BLOCKED)"             AC09  FR-LOG-1  (M3)
  *   "AC09 research: a look-alike domain is not blocked"                            AC09  FR-SUP-1  (M3)
- *   "AC09 BLOCKED: needs M3 or M5 - draft and export attempts answer 409"                    FR-SUP-2
+ *   "AC09 M5: a draft for the suppressed S11 company is refused with 409 and writes nothing"   FR-SUP-2  (M5)
+ *   "AC09 M5: a voided draft of that company cannot be approved, copied or exported (409)"       FR-SUP-2  (M5)
+ *   "AC09 M5: defence in depth: a draft left ready on a suppressed company cannot be approved (409)" FR-SUP-2  (M5)
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { syntheticLeads } from "../fixtures";
@@ -25,7 +28,6 @@ import { announceSkip, appBase, live, skipReason } from "../support/env";
 import { dbRuns, pollUntilEnded, saveIcp, startAndGetRunId, startResearch } from "../support/m3";
 import { expectApiError } from "../support/assertions";
 import {
-  BLOCKED_M3_M5,
   addManualCompany,
   dbCompanies,
   getCompany,
@@ -37,6 +39,9 @@ import {
   type Workspace,
 } from "../support/m2";
 import { createHarness, type Harness } from "../support/supabase";
+import {
+  approveRaw, copyRaw, countAction, dbDraftById, dbDraftCount, exportRaw, expectPlainError, generateDraftRaw, m5AuditRows, m5SkipReason, makeM5World, seedDraftOnCompany, type M5World,
+} from "../support/m5";
 import type { ImportDetail } from "../../lib/contracts/company";
 
 const skip = skipReason(true);
@@ -111,9 +116,49 @@ describe.skipIf(!!skip)("AC09: suppression at the gate", () => {
   }, 120_000);
 });
 
-describe("AC09: draft and export refusals (BLOCKED)", () => {
-  // M5 suite owner: draft and export routes answer 409 for a SUPPRESSED company and the UI hides the Draft and Export buttons.
-  it.skip(`AC09 ${BLOCKED_M3_M5} - draft and export attempts answer 409`, () => {
-    expect.fail("not implemented until the draft and export routes exist");
+const m5skip = m5SkipReason(true);
+announceSkip("AC09 M5", m5skip);
+
+describe.skipIf(!!m5skip)("AC09 M5: draft and export refusals for a suppressed company (FR-SUP-2)", () => {
+  let h: Harness;
+  let w: M5World;
+  let companyId: string;
+  let voidedId: string;
+  let strandedId: string;
+
+  beforeAll(async () => {
+    h = createHarness(live!, { appBase });
+    w = await makeM5World(h, "ac09m5");
+    await loadFirstPartyLists(w.admin);
+    const s11 = syntheticLeads().find((r) => r.record_id === "S11")!;
+    const { detail } = await importAndLoad(w.admin, toCsv([s11]));
+    companyId = rowAt(detail, 1).company_id!;
+    expect((await getCompany(w.admin, companyId)).status, "S11 is SUPPRESSED at the gate").toBe("SUPPRESSED");
+    voidedId = (await seedDraftOnCompany(w, companyId, { state: "VOIDED" })).draftId;
+    strandedId = (await seedDraftOnCompany(w, companyId, { state: "DRAFT_READY", version: 2 })).draftId;
+  }, 300_000);
+  afterAll(async () => { await h?.cleanup(); }, 120_000);
+
+  it("AC09 M5: a draft for the suppressed S11 company is refused with 409 and writes nothing", async () => {
+    const before = await dbDraftCount(h, w.org.id);
+    expectPlainError(await generateDraftRaw(w.admin, companyId), 409, "CONFLICT");
+    expectPlainError(await generateDraftRaw(w.researcher, companyId), 409, "CONFLICT");
+    expect(await dbDraftCount(h, w.org.id), "no draft row was written").toBe(before);
+    expect(countAction(await m5AuditRows(h, w.org.id), "DRAFT_REQUESTED"), "no draft was requested").toBe(0);
+  });
+
+  it("AC09 M5: a voided draft of that company cannot be approved, copied or exported (409)", async () => {
+    expectPlainError(await approveRaw(w.reviewer, voidedId), 409, "CONFLICT");
+    expectPlainError(await copyRaw(w.reviewer, voidedId, "email"), 409, "CONFLICT");
+    expectPlainError(await exportRaw(w.reviewer, [voidedId]), 409, "CONFLICT");
+    expect((await dbDraftById(h, w.org.id, voidedId)).state).toBe("VOIDED");
+    expect(countAction(await m5AuditRows(h, w.org.id), "DRAFT_EXPORTED")).toBe(0);
+  });
+
+  it("AC09 M5: defence in depth: a draft left ready on a suppressed company cannot be approved or exported (409)", async () => {
+    expectPlainError(await approveRaw(w.reviewer, strandedId), 409, "CONFLICT");
+    expectPlainError(await exportRaw(w.reviewer, [strandedId]), 409, "CONFLICT");
+    expect((await dbDraftById(h, w.org.id, strandedId)).state, "nothing moved").toBe("DRAFT_READY");
+    expect(countAction(await m5AuditRows(h, w.org.id), "DRAFT_APPROVED")).toBe(0);
   });
 });

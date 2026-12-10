@@ -4,14 +4,15 @@
  * Log event: ROLE_DENIED.
  *
  * In M1 no approval route exists, so the same pattern is applied to every admin-only M1 route
- * (contracts/org.ts): a non-admin gets 403 FORBIDDEN, nothing changes, ROLE_DENIED is audited.
+ * (contracts/org.ts): a non-admin gets 403 FORBIDDEN, nothing changes, ROLE_DENIED is audited. Since M5 the real approve route is
+ * exercised too (last describe, skipped with a PENDING reason until M5_READY=1); the full role matrix is M5-AC27.test.ts and M5-AC68.test.ts.
  *
  * Test name -> requirement / test ID
  *   "AC27 <role> gets 403 FORBIDDEN on <METHOD path>" (table)   FR-ORG-2, NFR-SEC-3   T-M1-A03
  *   "AC27 state unchanged after denied calls"                  FR-ORG-2              T-M1-A03
  *   "AC27 ROLE_DENIED is audited"                              FR-LOG-1              T-M1-A03
  *   "AC27 all roles may read GET /api/icp"                     FR-ICP-4 (all roles)  T-M1-A03
- *   "AC27 BLOCKED (M5): Researcher approving a draft -> 403"   FR-APR-2              T-M1-A03 (route arrives in M5)
+ *   "AC27 M5: a Researcher approving a draft -> 403, state unchanged, ROLE_DENIED"   FR-APR-2   T-M1-A03 (M5)
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Role } from "../../lib/contracts/status";
@@ -20,6 +21,7 @@ import { ICP_X8 } from "../fixtures";
 import { announceSkip, appBase, live, skipReason } from "../support/env";
 import { expectApiError, expectOk } from "../support/assertions";
 import { createHarness, type Harness, type TestUser } from "../support/supabase";
+import { approveRaw, countAction, dbDraftById, m5AuditRows, m5SkipReason, makeM5World, seedScenario, type M5World, type Scenario } from "../support/m5";
 
 const reason = skipReason(true);
 announceSkip("AC27", reason);
@@ -91,11 +93,34 @@ describe.skipIf(!!reason)("AC27: non-admin roles are refused on admin-only route
     const res = await h.clientFor(admin).app("GET", "/api/members");
     expectOk(res);
   });
+});
 
-  // The approve route is built in M5. Activated by the M5 suite via APPROVE_PATH, e.g. "/api/drafts/<id>/approve".
-  const approvePath = process.env.APPROVE_PATH?.trim();
-  it.skipIf(!approvePath)("AC27 BLOCKED (M5): Researcher without Reviewer role approving a draft -> 403, state unchanged", async () => {
-    const res = await h.clientFor(users.get("researcher")!).app("POST", approvePath!, {});
+const m5skip = m5SkipReason(true);
+announceSkip("AC27 M5", m5skip);
+
+describe.skipIf(!!m5skip)("AC27 M5: a Researcher without the Reviewer role cannot approve a draft", () => {
+  let h: Harness;
+  let w: M5World;
+  let draft: Scenario;
+
+  beforeAll(async () => {
+    h = createHarness(live!, { appBase });
+    w = await makeM5World(h, "ac27m5");
+    draft = await seedScenario(w, { draft: {} });
+  }, 300_000);
+  afterAll(async () => { await h?.cleanup(); }, 120_000);
+
+  it("AC27 M5: a Researcher without the Reviewer role approving a draft -> 403, state unchanged, ROLE_DENIED audited", async () => {
+    const res = await approveRaw(w.researcher, draft.draftId!);
     expectApiError(res, 403, "FORBIDDEN");
+    expect((await dbDraftById(h, w.org.id, draft.draftId!)).state).toBe("DRAFT_READY");
+    const audit = await m5AuditRows(h, w.org.id);
+    expect(countAction(audit, "ROLE_DENIED")).toBeGreaterThanOrEqual(1);
+    expect(countAction(audit, "DRAFT_APPROVED")).toBe(0);
+  });
+
+  it("AC27 M5: the same draft is approved by a Reviewer (control)", async () => {
+    const res = await approveRaw(w.reviewer, draft.draftId!);
+    expect(res.status, res.text.slice(0, 200)).toBe(200);
   });
 });
