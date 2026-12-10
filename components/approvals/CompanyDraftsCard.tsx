@@ -9,7 +9,7 @@ import { ApiClientError } from "@/lib/ui/api";
 import { draftsApi } from "@/lib/ui/api-m5";
 import { generateDraftAndWait, pendingDraftTask, resumeDraftTask } from "@/lib/ui/drafts-generate";
 import type { WaitingInfo } from "@/lib/ui/icp-generate";
-import { rewriteNeedsConfirm, shortDate, writeBlockedReason } from "@/lib/ui/approvals";
+import { rewriteNeedsConfirm, shortDate, writeBlockedReason, writeRoleReason } from "@/lib/ui/approvals";
 import { can } from "@/lib/ui/permissions";
 import { BentoCard } from "@/components/ui/bento/BentoCard";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -30,13 +30,41 @@ function failureText(e: unknown): string {
 }
 
 /**
+ * "Write a draft" or "Write again", the link to the queue, and the reason in words when the button is off. The button is dimmed (aria-disabled, so it
+ * stays focusable and a screen reader reads why), never hidden. `blocked` is the reason; `mayWrite` is false for a person who holds only the Reviewer role.
+ */
+export function WriteControls({ label, primary, blocked, mayWrite, mayDecide, onWrite }: { label: string; primary: boolean; blocked: string | null; mayWrite: boolean; mayDecide: boolean; onWrite: () => void }) {
+  const whyId = useId();
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Btn variant={primary ? "pri" : "sec"} aria-disabled={blocked !== null || undefined} aria-describedby={blocked ? whyId : undefined} onClick={onWrite}>
+          <FilePenLine aria-hidden className="size-4" />
+          {label}
+        </Btn>
+        <Link href="/approvals" className="inline-flex min-h-11 items-center text-sm font-semibold text-link underline underline-offset-[3px]">
+          Go to the approval queue
+        </Link>
+      </div>
+      {blocked ? (
+        <p id={whyId} className="m-0 text-[13px] leading-snug text-ink-muted">
+          {blocked}
+        </p>
+      ) : null}
+      {!mayDecide && mayWrite ? <p className="m-0 text-[13px] leading-snug text-ink-muted">You can write drafts and read them. Only a reviewer or admin can approve, edit, reject or copy one.</p> : null}
+    </div>
+  );
+}
+
+/**
  * The draft card of the company page (M5): the state of this company's draft, the versions, and "Write a draft" / "Write again".
  *
  * - Production answers one request (201). In development the AI step can wait for Claude Code (202): the card shows the waiting line and the task, and
  *   picks the task up again after a reload instead of starting a second draft.
  * - A draft that failed its checks twice comes back as NEEDS_RESOLUTION. The card says it needs a person; it is never described as ready.
- * - The button is dimmed with its reason in words when the company is not Researched, is on hold, or the newest version is approved or exported. The
- *   server decides every time (a refusal is a 409 with a plain reason and nothing is written), so this only saves a wasted click.
+ * - The button is dimmed with its reason in words when the person holds only the Reviewer role (writing is for a researcher or admin, PRD 5.2), the
+ *   company is not Researched or is on hold, or the newest version is approved or exported. The server decides every time (a refusal is a 403 or a 409
+ *   with a plain reason and nothing is written), so this only saves a wasted click.
  * - Nothing here approves, copies or sends. Reading and deciding happen on the approval page.
  */
 export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "id" | "name" | "status"> }) {
@@ -48,7 +76,6 @@ export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "i
   const [result, setResult] = useState<Pick<DraftView, "id" | "version" | "state"> | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const noticeRef = useRef<HTMLDivElement>(null);
-  const whyId = useId();
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -111,7 +138,9 @@ export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "i
   }
 
   const newest = list && list.length > 0 ? list[0] : null;
-  const blocked = list === null ? null : writeBlockedReason(company.status, newest?.state ?? null);
+  // Writing a draft is for a researcher or admin (PRD 5.2): the role reason comes first, then the company's and the draft's own state.
+  const roleBlock = me ? writeRoleReason(me.roles) : null;
+  const blocked = list === null ? null : (roleBlock ?? writeBlockedReason(company.status, newest?.state ?? null));
   const label = newest ? "Write again" : "Write a draft";
   const decides = can(me?.roles, "review");
 
@@ -184,25 +213,7 @@ export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "i
         </Banner>
       ) : null}
 
-      {list !== null && !loadError && !busy ? (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Btn variant={newest ? "sec" : "pri"} aria-disabled={blocked !== null || undefined} aria-describedby={blocked ? whyId : undefined} onClick={onWrite}>
-              <FilePenLine aria-hidden className="size-4" />
-              {label}
-            </Btn>
-            <Link href="/approvals" className="inline-flex min-h-11 items-center text-sm font-semibold text-link underline underline-offset-[3px]">
-              Go to the approval queue
-            </Link>
-          </div>
-          {blocked ? (
-            <p id={whyId} className="m-0 text-[13px] leading-snug text-ink-muted">
-              {blocked}
-            </p>
-          ) : null}
-          {!decides ? <p className="m-0 text-[13px] leading-snug text-ink-muted">You can write drafts and read them. Only a reviewer or admin can approve, edit, reject or copy one.</p> : null}
-        </div>
-      ) : null}
+      {list !== null && !loadError && !busy ? <WriteControls label={label} primary={!newest} blocked={blocked} mayWrite={!roleBlock} mayDecide={decides} onWrite={onWrite} /> : null}
 
       {list !== null && list.length > 1 ? (
         <ol aria-label="Earlier versions, newest first" className="m-0 flex list-none flex-col gap-1.5 p-0">

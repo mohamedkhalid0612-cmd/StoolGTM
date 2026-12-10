@@ -28,10 +28,12 @@ import {
   EditDraftInput,
   ExportDraftsInput,
   RejectDraftInput,
+  formatDraftFailure,
   type DraftEvidence,
   type DraftFlag,
   type DraftPermissions,
   type DraftQueueItem,
+  type DraftRule,
   type DraftSegmentView,
   type DraftView,
   type DraftWarning,
@@ -212,6 +214,8 @@ export function seedM5(db: MockDb, seed: string): void {
 export const CONSENT_REFUSAL = "Prior consent must be confirmed before you approve a draft for a company in Germany.";
 export const NEWER_VERSION = "A newer version exists. Open the newest version to work on it.";
 const ROLE_REFUSAL = (what: string) => `Only a reviewer or admin can ${what}.`;
+/** Writing a draft is for a researcher or admin (PRD 5.2): a person who holds only the Reviewer role is refused. */
+export const WRITE_REFUSAL = "Only a researcher or admin can write a draft.";
 
 const FAIL_STATES: Partial<Record<DraftState, string>> = {
   GENERATING: "This company already has a draft that is being written. Wait for it to finish.",
@@ -227,6 +231,7 @@ const FAIL_STATES: Partial<Record<DraftState, string>> = {
 // ---------------------------------------------------------------------------------------------------------------------
 
 interface EditFailure {
+  rule: DraftRule;
   segment: number;
   message: string;
 }
@@ -235,16 +240,16 @@ function checkEdit(input: EditDraftInput, snapshot: Map<string, DraftEvidence>):
   const out: EditFailure[] = [];
   input.segments.forEach((seg, i) => {
     const cited = seg.fact_ids.map((id) => snapshot.get(id));
-    if (cited.some((c) => !c)) out.push({ segment: i, message: "This sentence cites a source that is not part of this draft. You can only cite the sources shown beside it." });
+    if (cited.some((c) => !c)) out.push({ rule: "V1", segment: i, message: "This sentence cites a source that is not part of this draft. You can only cite the sources shown beside it." });
     const known = cited.flatMap((c) => (c ? [c] : []));
-    if (seg.type === "statement" && seg.fact_ids.length === 0) out.push({ segment: i, message: "This sentence says something about the company but cites no source. Choose its source, or turn it into a question." });
-    if (known.some((c) => c.label === "AI_HYPOTHESIS")) out.push({ segment: i, message: "This sentence cites an AI guess. A guess may only appear as a question." });
+    if (seg.type === "statement" && seg.fact_ids.length === 0) out.push({ rule: "V1", segment: i, message: "This sentence says something about the company but cites no source. Choose its source, or turn it into a question." });
+    if (known.some((c) => c.label === "AI_HYPOTHESIS")) out.push({ rule: "V4", segment: i, message: "This sentence cites an AI guess. A guess may only appear as a question." });
     if (seg.type === "statement" && known.length > 0) {
       const quotes = known.map((c) => `${c.snippet ?? ""} ${c.claim}`).join(" ");
       const numbers = seg.text.match(/\d+/g) ?? [];
-      if (numbers.some((n) => !new RegExp(`(^|\\D)${n}(\\D|$)`).test(quotes))) out.push({ segment: i, message: "A number in this sentence does not appear in the quote it cites." });
+      if (numbers.some((n) => !new RegExp(`(^|\\D)${n}(\\D|$)`).test(quotes))) out.push({ rule: "V3", segment: i, message: "A number in this sentence does not appear in the quote it cites." });
     }
-    if (/\S+@\S+\.\S+/.test(seg.text)) out.push({ segment: i, message: "An email address can't be added to the message." });
+    if (/\S+@\S+\.\S+/.test(seg.text)) out.push({ rule: "V5", segment: i, message: "An email address can't be added to the message." });
   });
   return out;
 }
@@ -267,6 +272,7 @@ const messageOf = (d: MockDraft) => d.segments.map((s) => s.text).join(" ");
 
 export function draftsHandlers(db: MockDb) {
   const isReviewer = () => db.roles.includes("admin") || db.roles.includes("reviewer");
+  const canWrite = () => db.roles.includes("admin") || db.roles.includes("researcher");
   const guard = (reviewerOnly: boolean, what: string) => {
     if (!db.signedIn) return fail(401, "UNAUTHENTICATED", "Your session has ended. Please sign in again.");
     if (!db.hasOrg) return fail(404, "ORG_NOT_FOUND", "You do not have an organization yet.");
@@ -396,6 +402,7 @@ export function draftsHandlers(db: MockDb) {
     http.post("*/api/drafts/generate", async ({ request }) => {
       const denied = guard(false, "write drafts");
       if (denied) return denied;
+      if (!canWrite()) return fail(403, "FORBIDDEN", WRITE_REFUSAL);
       const body = (await request.json().catch(() => ({}))) as { company_id?: unknown };
       const c = typeof body.company_id === "string" ? company(body.company_id) : undefined;
       if (!c) return notFound();
@@ -487,9 +494,14 @@ export function draftsHandlers(db: MockDb) {
       for (const seg of found.draft.segments) for (const ev of seg.evidence) snapshot.set(ev.fact_id, ev);
       const failures = checkEdit(parsed.data, snapshot);
       if (failures.length > 0) {
-        // Nothing is saved: the old version stays as it was.
+        // Nothing is saved: the old version stays as it was. Pinned shape: `fields` keyed `segments.<index>` (0-based), the value the failure
+        // line(s) from `formatDraftFailure` ("V3: ..."), several on one key joined by a space.
         const fields: Record<string, string> = {};
-        for (const f of failures) fields[`segments.${f.segment}`] ??= f.message;
+        for (const f of failures) {
+          const key = `segments.${f.segment}`;
+          const line = formatDraftFailure({ rule: f.rule, segment: f.segment, message: f.message });
+          fields[key] = fields[key] ? `${fields[key]} ${line}` : line;
+        }
         return fail(400, "VALIDATION_FAILED", "The new text did not pass our checks, so nothing was saved.", fields);
       }
       const next: MockDraft = {

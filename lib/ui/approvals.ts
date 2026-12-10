@@ -280,6 +280,14 @@ export function writeBlockedReason(companyStatus: string, newestState: DraftStat
   }
 }
 
+/** Why a person may not write a draft at all. PRD 5.2: researcher or admin; a person who holds only the Reviewer role may read and decide but gets a 403. */
+export const WRITE_ROLE_TEXT = "Only a researcher or admin can write a draft. You can read drafts and decide on them.";
+
+/** Null when the roles may write a draft. No roles at all (still loading) is "not yet known": the caller decides what to show then. */
+export function writeRoleReason(roles: readonly string[] | null | undefined): string | null {
+  return can(roles, "research") ? null : WRITE_ROLE_TEXT;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Words for each state, warning and failure
 // ---------------------------------------------------------------------------------------------------------------------
@@ -398,18 +406,22 @@ export interface Reason {
 }
 
 /**
- * The plain reasons of a refused edit (VALIDATION_FAILED). The contract fixes the code, not the shape of the reasons, so both are read: the
- * per-field messages (`segments.2`, `subject`) and the one-line message, which may hold several lines.
+ * The plain reasons of a refused edit (a 400 VALIDATION_FAILED, shape pinned in lib/contracts/draft.ts). `error.fields` is keyed `subject` or
+ * `segments.<index>` (0-based). Each value is the failure line or lines from `formatDraftFailure` ("V3: 120 does not appear in the quote."),
+ * several joined by a space. One reason is shown per line, without the rule code (the rule names are not words for a reviewer). A key that is not
+ * one of these (a form-level problem) keeps its text and has no place. With no fields at all the one-line message is the only reason.
  */
 export function reasonsFromError(message: string, fields: Readonly<Record<string, string>>): Reason[] {
   const out: Reason[] = [];
-  for (const [key, text] of Object.entries(fields)) {
-    const seg = /^segments?[._[]?(\d+)/i.exec(key);
-    out.push({ where: seg ? `Sentence ${Number(seg[1]) + 1}` : key === "subject" ? "Subject" : null, text });
+  for (const [key, value] of Object.entries(fields)) {
+    const seg = /^segments\.(\d+)(?:\.|$)/.exec(key);
+    const where = seg ? `Sentence ${Number(seg[1]) + 1}` : key === "subject" ? "Subject" : null;
+    for (const line of value.split(/\s+(?=V[1-6]: )/)) {
+      const text = line.replace(/^V[1-6]:\s*/, "").trim();
+      if (text) out.push({ where, text });
+    }
   }
-  if (out.length > 0) return out;
-  const lines = message.split(/\r?\n|;\s+/).map((s) => s.trim()).filter(Boolean);
-  return (lines.length > 0 ? lines : [message]).map((text) => ({ where: null, text }));
+  return out.length > 0 ? out : [{ where: null, text: message }];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

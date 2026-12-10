@@ -5,10 +5,10 @@ import { DRAFT_CSV_COLUMNS, DRAFT_FOOTER_REMINDER } from "@/lib/contracts/draft"
 import type { Role } from "@/lib/contracts/status";
 import { ApiClientError, setApiBaseUrl } from "./api";
 import { draftsApi } from "./api-m5";
-import { approveRequest } from "./approvals";
+import { approveRequest, reasonsFromError } from "./approvals";
 import { generateDraftAndWait, pendingDraftTask, resumeDraftTask } from "./drafts-generate";
 import { createHandlers } from "./mocks/handlers";
-import { CONSENT_REFUSAL, csvCell, NEWER_VERSION, seedM5 } from "./mocks/drafts";
+import { CONSENT_REFUSAL, csvCell, NEWER_VERSION, seedM5, WRITE_REFUSAL } from "./mocks/drafts";
 import { createMockDb } from "./mocks/state";
 
 const db = createMockDb({ signedIn: true });
@@ -182,7 +182,7 @@ describe("Approve, Germany and permissions (F5, F8)", () => {
   it("a Researcher gets 403 on every action and nothing changes", async () => {
     asResearcher();
     const id = (await newest("northwind")).id;
-    for (const act of [() => draftsApi.approve(id), () => draftsApi.reject(id, { reason: "Not good enough." }), () => draftsApi.revoke(id), () => draftsApi.copy(id, "email"), () => draftsApi.exportCsv([id]), () => draftsApi.edit({ id, company_id: company("northwind").id }, { subject: "x", segments: [{ type: "question", text: "Hello?", fact_ids: [] }] })]) {
+    for (const act of [() => draftsApi.approve(id), () => draftsApi.reject(id, { reason: "Not good enough." }), () => draftsApi.revoke(id), () => draftsApi.copy(id, "email"), () => draftsApi.exportCsv([id]), () => draftsApi.edit(id, { subject: "x", segments: [{ type: "question", text: "Hello?", fact_ids: [] }] })]) {
       const e = await failure(act());
       expect([e.status, e.code]).toEqual([403, "FORBIDDEN"]);
     }
@@ -222,7 +222,7 @@ describe("Edit makes a new version; a failed edit saves nothing", () => {
   it("saves a new version and keeps the old one as history", async () => {
     const { v, segments } = await base();
     segments[2] = { type: "question", text: "Is the new depot changing your plans for next year?", fact_ids: [] };
-    const next = await draftsApi.edit(v, { subject: "A question about Leeds", segments });
+    const next = await draftsApi.edit(v.id, { subject: "A question about Leeds", segments });
     expect(next.version).toBe(3);
     expect(next.state).toBe("DRAFT_READY");
     expect(next.subject).toBe("A question about Leeds");
@@ -233,21 +233,42 @@ describe("Edit makes a new version; a failed edit saves nothing", () => {
   it("a statement without a source is refused with the plain reason for that sentence, and nothing is saved", async () => {
     const { v, segments } = await base();
     segments[0] = { type: "statement", text: "You are the biggest depot operator in the north.", fact_ids: [] };
-    const e = await failure(draftsApi.edit(v, { subject: v.subject, segments }));
+    const e = await failure(draftsApi.edit(v.id, { subject: v.subject, segments }));
     expect([e.status, e.code]).toEqual([400, "VALIDATION_FAILED"]);
     expect(Object.keys(e.fields)).toEqual(["segments.0"]);
-    expect(e.fields["segments.0"]).toMatch(/cites no source/);
+    expect(e.fields["segments.0"]).toMatch(/^V1: .*cites no source/);
     expect((await versions("northwind")).map((x) => x.version)).toEqual([2, 1]);
     expect((await draftsApi.getDraft(v.id)).state).toBe("DRAFT_READY");
   });
 
   it("a number that is not in the quote is refused; a guess cited as a fact is refused; an email address is refused", async () => {
     const { v, segments } = await base();
-    const bad = (i: number, text: string, fact_ids: string[]) => failure(draftsApi.edit(v, { subject: v.subject, segments: segments.map((s, j) => (j === i ? { type: "statement" as const, text, fact_ids } : s)) }));
+    const bad = (i: number, text: string, fact_ids: string[]) => failure(draftsApi.edit(v.id, { subject: v.subject, segments: segments.map((s, j) => (j === i ? { type: "statement" as const, text, fact_ids } : s)) }));
     const first = segments[0].fact_ids;
-    expect((await bad(0, "You are opening 47 new depots early next year.", first)).fields["segments.0"]).toMatch(/number/i);
-    expect((await bad(1, "Write to hr@northwind.example about your careers page.", segments[1].fact_ids)).fields["segments.1"]).toMatch(/email/i);
+    expect((await bad(0, "You are opening 47 new depots early next year.", first)).fields["segments.0"]).toMatch(/^V3: .*number/i);
+    expect((await bad(1, "Write to hr@northwind.example about your careers page.", segments[1].fact_ids)).fields["segments.1"]).toMatch(/^V5: .*email/i);
     expect((await versions("northwind")).map((x) => x.version)).toEqual([2, 1]);
+  });
+
+  it("the pinned shape: the failure lines of one sentence share its key, joined by a space, in the contract's 'V<n>: message' format", async () => {
+    const { v, segments } = await base();
+    // One sentence that fails twice: a number that is not in its quote (V3) and an email address (V5).
+    segments[0] = { type: "statement", text: "You are opening 47 new depots and write to hr@northwind.example.", fact_ids: segments[0].fact_ids };
+    const e = await failure(draftsApi.edit(v.id, { subject: v.subject, segments }));
+    expect(Object.keys(e.fields)).toEqual(["segments.0"]);
+    expect(e.fields["segments.0"]).toMatch(/^V3: [\s\S]*number[\s\S]* V5: [\s\S]*email/i);
+    const reasons = reasonsFromError(e.message, e.fields);
+    expect(reasons.map((r) => r.where)).toEqual(["Sentence 1", "Sentence 1"]);
+    expect(reasons.every((r) => !/^V\d:/.test(r.text))).toBe(true);
+  });
+
+  it("an answer that is not the new version (a DraftView) is an unexpected response, not a guess; extra fields in a good answer are ignored", async () => {
+    const { v, segments } = await base();
+    const good = await draftsApi.getDraft(v.id);
+    server.use(http.put("*/api/drafts/:id", () => HttpResponse.json({ ok: true })));
+    expect((await failure(draftsApi.edit(v.id, { subject: v.subject, segments }))).code).toBe("INVALID_RESPONSE");
+    server.use(http.put("*/api/drafts/:id", () => HttpResponse.json({ ...good, version: 3, something_new_on_the_server: 1 })));
+    expect((await draftsApi.edit(v.id, { subject: v.subject, segments })).version).toBe(3);
   });
 });
 
@@ -315,9 +336,28 @@ describe("Export CSV", () => {
     expect(csvCell("a, b")).toBe('"a, b"');
   });
 
-  it("reads a JSON answer as well as a CSV one", async () => {
-    server.use(http.post("*/api/drafts/export", () => HttpResponse.json({ csv: "company\nAcme", filename: "x.csv" })));
-    expect(await draftsApi.exportCsv(["00000000-0000-4000-8000-000000000007"])).toEqual({ csv: "company\nAcme", filename: "x.csv" });
+  it("the answer is the CSV text itself: the file name comes from Content-Disposition, with a plain default when it is missing", async () => {
+    const id = "00000000-0000-4000-8000-000000000007";
+    server.use(http.post("*/api/drafts/export", () => new HttpResponse("company\nAcme", { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="stoolgtm-drafts.csv"' } })));
+    expect(await draftsApi.exportCsv([id])).toEqual({ csv: "company\nAcme", filename: "stoolgtm-drafts.csv" });
+    server.use(http.post("*/api/drafts/export", () => new HttpResponse("company\nAcme", { headers: { "Content-Type": "text/csv" } })));
+    expect(await draftsApi.exportCsv([id])).toEqual({ csv: "company\nAcme", filename: "drafts.csv" });
+  });
+
+  it("an empty body is an unexpected response, not an empty file", async () => {
+    server.use(http.post("*/api/drafts/export", () => new HttpResponse("", { headers: { "Content-Type": "text/csv" } })));
+    expect((await failure(draftsApi.exportCsv(["00000000-0000-4000-8000-000000000007"]))).code).toBe("INVALID_RESPONSE");
+  });
+});
+
+describe("approve, reject and revoke answer with the updated draft", () => {
+  it("an answer that is not a DraftView is an unexpected response; extra fields are ignored", async () => {
+    const id = (await newest("northwind")).id;
+    const good = await draftsApi.getDraft(id);
+    server.use(http.post("*/api/drafts/:id/approve", () => HttpResponse.json({ ok: true })));
+    expect((await failure(draftsApi.approve(id))).code).toBe("INVALID_RESPONSE");
+    server.use(http.post("*/api/drafts/:id/reject", () => HttpResponse.json({ ...good, state: "REJECTED", rejection_reason: "Too general.", something_new_on_the_server: 1 })));
+    expect((await draftsApi.reject(id, { reason: "Too general." })).state).toBe("REJECTED");
   });
 });
 
@@ -347,6 +387,20 @@ describe("the company page: the draft list and 'Write a draft'", () => {
     const second = await generateDraftAndWait(company("oakmere").id);
     expect(second.version).toBe(2);
     expect((await versions("oakmere")).map((v) => v.version)).toEqual([2, 1]);
+  });
+
+  it("writing is for a Researcher or Admin (PRD 5.2): a person who holds only the Reviewer role gets 403 and nothing is written", async () => {
+    asReviewer();
+    const c = company("oakmere");
+    const e = await failure(draftsApi.generate(c.id));
+    expect([e.status, e.code, e.message]).toEqual([403, "FORBIDDEN", WRITE_REFUSAL]);
+    db.roles = ["admin"];
+    expect(await versions("oakmere")).toEqual([]);
+    for (const roles of [["researcher"], ["admin"], ["reviewer", "researcher"]] as Role[][]) {
+      db.roles = roles;
+      db.drafts = db.drafts.filter((d) => d.company_id !== c.id);
+      expect(await draftsApi.generate(c.id)).toMatchObject({ state: "DRAFT_READY" });
+    }
   });
 
   it("is refused with a plain reason, and nothing is written, when the newest version is approved or exported", async () => {

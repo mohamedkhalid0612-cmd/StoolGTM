@@ -22,6 +22,8 @@ Sample drafts in the seed (`lib/ui/mocks/drafts.ts`): Northwind (clean, version 
 | `approval-decision-buttons-375` | Reject, Edit, Approve stacked on a phone, with the key hints R, E, A |
 | `edit-form-1280` | Edit form: subject, one row per sentence (kind, text, the facts it may cite), "Saving makes version 3 and checks it again" |
 | `edit-failed-nothing-saved-1280` | An edit with a number that is not in the quote: "Your changes were not saved", the plain reason, version 2 still current |
+| `edit-failed-two-reasons-1280` | After the contract was pinned (2026-12-10): one sentence with two failures shows two plain lines, "Sentence 1: A number in this sentence does not appear in the quote it cites." and "Sentence 1: An email address can't be added to the message."; the rule codes ("V3:", "V5:") the server sends are not shown; version 2 is still current |
+| `company-card-reviewer-only-write-off-1280` | Company page as a person who holds only the Reviewer role: "Write a draft" is off and the reason is under it: "Only a researcher or admin can write a draft. You can read drafts and decide on them." (PRD 5.2) |
 | `approval-researcher-view-only-german-1280` | Researcher: "View only" banner, Reject, Edit and Approve off with the reason, consent box off |
 | `company-card-no-draft-researcher-1280` | Company page card "Draft message" with no draft yet, as a Researcher (may write, may not decide) |
 | `company-card-waiting-for-ai-1280` | After "Write a draft" on Marlow (202 answer): "Waiting for the AI step", the development hint and the task id |
@@ -33,6 +35,7 @@ Sample drafts in the seed (`lib/ui/mocks/drafts.ts`): Northwind (clean, version 
 - Keys `E`, `K`, `R` and `A` worked on the approval view; `K` moved to the previous draft in the queue order. That the keys do nothing while typing in a field, with Ctrl, Meta or Alt held, or while a dialog is open is covered by the unit tests of the shortcut rule, not by a browser run.
 - Dunmore showed "You asked for this draft" (self-approval, F8) and "The company was researched again after this draft was written".
 - Brightfield (approved) on the company page: "Write again" is off and the reason is shown.
+- As a Reviewer-only person, clicking the dimmed "Write a draft" on Oakmere did nothing: no request, no waiting state, the company still had 0 drafts.
 - 375 px: no horizontal page scroll on the queue and on the Lumen approval view (`scrollWidth` equal to the width, no element wider than the screen).
 - Buttons found on the approval view: Reject, Edit, Approve, Revoke approval, Copy email, Copy for LinkedIn, Export CSV, version links. There is no send button and no bulk button anywhere.
 
@@ -41,5 +44,5 @@ Sample drafts in the seed (`lib/ui/mocks/drafts.ts`): Northwind (clean, version 
 - No axe run for these screens (the M4 evidence had one); no real screen reader test.
 - Error state of the queue is covered by the markup test, not by a picture.
 - Not every state at every width: 768 and 375 have the queue, the Germany draft and the warning; the other states are at 1280.
-- Real routes (`/api/drafts/**`) were not used: they are built in parallel by WS-BE. Mock shapes follow `lib/contracts/draft.ts`; where the contract is silent the UI reads defensively (see the hand-over report).
+- Real routes (`/api/drafts/**`) were not used: they are built in parallel by WS-BE. Mock shapes follow `lib/contracts/draft.ts` as pinned in coordinator commit 58798ca (answers, CSV body, failed-edit fields, `counts.warnings`); whether the real routes match is not checked here.
 - The orange "Insight" pill is the Next.js dev overlay. The browser console shows a Next dev error "Could not validate that a segment in your UI has instant navigation" (dropped segment `app/(ui)/(protected)/(app)/layout.tsx`); it appears on the old `/companies/[id]` page as well, so it does not come from the M5 code.

@@ -72,7 +72,7 @@ export function EditForm({ view, onCancel, onSaved, onConflict }: { view: DraftV
     }
     setSaving(true);
     try {
-      onSaved(await draftsApi.edit(view, input));
+      onSaved(await draftsApi.edit(view.id, input));
     } catch (e) {
       if (e instanceof ApiClientError && e.status === 409) {
         onConflict(e.message);

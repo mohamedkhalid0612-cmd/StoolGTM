@@ -3,12 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DRAFT_CONSENT_TEXT, DRAFT_FOOTER_REMINDER, type DraftQueue, type DraftQueueItem, type DraftSegmentView, type DraftView } from "@/lib/contracts/draft";
 import type { MeResponse } from "@/lib/contracts/org";
 import type { Role } from "@/lib/contracts/status";
-import { groupEvidence, highlighted, type ActiveLink } from "@/lib/ui/approvals";
+import { groupEvidence, highlighted, WRITE_ROLE_TEXT, writeRoleReason, type ActiveLink } from "@/lib/ui/approvals";
 import { can } from "@/lib/ui/permissions";
 import { navFor } from "@/components/shell/nav";
 import { SessionContext, type Session } from "@/components/shell/SessionProvider";
 import { ApprovalsView, FilterBar, Flags, QueueBody, QueueCards, QueueTable } from "./ApprovalsView";
 import { ApprovalView } from "./ApprovalView";
+import { WriteControls } from "./CompanyDraftsCard";
 import { ConsentBox } from "./ConsentBox";
 import { DecisionPanel } from "./DecisionPanel";
 import { DraftWaiting } from "./DraftWaiting";
@@ -470,6 +471,40 @@ describe("the approval page, states and chrome", () => {
     expect(waiting).toContain("process the pending AI tasks");
     expect(waiting).toContain("task-123");
     expect(waiting).toContain("Sentence 2 had no source.");
+  });
+});
+
+describe("'Write a draft' is for a Researcher or Admin (PRD 5.2)", () => {
+  /** What the card shows for a person with these roles, when the company and the draft would allow writing. */
+  const controls = (roles: Role[], stateReason: string | null = null) => {
+    const roleReason = writeRoleReason(roles);
+    return renderToStaticMarkup(<WriteControls label="Write a draft" primary blocked={roleReason ?? stateReason} mayWrite={!roleReason} mayDecide={can(roles, "review")} onWrite={noop} />);
+  };
+
+  it("a person who holds only the Reviewer role sees the button off, with the reason in words that the button points to", () => {
+    const html = controls(["reviewer"]);
+    expect(disabled(html, "Write a draft")).toBe(true);
+    const id = /aria-describedby="([^"]+)"/.exec(button(html, "Write a draft"))?.[1];
+    expect(id).toBeTruthy();
+    expect(html).toContain(`id="${id}"`);
+    expect(words(html)).toContain(WRITE_ROLE_TEXT);
+    expect(words(html)).not.toContain("You can write drafts and read them");
+  });
+
+  it("a Researcher and an Admin may write; the Researcher is also told what they cannot decide", () => {
+    for (const roles of [["researcher"], ["admin"], ["reviewer", "researcher"]] as Role[][]) expect(disabled(controls(roles), "Write a draft")).toBe(false);
+    expect(words(controls(["researcher"]))).toContain("You can write drafts and read them. Only a reviewer or admin can approve, edit, reject or copy one.");
+    expect(words(controls(["admin"]))).not.toContain("Only a reviewer or admin can approve");
+  });
+
+  it("the company's own reason still shows for someone who may write, and the role reason comes first for someone who may not", () => {
+    expect(words(controls(["admin"], "This company is on hold. Release the hold before writing a draft."))).toContain("on hold");
+    expect(words(controls(["reviewer"], "This company is on hold."))).toContain(WRITE_ROLE_TEXT);
+    expect(words(controls(["reviewer"], "This company is on hold."))).not.toContain("on hold");
+  });
+
+  it("there is still no send button or bulk button next to it", () => {
+    for (const roles of [["admin"], ["reviewer"], ["researcher"]] as Role[][]) expect(controls(roles)).not.toMatch(/\bsend\b|approve all|bulk/i);
   });
 });
 

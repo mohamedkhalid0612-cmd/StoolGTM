@@ -35,6 +35,8 @@ import {
   warningNotes,
   whyOff,
   writeBlockedReason,
+  writeRoleReason,
+  WRITE_ROLE_TEXT,
 } from "./approvals";
 
 const OFF = { approve: false, reject: false, edit: false, revoke: false, copy: false, export: false };
@@ -261,6 +263,13 @@ describe("the company page: when 'Write a draft' is off", () => {
     for (const s of ["GENERATING", "VALIDATING", "REGENERATING", "EDITED"] as const) expect(writeBlockedReason("RESEARCHED", s)).toMatch(/being written or checked/);
   });
 
+  it("is for a researcher or admin (PRD 5.2): a person who holds only the Reviewer role is told so, and a person with both roles may write", () => {
+    expect(writeRoleReason(["reviewer"])).toBe(WRITE_ROLE_TEXT);
+    expect(WRITE_ROLE_TEXT).toMatch(/^Only a researcher or admin can write a draft\./);
+    for (const roles of [["researcher"], ["admin"], ["reviewer", "researcher"], ["reviewer", "admin"]]) expect(writeRoleReason(roles)).toBeNull();
+    expect(writeRoleReason([])).toBe(WRITE_ROLE_TEXT); // no roles grant nothing; the card only asks once the session is loaded
+  });
+
   it("asks before replacing a version somebody could still approve", () => {
     expect(rewriteNeedsConfirm("DRAFT_READY")).toBe(true);
     expect(rewriteNeedsConfirm("REVOKED")).toBe(true);
@@ -358,19 +367,22 @@ describe("why a draft failed its checks, and why an edit was refused", () => {
     expect(failureLines(null)).toEqual([]);
   });
 
-  it("reads the plain reasons from the fields, whatever the key looks like, and from the message when there are none", () => {
-    expect(reasonsFromError("x", { "segments.2": "Cites no source.", subject: "Too long.", other: "Hmm." })).toEqual([
+  it("reads the pinned fields: `subject` and `segments.<index>`, one reason per failure line, without the rule code", () => {
+    expect(reasonsFromError("x", { "segments.2": "V1: Cites no source.", subject: "V3: A name is not in the quote." })).toEqual([
       { where: "Sentence 3", text: "Cites no source." },
-      { where: "Subject", text: "Too long." },
-      { where: null, text: "Hmm." },
+      { where: "Subject", text: "A name is not in the quote." },
     ]);
-    expect(reasonsFromError("x", { "segments[0].text": "Empty." })[0].where).toBe("Sentence 1");
-    expect(reasonsFromError("First problem.\nSecond problem; third problem", {})).toEqual([
-      { where: null, text: "First problem." },
-      { where: null, text: "Second problem" },
-      { where: null, text: "third problem" },
+    // several failures on one key are joined by a space
+    expect(reasonsFromError("x", { "segments.0": "V3: 120 does not appear in the quote. V4: A guess is stated as a fact." })).toEqual([
+      { where: "Sentence 1", text: "120 does not appear in the quote." },
+      { where: "Sentence 1", text: "A guess is stated as a fact." },
     ]);
-    expect(reasonsFromError("Only one.", {})).toEqual([{ where: null, text: "Only one." }]);
+  });
+
+  it("keeps a plain message that holds no rule code, tolerates a zod path and an unknown key, and falls back to the one-line message", () => {
+    expect(reasonsFromError("x", { "segments.1.text": "Write at least one character." })).toEqual([{ where: "Sentence 2", text: "Write at least one character." }]);
+    expect(reasonsFromError("x", { other: "Hmm." })).toEqual([{ where: null, text: "Hmm." }]);
+    expect(reasonsFromError("Nothing was saved.", {})).toEqual([{ where: null, text: "Nothing was saved." }]);
   });
 });
 
