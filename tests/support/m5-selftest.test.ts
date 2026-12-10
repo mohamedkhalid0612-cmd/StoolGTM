@@ -16,7 +16,7 @@ import {
   editedSegments, prdFacts, type CaseIds, type FactKey,
 } from "../fixtures/drafts";
 import {
-  EMAIL_IN, M5, bulkRouteProblems, draftRouteMethodProblems, exportedMethods, listApiRouteFiles, csvOf, csvRows, csvTable, draftTexts, expectRuleFailure, failuresOf, followedInstruction, formulaCells, inOrder, listApiRoutes, logLeakProblems, m5SkipReason,
+  EMAIL_IN, M5, bulkRouteProblems, draftRouteMethodProblems, exportedMethods, listApiRouteFiles, csvOf, csvRows, csvTable, draftTexts, expectRuleFailure, failuresOf, followedInstruction, formulaCells, inOrder, listApiRoutes, logLeakProblems, m5SkipReason, notesReferenceProblems,
   monthsIn, namesIn, numbersIn, oracleValidate, resultClaims, sendRouteProblems, sentAssignmentProblems, sentTransitionProblems, sigWords, textLeaks, toolsProblems, uniqueDomain,
   type OracleContext, type OracleFact,
 } from "./m5";
@@ -385,6 +385,15 @@ describe("QA-SELF-44b draft route methods: an extra method or an unexpected draf
 
   it("the route tree of this checkout has no problem (vacuously true before the draft routes are merged)", () => {
     expect(draftRouteMethodProblems(listApiRouteFiles())).toEqual([]);
+  });
+
+  it("a source line that reads the company notes is flagged; a comment, a test and other words are not", () => {
+    const file = (p: string, text: string) => [{ path: p, text }];
+    expect(notesReferenceProblems(file("lib/server/draft-service.ts", "const c = await db.select(\"id, name, notes\");"))).toHaveLength(1);
+    expect(notesReferenceProblems(file("lib/ai/draft.ts", "const input = { company: { id, name }, notes: company.notes };"))).toHaveLength(1);
+    expect(notesReferenceProblems(file("lib/ai/draft.ts", "// the company notes are never part of the input\nconst x = 1; /* notes */"))).toEqual([]);
+    expect(notesReferenceProblems(file("lib/ai/draft.test.ts", "expect(input).not.toHaveProperty(\"notes\");"))).toEqual([]);
+    expect(notesReferenceProblems(file("lib/server/draft-service.ts", "const note = hold.note; const annotations = 1;"))).toEqual([]);
   });
 
   it("a log call that carries draft text is flagged; ids, states, codes and words inside the message are not", () => {

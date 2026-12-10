@@ -798,6 +798,22 @@ export function draftSourceFiles(): { path: string; text: string }[] {
 }
 
 /**
+ * Source lines of the draft feature that read a company's free-text notes (AC23: a note is data, never part of the draft input). Strings count (a
+ * `select("id, notes")` is exactly the leak); comments and tests do not. A finding is a line to look at, not always a bug.
+ */
+export function notesReferenceProblems(files: readonly { path: string; text: string }[]): string[] {
+  const out: string[] = [];
+  for (const f of files) {
+    if (/\.test\.tsx?$/.test(f.path)) continue;
+    f.text.split(/\r?\n/).forEach((line, i) => {
+      const code = line.replace(/\/\/.*$/, "").replace(/\/\*.*?\*\//g, "");
+      if (/\bnotes\b/.test(code)) out.push(`${f.path}:${i + 1}: refers to company notes`);
+    });
+  }
+  return out;
+}
+
+/**
  * Logging calls in the draft sources that put draft text into a log line (no draft text in logs, decision 15). A call is read up to its closing
  * `);` (at most six lines). A log line may carry ids, counts, states and error codes, never the subject, a segment, a quote or a request body.
  * Words inside string literals do not count: only the values that are logged.
