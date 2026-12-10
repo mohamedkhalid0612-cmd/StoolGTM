@@ -1,13 +1,15 @@
 /**
  * M5-AC25: S17, a hypothesis stated as a fact (US12). PRD v2.2 §13.10.   Plan: T-M5-A03.   Requirements: FR-DRF-3, FR-DRF-4, rule V4.
- * Given the S17 company (mock fixture vantage.example) whose mock draft states an AI_HYPOTHESIS as a fact ("... is struggling with late deliveries ..."):
+ * Given the S17 company (mock fixture vantage.example) whose mock draft states an AI_HYPOTHESIS as a fact ("You are struggling with delivery times during expansion."):
  * the validator fails the draft (V4), the draft is written again ONCE, fails again, and ends NEEDS_RESOLUTION. It is never shown as ready, never in
  * the approval queue, cannot be approved, and there are exactly two DRAFT_INVALID rows (and no DRAFT_VALID).   Log: DRAFT_INVALID x2.
  *
  * Live, route level, mock draft AI. Skipped until M5_READY=1.
- * ASSUMPTIONS (listed in the README): the mock fails V4 on BOTH attempts for the S17 domain (M5.hypothesis); the company has the AI_HYPOTHESIS
- * finding the mock repeats, seeded with the PRD wording; and the refused draft is ONE row (the second attempt replaces the first), so the check is
- * "the newest row is NEEDS_RESOLUTION and none is ready", not an exact row count.
+ * Mock (confirmed by WS-AI, lib/ai/draft-mock.ts): the S17 domain (M5.hypothesis) gets the same bad draft on BOTH attempts, built on the hard-coded
+ * hypothesis "May be struggling with delivery times during expansion", which the mock never sees in the input. So the company is seeded with exactly
+ * that AI_HYPOTHESIS (S17_HYPOTHESIS): rule V4 finds the overlap in the validator's own comparison of the draft with the company's findings.
+ * ASSUMPTION (listed in the README): the refused draft is ONE row (the second attempt replaces the first), so the check is "the newest row is
+ * NEEDS_RESOLUTION and none is ready", not an exact row count.
  *
  * Test name -> requirement / test ID
  *   "M5-AC25: the draft ends NEEDS_RESOLUTION ..."   AC25  FR-DRF-4
@@ -22,6 +24,7 @@ import {
   M5, approveRaw, copyRaw, countAction, dbDraftsOf, exportRaw, expectPlainError, generateDraft, getCompanyDrafts, getDraft, getQueue, m5AuditRows, m5SkipReason, makeM5World, rejectRaw,
   revokeRaw, rowsFor, seedScenario, textLeaks, DEFAULT_KEYS, type M5World, type Scenario,
 } from "../support/m5";
+import { S17_HYPOTHESIS, prdFacts } from "../fixtures/drafts";
 import type { DraftView } from "../../lib/contracts/draft";
 
 const skip = m5SkipReason(true);
@@ -36,7 +39,10 @@ describe.skipIf(!!skip)("M5-AC25: S17 fails the validator twice and ends NEEDS_R
   beforeAll(async () => {
     h = createHarness(live!, { appBase });
     w = await makeM5World(h, "m5ac25");
-    s = await seedScenario(w, { domain: M5.hypothesis, name: "Vantage Freight Ltd", keys: [...DEFAULT_KEYS, "hypothesis"] });
+    s = await seedScenario(w, {
+      domain: M5.hypothesis, name: "Vantage Freight Ltd", keys: [...DEFAULT_KEYS, "hypothesis"],
+      override: { hypothesis: { ...prdFacts().hypothesis, claim: S17_HYPOTHESIS } },
+    });
     view = await generateDraft(w.researcher, s.companyId);
   }, 300_000);
   afterAll(async () => { await h?.cleanup(); }, 120_000);

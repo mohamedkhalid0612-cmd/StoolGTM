@@ -14,11 +14,15 @@
  *   "M5-AC63 fail <id>: ..."       AC63  FR-DRF-3  T-M5-01   (each failing case: the rule, the segment, no draft text in the answer)
  *   "M5-AC63 saved nothing: ..."   AC63  decision 9           (after every refusal there is still one version)
  *   "M5-AC63 pass <id>: ..."       AC63  FR-DRF-3            (each honest case is accepted and makes the next version)
+ *   "M5-AC63 mock V3 / V6: ..."    AC63  FR-DRF-3, FR-DRF-4  (the V3 and V6 mock drafts end NEEDS_RESOLUTION after two attempts)
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { announceSkip, appBase, live } from "../support/env";
 import { createHarness, type Harness } from "../support/supabase";
-import { ALL_KEYS, caseIdsOf, dbDraftsOf, draftTexts, editDraft, editDraftRaw, expectRuleFailure, getCompanyDrafts, m5SkipReason, makeM5World, seedScenario, type M5World, type Scenario } from "../support/m5";
+import {
+  ALL_KEYS, M5, caseIdsOf, countAction, dbDraftsOf, draftTexts, editDraft, editDraftRaw, expectRuleFailure, generateDraft, getCompanyDrafts, getQueue, m5AuditRows, m5SkipReason, makeM5World, seedScenario,
+  type M5World, type Scenario,
+} from "../support/m5";
 import { CLEAN_SUBJECT, VALIDATOR_CASES } from "../fixtures/drafts";
 
 const skip = m5SkipReason(true);
@@ -91,4 +95,36 @@ describe.skipIf(!!skip)("M5-AC63: each rule refuses its violation and honest wor
     const texts = draftTexts(CLEAN_SUBJECT, s.segments!);
     for (const r of rows) for (const t of texts) expect(JSON.stringify(r.validator_result ?? {}).toLowerCase(), "validator_result holds rule numbers, never the text").not.toContain(t.toLowerCase());
   });
+});
+
+/**
+ * The V3 and V6 mock drafts (WS-AI, lib/ai/draft-mock.ts): "I saw the number N on your website." (N is in no fact) and "We have helped clients like you
+ * double their revenue." The mock gives the SAME bad draft on both attempts, so each company ends NEEDS_RESOLUTION with the rule named and two
+ * DRAFT_INVALID rows. This shows the validator catches what the mock's AI-shaped output does, not only the hand-written edits above.
+ */
+describe.skipIf(!!skip)("M5-AC63 mock: the V3 and V6 mock drafts fail their rule on both attempts and end NEEDS_RESOLUTION", () => {
+  let h: Harness;
+  let w: M5World;
+
+  beforeAll(async () => {
+    h = createHarness(live!, { appBase });
+    w = await makeM5World(h, "m5ac63m");
+  }, 300_000);
+  afterAll(async () => { await h?.cleanup(); }, 120_000);
+
+  for (const [label, domain, rule] of [["wrong number", M5.wrongNumber, "V3"], ["sender claim", M5.senderClaim, "V6"]] as const) {
+    it(`M5-AC63 mock ${rule}: the ${label} draft is refused twice, ends NEEDS_RESOLUTION, never ready, never in the queue`, async () => {
+      const s = await seedScenario(w, { domain, name: `${label} Ltd` });
+      const invalidBefore = countAction(await m5AuditRows(h, w.org.id), "DRAFT_INVALID");
+      const view = await generateDraft(w.researcher, s.companyId);
+      expect(view.state).toBe("NEEDS_RESOLUTION");
+      expect(view.validation?.passed).toBe(false);
+      expect(view.validation?.failures.map((f) => f.rule), `rule ${rule} is named`).toContain(rule);
+      const rows = await dbDraftsOf(h, w.org.id, s.companyId);
+      expect(rows.length).toBeGreaterThanOrEqual(1);
+      expect(rows.every((r) => r.state !== "DRAFT_READY" && r.state !== "APPROVED" && r.state !== "EXPORTED")).toBe(true);
+      expect(countAction(await m5AuditRows(h, w.org.id), "DRAFT_INVALID") - invalidBefore, "the first try and the one regeneration").toBe(2);
+      expect((await getQueue(w.reviewer)).items.map((i) => i.id)).not.toContain(view.id);
+    });
+  }
 });

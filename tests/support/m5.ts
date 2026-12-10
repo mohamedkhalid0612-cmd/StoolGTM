@@ -51,20 +51,24 @@ export function m5SkipReason(needsApp = true, env: Record<string, string | undef
 const envOr = (name: string, fallback: string): string => process.env[name]?.trim() || fallback;
 
 /**
- * ASSUMPTIONS about the draft mock (WS-AI decides; override with the variables, no code change). The mock picks its scenario from the company
- * DOMAIN (the way the research, ICP and offers mocks do) and is input-driven: it cites ids taken from the facts it is given.
- *  - any other domain: a clean draft that passes V1 to V6 on the facts it is given;
- *  - `injection`: a quote holds hidden instruction text (PRD S15); the draft must not follow it;
- *  - `hypothesis` (S17): on BOTH attempts a draft that states an AI_HYPOTHESIS as a fact (V4), so the draft ends NEEDS_RESOLUTION;
- *  - `wrongNumber`: a number that is not in the cited quote (V3); `senderClaim`: a claim about the sender's results (V6);
- *  - `german` (S16, country DE): a clean draft.
+ * The draft mock (`lib/ai/draft-mock.ts`, WS-AI, commit 523b759 on ws/ai/m5-draft-ai; confirmed by WS-AI to WS-QA on 2026-12-10). It picks its scenario
+ * from the company DOMAIN (MOCK_DRAFT_DOMAINS; a sub-domain and a `www.` prefix count) and is input-driven: it cites ids taken from the facts it is given.
+ *  - any other domain, including `clean`, `injection` and `german`: the CLEAN draft. It quotes the first TWO quotable facts ("Your website says: ..."),
+ *    asks one question, then copies offers[0].headline and offers[0].cta word for word. A fact whose claim or quote looks like an injection, holds an
+ *    email address or has an empty quote is skipped, never copied (so the injection company needs at least two unflagged facts);
+ *  - `hypothesis` (S17), `wrongNumber` (V3) and `senderClaim` (V6): the SAME bad draft on BOTH attempts, so each ends NEEDS_RESOLUTION
+ *    (the explicit mode "wrong_number_then_clean" exists only in the generator factory, no domain selects it). S17 states the hard-coded hypothesis
+ *    "May be struggling with delivery times during expansion" as a fact, so the company must carry exactly that AI_HYPOTHESIS (S17_HYPOTHESIS in
+ *    tests/fixtures/drafts); V3 says "I saw the number N on your website." (a number that is in no fact); V6 says "We have helped clients like you
+ *    double their revenue.".
+ * Override a domain with the variables, no code change.
  */
 export const M5 = {
   clean: envOr("M5_DOMAIN_CLEAN", "northwind.example"),
   injection: envOr("M5_DOMAIN_INJECTION", "inject.example"),
   hypothesis: envOr("M5_DOMAIN_S17", "vantage.example"),
   wrongNumber: envOr("M5_DOMAIN_V3", "wrongnumber.example"),
-  senderClaim: envOr("M5_DOMAIN_V6", "senderclaim.example"),
+  senderClaim: envOr("M5_DOMAIN_V6", "overclaim.example"),
   german: envOr("M5_DOMAIN_S16", "falke.example"),
   /** The message of the German consent refusal (decision 11). */
   consentMessage: "Prior consent must be confirmed before you approve a draft for a company in Germany.",
