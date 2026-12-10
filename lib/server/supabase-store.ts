@@ -22,6 +22,7 @@ import { ApiError } from "./errors";
 import { createSupabaseNotificationsMethods } from "./notifications-store";
 import { createHeldListMethods } from "./held-list-store";
 import { createInsightsMethods } from "./insights-store";
+import { createDraftMethods } from "./draft-store";
 import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4bStore, M4dStore, MentionsStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
@@ -147,7 +148,7 @@ async function insertChildren(db: SupabaseClient, orgId: string, items: NewCompa
 }
 
 const LIST_TABLE = { suppression: "suppression_entries", clients: "client_entries" } as const;
-const OTHER_ORG_TABLE = { company: "companies", import: "import_jobs", suppression: "suppression_entries", client: "client_entries", run: "research_runs", offer: "offers", discovery_run: "discovery_runs" } as const;
+const OTHER_ORG_TABLE = { company: "companies", import: "import_jobs", suppression: "suppression_entries", client: "client_entries", run: "research_runs", offer: "offers", discovery_run: "discovery_runs", draft: "drafts" } as const;
 
 /** PostgREST `or()` filter values: drop characters that would change the filter's meaning. */
 function safeSearch(q: string): string {
@@ -1049,6 +1050,7 @@ export function createStore(): Store {
     ...createSupabaseNotificationsMethods({ db: serviceClient, fail, fetchAll }), // CR-012 bell: service role, filtered by organization and user
     ...createHeldListMethods(userClient, fail), // CR-012 decision 15: who placed each open hold
     ...createInsightsMethods({ userClient, fetchAll }), // CR-012 AI box (insights-store.ts)
+    ...createDraftMethods({ db: serviceClient, fail }), // M5 drafts (draft-store.ts): service role, every query filtered by the verified organization id
 
     async audit(event: AuditEvent) {
       try {
