@@ -1474,6 +1474,21 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Prevention | Compare hosts by registrable domain, never by label alone; a kickoff pack must be pushed before the sessions start; no regex in a shell or Python heredoc |
 | Related | ERR-CO-035, ERR-AI-017 |
 
+### ERR-AI-020: M5 draft job: a key-shaped string in a test (again), a union type in a test, and a mutation check that silently did nothing
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-10 |
+| Milestone | M5 (`ws/ai/m5-draft-ai`) |
+| Reported by | WS-AI |
+| Tags | #safety-scan #tests #typecheck #process |
+| Symptom | (1) `npm run safety-scan` failed: `[S1 no secrets in repo] lib/ai/draft.test.ts: Anthropic API key`, because a provider-error test threw an error whose text was a key-shaped literal (the exact slip of ERR-AI-003). (2) `tsc` TS2339 in `lib/ai/draft.test.ts`: `Property 'message' does not exist on type '{ subject ... } \| Error'` after `generateDraft(...).catch((e) => e as Error)` (the promise's success type is the draft). (3) While proving the new tests can fail, one mutation of `quotable` in `lib/ai/draft-mock.ts` (a `sed` pattern with a backtick, `\n` and `&` in it) changed nothing, and the suite stayed green (72 passed), which looked like a test that does not catch the mistake |
+| Where | `lib/ai/draft.test.ts`; the mutation check (a scratch shell command, no file kept) |
+| Root cause | (1) habit: ERR-AI-003 was not re-read before writing the test. (2) The catch handler's return type is merged with the success type. (3) Escapes in a one-line `sed` pattern; the result was not read back before running the tests |
+| Fix | (1) A short marker (`KEY-SENTINEL-401`) is used to prove the error message does not leak provider text. (2) `.then(() => null, (e: unknown) => e as Error)`, then `err?.message`. (3) The mutation was redone as a whole-line replacement by line number, and the line was printed with `grep -n` to prove it changed before the tests ran; the intended tests then failed |
+| Verified by | `node scripts/safety-scan/scan.mjs`: "Safety scan passed: 964 files checked against rules S1–S14"; `tsc --noEmit` exit 0; six mutations (no redaction, no input check in `generateDraft`, the mock copying flagged quotes and emails, `citableFacts` without freshness, `citableFacts` without conflict marking, the CLI without its draft check, `parseDraftAnswer` ignoring unknown keys) each turned the intended tests red; the files were restored and compared byte for byte with the backups |
+| Prevention | Never write a key-shaped literal in a test, use a short marker (ERR-AI-003 stands); after a scripted mutation print the changed line before trusting a green run; type a `.catch` result by `.then(ok, fail)` when the success value is not an error |
+| Related | ERR-AI-003, ERR-CO-035 |
+
 ## Security & compliance (ERR-SEC-xxx)
 
 ### ERR-SEC-001: Multi-file shell heredoc failed and wrote nothing

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ScoringInput } from "../contracts/evidence";
 import type { Finding } from "../contracts/research";
-import { computeScore, countUsableFacts } from "./scoring";
+import { citableFacts, computeScore, countUsableFacts } from "./scoring";
 
 const TODAY = "2026-11-25";
 const URL = "https://northwind.example/about";
@@ -415,6 +415,87 @@ describe("countUsableFacts (CR-013: the same count computeScore uses for the 2-f
     const copy = structuredClone(findings);
     countUsableFacts(findings, TODAY, 12);
     expect(findings).toEqual(copy);
+  });
+});
+
+describe("citableFacts (M5 decision 3, AC62: the only facts a draft may cite)", () => {
+  const user = () => fact({ claim: "Has 120 employees", field: "employee_count", label: "USER_SUPPLIED", source_url: undefined, retrieved_at: undefined, snippet: undefined });
+  const guess = () => fact({ claim: "May need more drivers because it is expanding", label: "AI_HYPOTHESIS", source_url: undefined, retrieved_at: undefined, snippet: undefined });
+  const ids = (fs: Finding[]): string[] => fs.map((f) => f.id);
+
+  it("returns verified and registry facts unchanged and in their original order", () => {
+    const a = industry();
+    const b = staff(120, { label: "REGISTRY" });
+    const c = expansion({ published_on: "2026-10-20" });
+    const out = citableFacts([a, b, c], TODAY, 12);
+    expect(out).toEqual([a, b, c]);
+    expect(out[0]).toBe(a); // not a relabelled copy
+    expect(out.map((f) => f.label)).toEqual(["VERIFIED_SOURCE", "REGISTRY", "VERIFIED_SOURCE"]);
+  });
+
+  it("never returns a hypothesis, a user-supplied value, a stale fact, a conflicting fact or a contact detail", () => {
+    const good = industry();
+    const stale = expansion({ label: "STALE", published_on: "2024-05-02" });
+    const conflicting = staff(300, { label: "CONFLICTING" });
+    const email = fact({ claim: "Company email: info@northwind.example", field: "contact_email" });
+    const phone = fact({ claim: "Phone: +44 20 7946 0000", field: "contact_phone" });
+    const out = citableFacts([guess(), user(), stale, conflicting, email, phone, good], TODAY, 12);
+    expect(out).toEqual([good]);
+  });
+
+  it("drops a dated fact older than the freshness limit by published_on, keeps an undated one and applies the limit it is given", () => {
+    const old = expansion({ published_on: "2024-05-02" }); // still labelled VERIFIED_SOURCE here: freshness is applied by the function
+    const undated = industry();
+    const dated = hiring({ published_on: "2026-03-01" }); // about 9 months old on the test day
+    expect(ids(citableFacts([old, undated, dated], TODAY, 12))).toEqual([undated.id, dated.id]);
+    expect(ids(citableFacts([old, undated, dated], TODAY, 6))).toEqual([undated.id]);
+  });
+
+  it("drops BOTH sides of a disagreement between two usable facts of one field, and keeps an unrelated fact", () => {
+    const a = staff(120);
+    const b = staff(300);
+    const other = industry();
+    expect(ids(citableFacts([a, other, b], TODAY, 12))).toEqual([other.id]);
+    // a conflict on a field that is not a resolution field is dropped in the same way (the score uses the same marking)
+    const h1 = hiring({ claim: "Is hiring 12 drivers" });
+    const h2 = hiring({ claim: "Is hiring 8 drivers" });
+    expect(ids(citableFacts([h1, h2, other], TODAY, 12))).toEqual([other.id]);
+  });
+
+  it("returns the chosen side once a reviewer resolved the conflict (the rejected one is left CONFLICTING)", () => {
+    const chosen = staff(120); // label restored to VERIFIED_SOURCE
+    const rejected = staff(300, { label: "CONFLICTING" });
+    expect(ids(citableFacts([chosen, rejected], TODAY, 12))).toEqual([chosen.id]);
+  });
+
+  it("two equal values are not a conflict: both are returned", () => {
+    const a = staff(120);
+    const b = staff(120, { source_url: "https://northwind.example/careers" });
+    expect(ids(citableFacts([a, b], TODAY, 12))).toEqual([a.id, b.id]);
+  });
+
+  it("is exactly the set the score counts: the same length as countUsableFacts and computeScore().usable_facts on every shape of input", () => {
+    const cases: Finding[][] = [
+      [],
+      [industry()],
+      [industry(), staff(120), guess(), user()],
+      [industry(), expansion({ published_on: "2024-05-02" })],
+      [staff(100), staff(300), industry()],
+      [industry(), staff(120), expansion(), hiring(), fact({ claim: "Email: info@x.example", field: "contact_email" })],
+    ];
+    for (const findings of cases) {
+      const out = citableFacts(findings, TODAY, 12);
+      expect(out.length).toBe(countUsableFacts(findings, TODAY, 12));
+      expect(out.length).toBe(computeScore(input(findings)).usable_facts);
+    }
+  });
+
+  it("does not change what it is given, and gives the same answer twice", () => {
+    const findings = [industry(), staff(100), staff(300), expansion({ published_on: "2024-05-02" }), guess()];
+    const copy = structuredClone(findings);
+    const first = citableFacts(findings, TODAY, 12);
+    expect(findings).toEqual(copy);
+    expect(citableFacts(findings, TODAY, 12)).toEqual(first);
   });
 });
 
