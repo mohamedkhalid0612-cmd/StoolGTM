@@ -10,13 +10,18 @@
  *   "AC30 route: Org A state unchanged; CROSS_ORG_ACCESS_DENIED audited" NFR-SEC-2, FR-LOG-1  T-M1-A04, T-M1-03
  *   "AC30 data: U_B token cannot read <table> rows of Org A"            NFR-SEC-1        T-M1-A04
  *   "AC30 data: U_B token cannot insert/update/delete Org A rows"       NFR-SEC-1        T-M1-A04
- *   "AC30 BLOCKED (M2/M5): c_101 view / export / approve"               US14             T-M1-A04 (routes arrive later)
+ *   "AC30 BLOCKED (M2/M5): c_101 view / export / approve"               US14             T-M1-A04 (env CROSS_ORG_ROUTES, kept)
+ *   "AC30 M5: U_B on c_101 draft routes -> 404, identical to a non-existent id"  US14  T-M1-A04 (M5: every draft route, skipped until M5_READY=1)
+ *   "AC30 M5: Org A drafts and audit are unchanged after the denied draft calls"  US14  (M5)
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ICP_X8 } from "../fixtures";
 import { announceSkip, appBase, live, skipReason } from "../support/env";
 import { bodyLeaks, expectCrossOrgDenied } from "../support/assertions";
-import { createHarness, type Harness, type TestClient, type TestUser } from "../support/supabase";
+import { createHarness, type Harness, type HttpResult, type TestClient, type TestUser } from "../support/supabase";
+import {
+  NO_SUCH_UUID, approveRaw, copyRaw, dbDraftById, editDraftRaw, exportRaw, generateDraftRaw, getCompanyDraftsRaw, getDraftRaw, m5AuditRows, m5SkipReason, rejectRaw, revokeRaw, seedDraftOnCompany,
+} from "../support/m5";
 
 const dbSkip = skipReason(false);
 const appSkip = skipReason(true);
@@ -165,5 +170,56 @@ describe.skipIf(!!dbSkip)("AC30 data: cross-organization access through the Data
     expect(forge.status, "inserting an audit event for another organization must be rejected").toBeGreaterThanOrEqual(400);
     const del = await w.bClient.rest("DELETE", "/audit_events?id=gt.0", undefined, "return=minimal");
     expect(del.status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+const m5skip = m5SkipReason(true);
+announceSkip("AC30 M5", m5skip);
+
+describe.skipIf(!!m5skip)("AC30 M5: cross-organization access to the draft routes (X6, c_101 drafts)", () => {
+  let w: World;
+  let readyId = "";
+  let approvedId = "";
+  let auditBefore = 0;
+  let edit: { subject: string; segments: unknown[] };
+
+  beforeAll(async () => {
+    w = await buildWorld(true);
+    const orgAWorld = { h: w.h, org: w.orgA, sender: "Clear, fast websites for new logistics sites" };
+    const ready = await seedDraftOnCompany(orgAWorld, w.companyA);
+    readyId = ready.draftId;
+    edit = { subject: ready.subject, segments: ready.segments };
+    const approved = await w.h.seed<{ id: string }>("drafts", {
+      org_id: w.orgA.id, company_id: w.companyA, version: 2, subject: ready.subject, segments: ready.segments, state: "APPROVED",
+      validator_result: { passed: true, failures: [] }, evidence: [], approved_by: w.adminA.id, approved_at: new Date().toISOString(),
+    });
+    approvedId = approved.id;
+    auditBefore = (await m5AuditRows(w.h, w.orgA.id)).length;
+  }, 300_000);
+  afterAll(async () => { await w?.h.cleanup(); });
+
+  it("AC30 M5: U_B on c_101 draft routes (view, edit, approve, reject, revoke, copy, export, company drafts, generate) -> 404, identical to a non-existent id", async () => {
+    const calls: { name: string; real: () => Promise<HttpResult>; baseline: () => Promise<HttpResult> }[] = [
+      { name: "GET /api/drafts/[id]", real: () => getDraftRaw(w.bClient, readyId), baseline: () => getDraftRaw(w.bClient, NO_SUCH_UUID) },
+      { name: "PUT /api/drafts/[id]", real: () => editDraftRaw(w.bClient, readyId, edit), baseline: () => editDraftRaw(w.bClient, NO_SUCH_UUID, edit) },
+      { name: "POST /api/drafts/[id]/approve", real: () => approveRaw(w.bClient, readyId), baseline: () => approveRaw(w.bClient, NO_SUCH_UUID) },
+      { name: "POST /api/drafts/[id]/reject", real: () => rejectRaw(w.bClient, readyId), baseline: () => rejectRaw(w.bClient, NO_SUCH_UUID) },
+      { name: "POST /api/drafts/[id]/revoke", real: () => revokeRaw(w.bClient, approvedId), baseline: () => revokeRaw(w.bClient, NO_SUCH_UUID) },
+      { name: "POST /api/drafts/[id]/copy", real: () => copyRaw(w.bClient, approvedId, "email"), baseline: () => copyRaw(w.bClient, NO_SUCH_UUID, "email") },
+      { name: "POST /api/drafts/export", real: () => exportRaw(w.bClient, [approvedId]), baseline: () => exportRaw(w.bClient, [NO_SUCH_UUID]) },
+      { name: "GET /api/companies/[id]/drafts", real: () => getCompanyDraftsRaw(w.bClient, w.companyA), baseline: () => getCompanyDraftsRaw(w.bClient, NO_SUCH_UUID) },
+      { name: "POST /api/drafts/generate", real: () => generateDraftRaw(w.bClient, w.companyA), baseline: () => generateDraftRaw(w.bClient, NO_SUCH_UUID) },
+    ];
+    for (const c of calls) {
+      const res = await c.real();
+      const baseline = await c.baseline();
+      try { expectCrossOrgDenied(res, baseline); } catch (e) { throw new Error(`${c.name}: ${(e as Error).message}`); }
+    }
+  });
+
+  it("AC30 M5: Org A drafts and audit are unchanged after the denied draft calls", async () => {
+    expect((await dbDraftById(w.h, w.orgA.id, readyId)).state).toBe("DRAFT_READY");
+    expect((await dbDraftById(w.h, w.orgA.id, approvedId)).state).toBe("APPROVED");
+    expect((await m5AuditRows(w.h, w.orgA.id)).length).toBe(auditBefore);
   });
 });

@@ -205,7 +205,7 @@ export async function seedCompany(
   return { id: row.id, name, domain };
 }
 
-export async function seedFinding(w: M5World, companyId: string, f: FixtureFact, runId?: string): Promise<string> {
+export async function seedFinding(w: Pick<M5World, "h" | "org">, companyId: string, f: FixtureFact, runId?: string): Promise<string> {
   const row = await w.h.seed<{ id: string }>("findings", {
     org_id: w.org.id, company_id: companyId, ...(runId ? { run_id: runId } : {}), claim: f.claim, label: f.label,
     ...(f.field ? { field: f.field } : {}), ...(f.signal_type ? { signal_type: f.signal_type } : {}), ...(f.snippet ? { snippet: f.snippet } : {}),
@@ -244,7 +244,7 @@ export interface SeedDraftInput {
  * ASSUMPTION (WS-BE, kickoff "Migration" paragraph): the M0 columns plus `requested_by` (uuid) and `evidence` (jsonb, the DraftEvidence snapshot).
  * If the migration names them differently this is the one place to change.
  */
-export async function seedDraft(w: M5World, d: SeedDraftInput): Promise<string> {
+export async function seedDraft(w: Pick<M5World, "h" | "org">, d: SeedDraftInput): Promise<string> {
   const row = await w.h.seed<{ id: string }>("drafts", {
     org_id: w.org.id, company_id: d.companyId, version: d.version ?? 1, subject: d.subject, segments: d.segments, state: d.state ?? "DRAFT_READY",
     validator_result: d.validator ?? { passed: true, failures: [] }, evidence: d.evidence, ...(d.requestedBy !== undefined ? { requested_by: d.requestedBy } : {}),
@@ -317,6 +317,25 @@ export function caseIdsOf(s: Scenario): CaseIds {
     return id;
   };
   return { leeds: need("leeds"), careers: need("careers"), industry: need("industry"), registry: need("registry"), hypothesis: need("hypothesis"), oldDated: need("oldDated"), staleLabel: need("staleLabel"), conflictA: need("conflictA"), missing: MISSING_FACT_ID };
+}
+
+/**
+ * A clean draft (the PRD worked example) for a company that already exists (imported through the route, for example S01 or S11): seeds the two
+ * facts it cites and the draft row. The company status is not touched.
+ */
+export async function seedDraftOnCompany(
+  w: Pick<M5World, "h" | "org" | "sender">,
+  companyId: string,
+  o: { state?: string; version?: number; requestedBy?: string | null } = {},
+): Promise<{ draftId: string; subject: string; segments: DraftSegment[]; ids: { leeds: string; careers: string } }> {
+  const facts = prdFacts();
+  const ids = { leeds: await seedFinding(w, companyId, facts.leeds), careers: await seedFinding(w, companyId, facts.careers) };
+  const subject = "A note about your Leeds site";
+  const segments = cleanSegments(ids, w.sender || "Clear, fast websites for new logistics sites");
+  const draftId = await seedDraft(w, {
+    companyId, subject, segments, evidence: [evidenceOf(ids.leeds, facts.leeds), evidenceOf(ids.careers, facts.careers)], state: o.state, version: o.version, requestedBy: o.requestedBy,
+  });
+  return { draftId, subject, segments, ids };
 }
 
 /** Make a freshly researched company RESEARCHED when the pipeline left it NO_EVIDENCE (a test fixture step, the same kind as AC10's seeded run). */
