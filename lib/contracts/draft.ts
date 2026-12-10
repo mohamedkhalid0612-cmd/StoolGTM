@@ -286,7 +286,11 @@ export const DraftQueueItem = z.object({
 });
 export type DraftQueueItem = z.infer<typeof DraftQueueItem>;
 
-/** GET /api/drafts/queue (Reviewer or Admin; a Researcher may read the queue but every action is 403). */
+/**
+ * GET /api/drafts/queue (all roles may read; every action is Reviewer or Admin only, a Researcher gets 403). `counts.all` is the number of items;
+ * `counts.warnings` is the number of items whose flags include WARNINGS (an injection-flagged draft carries both INJECTION and WARNINGS); `counts.de` is
+ * the number whose flags include DE_CONSENT.
+ */
 export const DraftQueue = z.object({
   items: z.array(DraftQueueItem),
   counts: z.object({ all: z.number().int().min(0), warnings: z.number().int().min(0), de: z.number().int().min(0) }),
@@ -310,7 +314,10 @@ export type CompanyDrafts = z.infer<typeof CompanyDrafts>;
 // API: requests
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** POST /api/drafts/generate (Researcher, Reviewer or Admin). Allowed only when the company is RESEARCHED, has no hold and a selected offer exists. */
+/**
+ * POST /api/drafts/generate (Researcher or Admin; a person who holds only the Reviewer role gets 403, PRD §5.2 permission matrix). Allowed only when the
+ * company is RESEARCHED, has no hold and a selected offer exists.
+ */
 export const GenerateDraftInput = z.object({ company_id: z.uuid() });
 export type GenerateDraftInput = z.infer<typeof GenerateDraftInput>;
 
@@ -330,6 +337,11 @@ export type DraftTaskStatus = z.infer<typeof DraftTaskStatus>;
  * PUT /api/drafts/[id] (Reviewer or Admin): an edit makes a NEW version. The server validates it with the same six rules BEFORE saving anything:
  * an edit that fails is refused with the plain reasons (VALIDATION_FAILED) and saves nothing, so an invalid draft never exists. The old
  * version stays as it was.
+ *
+ * Response shapes (pinned 2026-12-10 from the backend routes, so the screens and the tests agree):
+ *  - PUT edit, POST approve, reject and revoke answer 200 with the updated `DraftView` (for an edit: the NEW version).
+ *  - A failed edit answers 400 VALIDATION_FAILED. `error.fields` is keyed `subject` or `segments.<index>` (0-based) and each value is the failure line(s)
+ *    from `formatDraftFailure`, for example "V3: 120 does not appear in the quote." (several failures on one key are joined by a space).
  */
 export const EditDraftInput = z.object({
   subject: z.string().trim().min(1).max(200),
@@ -363,7 +375,11 @@ export type CopyDraftInput = z.infer<typeof CopyDraftInput>;
 export const CopyDraftResponse = z.object({ format: DraftCopyFormat, text: z.string().min(1), draft: DraftView });
 export type CopyDraftResponse = z.infer<typeof CopyDraftResponse>;
 
-/** POST /api/drafts/export (Reviewer or Admin): a CSV of the chosen APPROVED (or already EXPORTED) drafts of THIS organization only. Not a bulk approve. */
+/**
+ * POST /api/drafts/export (Reviewer or Admin): a CSV of the chosen APPROVED (or already EXPORTED) drafts of THIS organization only. Not a bulk approve.
+ * The answer is NOT JSON: 200 with the CSV text as the body, `Content-Type: text/csv; charset=utf-8` and a `Content-Disposition: attachment; filename="..."`
+ * header (pinned 2026-12-10).
+ */
 export const ExportDraftsInput = z.object({ draft_ids: z.array(z.uuid()).min(1).max(DRAFT_EXPORT_MAX) });
 export type ExportDraftsInput = z.infer<typeof ExportDraftsInput>;
 
