@@ -1,5 +1,5 @@
 /**
- * M5-AC67: No bulk approve, no auto-approve, no send (m5-kickoff.md decision 13; FR-APR-4; PRD principles P1 and P7). Plan: T-M5-07.
+ * M5-AC67: No bulk approve, no auto-approve, no send (m5-kickoff.md decision 13; FR-APR-4; PRD principles P1 and P7). Plan: T-M5-A67 (T-M5-03).
  * No route approves more than one draft, nothing approves by itself, no route sends, and a route scan fails the build if one appears.
  *
  * Two layers:
@@ -11,8 +11,8 @@
  *     the id in the path, and nothing leaves DRAFT_READY by itself after generation or after a wait.
  *
  * Test name -> requirement / test ID
- *   "M5-AC67 static: ..."          AC67  T-M5-07  (route scan)
- *   "M5-AC67 live: ..."            AC67  T-M5-07
+ *   "M5-AC67 static: ..."          AC67  T-M5-A67 (T-M5-03)  (route scan)
+ *   "M5-AC67 live: ..."            AC67  T-M5-A67 (T-M5-03)
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";

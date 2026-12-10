@@ -1,5 +1,5 @@
 /**
- * M5-AC70: Self-approval is allowed and visible (m5-kickoff.md decision 10; F8; PRD F8 "a Reviewer may approve what they requested"). Plan: T-M5-10.
+ * M5-AC70: Self-approval is allowed and visible (m5-kickoff.md decision 10; F8; PRD F8 "a Reviewer may approve what they requested"). Plan: T-M5-A70.
  * A person who holds the Reviewer role (an Admin counts as every role) may approve a draft they requested. The view shows the notice
  * SELF_APPROVAL to that person, the audit row says `self_approved: true`, and the API never returns a user id, only `requested_by_you`. A person
  * without the Reviewer role cannot approve at all (403), whoever requested the draft.
@@ -9,7 +9,7 @@
  *
  * Test name -> requirement / test ID
  *   "M5-AC70: the person who requested ..."     AC70  F8  (view)
- *   "M5-AC70: a self-approval is allowed ..."   AC70  F8  T-M5-10
+ *   "M5-AC70: a self-approval is allowed ..."   AC70  F8  T-M5-A70
  *   "M5-AC70: approving what someone else ..."  AC70  F8  (control)
  *   "M5-AC70: a user id is never returned ..."  AC70  decision 10
  *   "M5-AC70: a researcher ..."                 AC70  FR-APR-2

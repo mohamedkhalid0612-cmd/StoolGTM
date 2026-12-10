@@ -1,5 +1,5 @@
 /**
- * M5-AC66: A new suppression voids the un-exported drafts of that company (m5-kickoff.md decision 14; FR-SUP-3; AC10; issue M2-I4). Plan: T-M5-06.
+ * M5-AC66: A new suppression voids the un-exported drafts of that company (m5-kickoff.md decision 14; FR-SUP-3; AC10; issue M2-I4). Plan: T-M5-A66.
  * Every draft that has not left the product (DRAFT_READY, APPROVED, NEEDS_RESOLUTION, ...) becomes VOIDED with a DRAFT_VOIDED audit row. An EXPORTED
  * draft and a REJECTED one are left as they are, and so is the draft of a company that is not on the list or that is in another organization. A voided
  * draft can no longer be approved, edited, copied or exported, and removing the suppression entry does not bring it back.
@@ -8,7 +8,7 @@
  * The draft half of AC09 and AC10 (the same behaviour on the S01 import and S11) is un-skipped in AC09.test.ts and AC10.test.ts.
  *
  * Test name -> requirement / test ID
- *   "M5-AC66: one upload suppresses ..."          AC66  FR-SUP-3  T-M5-06
+ *   "M5-AC66: one upload suppresses ..."          AC66  FR-SUP-3  T-M5-A66
  *   "M5-AC66: un-exported drafts are VOIDED ..."  AC66  decision 14 (including APPROVED)
  *   "M5-AC66: an EXPORTED draft ..."              AC66  decision 14
  *   "M5-AC66: a voided draft ..."                 AC66  (no approve, edit, copy, export)

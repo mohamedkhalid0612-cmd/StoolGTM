@@ -1,5 +1,5 @@
 /**
- * M5-AC71: The approval view keeps the evidence the draft was checked against (m5-kickoff.md decision 7; FR-APR-3). Plan: T-M5-11.
+ * M5-AC71: The approval view keeps the evidence the draft was checked against (m5-kickoff.md decision 7; FR-APR-3). Plan: T-M5-A71.
  * Each draft stores a snapshot of the facts it cites (claim, quote, source, time). If the company is researched again afterwards and its findings
  * are replaced, the approval view still shows the original quotes, with the RESEARCH_UPDATED warning, so the reviewer approves what was really
  * checked. The warning is a notice, not a block.
@@ -9,7 +9,7 @@
  *
  * Test name -> requirement / test ID
  *   "M5-AC71: before the company is researched again ..."   AC71  (control: no warning)
- *   "M5-AC71: after research ..."                            AC71  decision 7  T-M5-11
+ *   "M5-AC71: after research ..."                            AC71  decision 7  T-M5-A71
  *   "M5-AC71: the warning is a notice ..."                   AC71  (approve still works, on the original evidence)
  *   "M5-AC71: a draft of a company that was not ..."         AC71  (the warning is per company)
  */

@@ -1,5 +1,5 @@
 /**
- * M5-AC26: A Reviewer approves a draft and exports it (US12, US13). PRD v2.2 §13.10.   Plan: T-M5-15.   Requirements: FR-APR-1, FR-APR-5, FR-APR-6, FR-LOG-1.
+ * M5-AC26: A Reviewer approves a draft and exports it (US12, US13). PRD v2.2 §13.10.   Plan: T-M5-A04.   Requirements: FR-APR-1, FR-APR-5, FR-APR-6, FR-LOG-1.
  * Given a researched company with a clean draft, a Reviewer approves it: the draft is APPROVED and DRAFT_APPROVED is audited. The export is a CSV of
  * the chosen approved drafts of THIS organization only, with DRAFT_EXPORTED rows. A second approval is refused, and a company on hold cannot be approved.
  * Log: DRAFT_APPROVED, DRAFT_EXPORTED.
@@ -11,6 +11,7 @@
  *   "M5-AC26: the draft of a researched company ..."    AC26  (end to end: research, draft)
  *   "M5-AC26: a reviewer approves ..."                  AC26  FR-APR-1  DRAFT_APPROVED
  *   "M5-AC26: approving twice ..."                      AC26  (409, one audit row)
+ *   "M5-AC26: two approvals at the same moment ..."     AC26  FORECAST T-M5-06 (one wins, one DRAFT_APPROVED row)
  *   "M5-AC26: the export is a CSV ..."                  AC26  FR-APR-6  DRAFT_EXPORTED, this organization only
  *   "M5-AC26: a company on hold ..."                    AC26  (COMPANY_ON_HOLD, 409)
  */
@@ -77,6 +78,14 @@ describe.skipIf(!!skip)("M5-AC26: research, draft, approve, export", () => {
     expect(await stateOf(draft.id)).toBe("APPROVED");
   });
 
+  it("M5-AC26: two approvals at the same moment (FORECAST T-M5-06): one wins, the other is refused, one DRAFT_APPROVED row", async () => {
+    const racing = await seedScenario(w, { draft: {} });
+    const [a, b] = await Promise.all([approveRaw(w.reviewer, racing.draftId!), approveRaw(w.admin, racing.draftId!)]);
+    expect([a.status, b.status].sort(), `HTTP ${a.status} ${a.text.slice(0, 100)} / ${b.status} ${b.text.slice(0, 100)}`).toEqual([200, 409]);
+    expect(await stateOf(racing.draftId!)).toBe("APPROVED");
+    expect(rowsFor(await m5AuditRows(h, w.org.id), "DRAFT_APPROVED", racing.draftId!), "no duplicate approval").toHaveLength(1);
+  });
+
   it("M5-AC26: the export is a CSV with the fixed columns and only the chosen approved draft of this organization, and DRAFT_EXPORTED is audited", async () => {
     const res = await exportRaw(w.reviewer, [draft.id]);
     expect(res.status, res.text.slice(0, 200)).toBe(200);
@@ -110,6 +119,6 @@ describe.skipIf(!!skip)("M5-AC26: research, draft, approve, export", () => {
     expectPlainError(await approveRaw(w.reviewer, held.draftId!), 409, "CONFLICT");
     expect(await stateOf(held.draftId!)).toBe("DRAFT_READY");
     expect(rowsFor(await m5AuditRows(h, w.org.id), "DRAFT_APPROVED", held.draftId!)).toEqual([]);
-    expect(countAction(await m5AuditRows(h, w.org.id), "DRAFT_APPROVED"), "only the one real approval").toBe(1);
+    expect(countAction(await m5AuditRows(h, w.org.id), "DRAFT_APPROVED"), "only the real approval and the winner of the race above").toBe(2);
   });
 });

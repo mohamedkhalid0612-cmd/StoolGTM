@@ -1,5 +1,5 @@
 /**
- * M5-AC65: Revoke, copy and export lifecycle (m5-kickoff.md decision 12; FR-APR-6, FR-APR-7, PRD 6.6 and S10). Plan: T-M5-04, T-M5-05.
+ * M5-AC65: Revoke, copy and export lifecycle (m5-kickoff.md decision 12; FR-APR-6, FR-APR-7, PRD 6.6 and S10). Plan: T-M5-A65 (T-M5-04, T-M5-05).
  * Revoke works only while APPROVED. The first copy or export moves a draft to EXPORTED; a second copy is logged. The email copy has the subject, the
  * message and the footer; the LinkedIn copy only the message. The CSV has exactly the fixed columns, the footer on every row, no person's data and
  * every formula neutralised. An id of another organization is 404 (and identical to an id that does not exist), a wrong-state id is 409, and in

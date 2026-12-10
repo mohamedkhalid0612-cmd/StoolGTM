@@ -1,5 +1,5 @@
 /**
- * M5-AC25: S17, a hypothesis stated as a fact (US12). PRD v2.2 §13.10.   Plan: T-M5-14.   Requirements: FR-DRF-3, FR-DRF-4, rule V4.
+ * M5-AC25: S17, a hypothesis stated as a fact (US12). PRD v2.2 §13.10.   Plan: T-M5-A03.   Requirements: FR-DRF-3, FR-DRF-4, rule V4.
  * Given the S17 company (mock fixture vantage.example) whose mock draft states an AI_HYPOTHESIS as a fact ("... is struggling with late deliveries ..."):
  * the validator fails the draft (V4), the draft is written again ONCE, fails again, and ends NEEDS_RESOLUTION. It is never shown as ready, never in
  * the approval queue, cannot be approved, and there are exactly two DRAFT_INVALID rows (and no DRAFT_VALID).   Log: DRAFT_INVALID x2.

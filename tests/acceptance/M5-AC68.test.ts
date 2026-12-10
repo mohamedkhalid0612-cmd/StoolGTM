@@ -1,5 +1,5 @@
 /**
- * M5-AC68: Isolation, roles and no draft text in records (m5-kickoff.md decisions 10 and 15; FR-APR-2; NFR-SEC-4; AC27, AC30). Plan: T-M5-08.
+ * M5-AC68: Isolation, roles and no draft text in records (m5-kickoff.md decisions 10 and 15; FR-APR-2; NFR-SEC-4; AC27, AC30). Plan: T-M5-A68.
  *  - another organization's draft id is 404 on every draft route and indistinguishable from an id that does not exist;
  *  - a Researcher may read (view, queue, company drafts) and gets 403 on every action (approve, reject, revoke, edit, copy, export), the state is
  *    unchanged and ROLE_DENIED is audited; Admin and Reviewer may act; a Researcher who is also a Reviewer may act;
@@ -9,7 +9,7 @@
  * Live, route level. Skipped until M5_READY=1 (the static log scan is pending until the draft sources exist).
  *
  * Test name -> requirement / test ID
- *   "M5-AC68: another organization ..."   AC68  NFR-SEC-4  T-M5-08
+ *   "M5-AC68: another organization ..."   AC68  NFR-SEC-4  T-M5-A68
  *   "M5-AC68: a researcher ..."           AC68  FR-APR-2   (AC27 M5 half)
  *   "M5-AC68: admin and reviewer ..."     AC68  FR-APR-2
  *   "M5-AC68: no session ..."             AC68

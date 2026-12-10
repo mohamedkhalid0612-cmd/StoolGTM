@@ -1,5 +1,5 @@
 /**
- * M5-AC63: The six validator rules V1 to V6 (PRD 13.3, FR-DRF-3; m5-kickoff.md decision 6 and 9). Plan: T-M5-01.
+ * M5-AC63: The six validator rules V1 to V6 (PRD 13.3, FR-DRF-3; m5-kickoff.md decision 6 and 9). Plan: T-M5-A63 (T-M5-01).
  * For each rule a failing draft is refused with the right rule number and segment, and honest wording passes (the PRD example "six" against
  * "6 open positions"); an unknown fact id fails V1. False rejections matter as much as false acceptances: the honest cases are half of this file.
  *

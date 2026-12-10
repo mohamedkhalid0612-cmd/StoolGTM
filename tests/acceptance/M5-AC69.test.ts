@@ -1,5 +1,5 @@
 /**
- * M5-AC69: Germany needs a ticked consent confirmation before approval, in the API too (m5-kickoff.md decision 11; F5, R13; AC28 API half). Plan: T-M5-09.
+ * M5-AC69: Germany needs a ticked consent confirmation before approval, in the API too (m5-kickoff.md decision 11; F5, R13; AC28 API half). Plan: T-M5-A69.
  * `consent_required` is true when the company's country is DE. Approve without `consent_confirmed: true` is 409 CONFLICT with the plain message, a
  * CONSENT_MISSING audit row and an unchanged state. With it, the draft is APPROVED and the draft row stores who confirmed and when. A company that
  * is not in Germany never needs it. Opening a German draft writes CONSENT_GATE_SHOWN.
@@ -8,7 +8,7 @@
  *
  * Test name -> requirement / test ID
  *   "M5-AC69: a German draft ..."            AC69  F5  (view)
- *   "M5-AC69: approving without ..."         AC69  F5, R13  T-M5-09
+ *   "M5-AC69: approving without ..."         AC69  F5, R13  T-M5-A69
  *   "M5-AC69: approving with consent ..."    AC69  F5
  *   "M5-AC69: a non-German company ..."      AC69
  *   "M5-AC69: consent_confirmed ..."         AC69  (input checks)

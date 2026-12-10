@@ -1,5 +1,5 @@
 /**
- * M5-AC28: A German company needs a consent confirmation before approval (US12, F5, R13). PRD v2.2 §13.10.   Plan: T-M5-17.   Requirements: FR-APR-2, R13.
+ * M5-AC28: A German company needs a consent confirmation before approval (US12, F5, R13). PRD v2.2 §13.10.   Plan: T-M5-A05.   Requirements: FR-APR-2, R13.
  * Given S16 (mock fixture falke.example, country DE): Approve is disabled until the consent box is ticked (screen); the API refuses without
  * `consent_confirmed` (409); CONSENT_GATE_SHOWN is written when the draft is opened and CONSENT_MISSING when an approval is refused.
  *

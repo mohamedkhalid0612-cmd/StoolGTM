@@ -1,5 +1,5 @@
 /**
- * M5-AC27: A Researcher without the Reviewer role cannot approve (US12). PRD v2.2 §13.10.   Plan: T-M5-16.   Requirements: FR-APR-2, FR-ORG-2.
+ * M5-AC27: A Researcher without the Reviewer role cannot approve (US12). PRD v2.2 §13.10.   Plan: T-M5-A27.   Requirements: FR-APR-2, FR-ORG-2.
  * The Reviewer-only half of AC27 (the M1 half, admin-only org settings, is AC27.test.ts). Given a Researcher who calls the approve API directly: 403
  * FORBIDDEN, the state is unchanged, ROLE_DENIED is audited with the actor and no approval row exists. A Reviewer, an Admin and a person who is both
  * Researcher and Reviewer may approve.   Log: ROLE_DENIED.
