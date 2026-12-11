@@ -14,6 +14,7 @@ import { createFakeNotificationsMethods, type NotificationCursorRow, type Notifi
 import type { OpenHoldRow } from "./held-list-store";
 import { fakeInsightCounts, type InsightWindows } from "./insights-store";
 import { createFakeDraftMethods } from "./draft-store";
+import { createFakePersonaMethods, type PersonaScoreRow } from "./persona-store";
 import type { DraftRow } from "@/lib/domain/draft-facts";
 
 interface Mem extends MemberRow {
@@ -591,6 +592,20 @@ export class FakeStore implements Store {
   getDraftCompanies: Store["getDraftCompanies"] = (...a) => this.draftMethods.getDraftCompanies(...a);
   getDraftResearchSignals: Store["getDraftResearchSignals"] = (...a) => this.draftMethods.getDraftResearchSignals(...a);
   getDraftScoreSummaries: Store["getDraftScoreSummaries"] = (...a) => this.draftMethods.getDraftScoreSummaries(...a);
+
+  // ---------- CR-014 persona scores (persona-store.ts) ----------
+  personaScores: (PersonaScoreRow & { org_id: string })[] = [];
+  /** `created_at` of persona attempts: the real time (the stale-pending rule compares it with the service clock, which a test may move forward with `setPersonaClock`). */
+  personaClock(): string {
+    return new Date().toISOString();
+  }
+  private personaMethods = createFakePersonaMethods(this);
+  insertPersonaAttempt: Store["insertPersonaAttempt"] = (...a) => this.personaMethods.insertPersonaAttempt(...a);
+  listPersonaAttempts: Store["listPersonaAttempts"] = (...a) => this.personaMethods.listPersonaAttempts(...a);
+  getPersonaAttemptByTask: Store["getPersonaAttemptByTask"] = (...a) => this.personaMethods.getPersonaAttemptByTask(...a);
+  getPersonaAttempt: Store["getPersonaAttempt"] = (...a) => this.personaMethods.getPersonaAttempt(...a);
+  setPersonaAttemptTask: Store["setPersonaAttemptTask"] = (...a) => this.personaMethods.setPersonaAttemptTask(...a);
+  finishPersonaAttempt: Store["finishPersonaAttempt"] = (...a) => this.personaMethods.finishPersonaAttempt(...a);
 }
 
 function countsZero(): ImportCounts {

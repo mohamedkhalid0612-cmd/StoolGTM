@@ -1125,7 +1125,8 @@ describe("AC67: no bulk, no auto, no send", () => {
   it("the draft routes are exactly the planned ones: nothing sends, nothing approves in bulk", () => {
     const base = path.join(process.cwd(), "app", "api", "drafts");
     const files = (readdirSync(base, { recursive: true }) as string[]).filter((f) => f.endsWith("route.ts")).map((f) => f.replace(/\\/g, "/")).sort();
-    expect(files).toEqual(["[id]/approve/route.ts", "[id]/copy/route.ts", "[id]/reject/route.ts", "[id]/revoke/route.ts", "[id]/route.ts", "export/route.ts", "generate/[taskId]/route.ts", "generate/route.ts", "queue/route.ts"]);
+    // CR-014 added the two persona-score routes (advisory: they read or compute a score and never change a draft, see cr014-persona-api.test.ts)
+    expect(files).toEqual(["[id]/approve/route.ts", "[id]/copy/route.ts", "[id]/persona-scores/route.ts", "[id]/reject/route.ts", "[id]/revoke/route.ts", "[id]/route.ts", "export/route.ts", "generate/[taskId]/route.ts", "generate/route.ts", "persona-scores/[taskId]/route.ts", "queue/route.ts"]);
     for (const f of files) expect(f).not.toMatch(/send|bulk|auto|batch|all/i);
   });
 

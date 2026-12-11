@@ -50,7 +50,18 @@ export interface DraftTaskContext {
   run_id: string | null;
 }
 
-export type AiTaskKind = "icp" | "offers" | "insights" | "draft";
+/**
+ * CR-014 (kind "persona_score"): what finishing a persona-scoring task needs besides the answer. Ids and numbers only: the job is built again from the
+ * stored draft and its evidence snapshot, so no draft text or quote is copied into this context.
+ */
+export interface PersonaTaskContext {
+  /** The scoring attempt (row of draft_persona_scores) this task answers. */
+  attempt_id: string;
+  draft_id: string;
+  draft_version: number;
+}
+
+export type AiTaskKind = "icp" | "offers" | "insights" | "draft" | "persona_score";
 export type AiTaskStatus = "pending" | "done" | "failed";
 
 export interface AiTask {
@@ -89,6 +100,12 @@ export interface AiTask {
   draft_invalid?: number;
   /** M5: set when the answer was checked and saved (the saved draft, whatever its state). Ids and state only, never text. */
   draft_finalized?: { draft_id: string; state: string; at: string };
+  /** CR-014 (kind "persona_score"): the scoring attempt this task answers. */
+  persona?: PersonaTaskContext;
+  /** CR-014: how many answers had the wrong shape so far (a second one ends the attempt as FAILED). */
+  persona_invalid?: number;
+  /** CR-014: set when the answer was checked and stored (or the attempt ended). Ids and state only, never text. */
+  persona_finalized?: { attempt_id: string; state: string; at: string };
   last_error?: string;
   attempts: number;
   finalized?: { icp_id: string; version: number; at: string; evidence_stated: number; evidence_inferred: number };
