@@ -16,6 +16,7 @@ import { FadeIn, PageHeader } from "@/components/ui/Card";
 import { Chip } from "@/components/ui/Chip";
 import { ErrorBox } from "@/components/ui/ErrorBox";
 import { PillButton } from "@/components/ui/Pill";
+import { PersonaChip } from "./PersonaChip";
 import { useNow } from "./useNow";
 
 const NAME_LINK = "relative font-semibold text-link underline underline-offset-[3px] after:absolute after:inset-x-[-4px] after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-['']";
@@ -92,6 +93,11 @@ export function QueueTable({ items, now }: { items: readonly DraftQueueItem[]; n
                 <span className="mt-[3px] block text-xs leading-snug font-normal text-ink-muted [overflow-wrap:anywhere]">
                   {d.domain} · {d.country} · version {d.version}
                 </span>
+                {d.persona !== undefined ? (
+                  <span className="mt-1.5 block">
+                    <PersonaChip persona={d.persona} />
+                  </span>
+                ) : null}
               </th>
               <td className="px-3 py-3">
                 <Score score={d.score} />
@@ -128,6 +134,7 @@ export function QueueCards({ items, now }: { items: readonly DraftQueueItem[]; n
             <span className="-mt-1 block text-[13.5px] text-ink-muted [overflow-wrap:anywhere]">
               {d.domain} · {d.country} · version {d.version}
             </span>
+            {d.persona !== undefined ? <PersonaChip persona={d.persona} className="self-start" /> : null}
             <dl className="m-0 mt-1 grid grid-cols-2 gap-x-4 gap-y-3">
               <div className="col-span-2 flex min-w-0 flex-col gap-0.5">
                 <dt className="text-[12.5px] text-ink-muted">Score</dt>
