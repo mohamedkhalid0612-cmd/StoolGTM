@@ -1,6 +1,6 @@
 # CR-014: Persona scoring of a drafted message (advisory)
 
-Status: **PROPOSED, waiting for the owner's approval of this design.** The contract is written and tested on branch `coord/cr014-persona-contracts` (not merged, not pushed). No builder has started. Raised by the owner on 2026-12-11.
+Status: **APPROVED by the owner on 2026-12-11** (decision P-42: P1 to P10 as written). The contract is written and tested on branch `coord/cr014-persona-contracts` (not merged, not pushed). The five workstreams build from it. The migration is applied only after a separate yes. Raised by the owner on 2026-12-11.
 
 Binding for every session that works on CR-014. Read `lib/contracts/persona-score.ts` first: the rubric, the numbers and the checks are in code there.
 
@@ -86,7 +86,9 @@ In development the AI step is a task in the file queue (kind `persona_score`, li
 15. Permissions: all roles read; Researcher, Reviewer and Admin may score; the guard blocks writes from a signed-in user.
 16. Scoring never changes a draft state, never sends and never rejects (no path to SENT).
 
-## 9. What the owner decides
+## 9. What the owner may still change
+
+The design is approved. These stay open to change later:
 
 - Confirm P1 to P10 as written, or change any of them. The most likely changes: the band numbers (P4), the number of scorings per version (P5) and whether a Low band should later block Approve (W8).
 - Two things stay open from earlier and are not part of this change: the paragraph breaks in copy and export, and decision 12 (a copy moves a draft to EXPORTED).

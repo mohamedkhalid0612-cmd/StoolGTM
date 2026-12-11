@@ -36,7 +36,7 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | CR-006 | Lead discovery: the platform finds candidate companies from the ICP, filters the best matches, and only then does research start | FLOW APPROVED by owner instruction (2026-11-25); build waits on decision D-15 (discovery source) |
 | CR-007 | ICP depth (qualification criteria, review and edit) and a three-offer step before lead generation; verified-only rule kept | APPROVED by owner instruction (2026-11-26): verified-only, staged, before M4b |
 | CR-013 | Universal llms.txt / llms-full.txt fallback for company research (also when robots.txt was refused or unreadable) and Firecrawl pacing for research | APPROVED by the owner (plan, 2026-12-09); built on a branch, not merged; legal view on D2 not obtained |
-| CR-014 | Persona scoring of a drafted message: five likely readers rate each valid draft so the Reviewer has a confidence band before approving (advisory, no gate) | PROPOSED by the owner's request (2026-12-11); design waits for the owner's approval; contract written on a branch, not merged |
+| CR-014 | Persona scoring of a drafted message: five likely readers rate each valid draft so the Reviewer has a confidence band before approving (advisory, no gate) | APPROVED by the owner on 2026-12-11 (design P1 to P10 as written, decision P-42); building on branches, not merged, migration waits for a separate yes |
 
 ### CR-001: Develop directly against Supabase cloud (no local Docker)
 | Field | Value |
@@ -237,4 +237,4 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | Planned effect | Every validated draft shows five readers, their ratings and comments, an overall score and a High, Medium or Low band beside the draft and a band chip in the queue. Approve and everything else work as in M5 whatever the score. |
 | Not changed | The six validator rules, the draft states and transitions, the German consent gate, self-approval logging, copy and export, roles, nothing is sent, no gate on Approve, no several-drafts selection, no migration applied. |
 | Risk | The score is an AI opinion, not a measurement of replies, and leans optimistic because one model family writes and judges (P10); the label and conservative thresholds say so. One more AI step per draft (an extra waiting task in development; one extra API call in production). The new table needs a migration, which is applied only after the owner's yes. |
-| Approval status | **PROPOSED.** Waiting for the owner to confirm P1 to P10. Builders start only after that; the migration is applied only after a separate yes. |
+| Approval status | **APPROVED by the owner on 2026-12-11** (answer "Approve design", decision P-42): P1 to P10 as written. Five workstreams build on branches `ws/*/cr014-*` from `coord/cr014-persona-contracts`; nothing is merged or pushed; the migration is applied only after a separate yes from the owner. |
