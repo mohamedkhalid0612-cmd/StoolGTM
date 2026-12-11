@@ -17,6 +17,7 @@ import {
   type DraftFlag,
   type DraftHistoryItem,
   type DraftOfferContext,
+  type DraftPersonaSummary,
   type DraftProposal,
   type DraftQueueItem,
   type DraftSegment,
@@ -287,6 +288,8 @@ export interface ViewContext {
   isNewest: boolean;
   company: DraftCompanyInfo;
   research: DraftResearchSignal;
+  /** CR-014: the persona-score summary of this version (advisory); null or absent when it was never scored. */
+  persona?: DraftPersonaSummary | null;
 }
 
 /** Warnings the reviewer sees beside the draft (FR-APR-3). */
@@ -323,6 +326,7 @@ export function toDraftView(row: DraftRow, c: ViewContext): DraftView {
     approved_at: row.approved_at ? iso(row.approved_at) : null,
     rejection_reason: row.rejection_reason,
     can,
+    persona: c.persona ?? null,
     created_at: iso(row.created_at),
   };
 }
@@ -332,7 +336,7 @@ export function toHistoryItem(row: DraftRow): DraftHistoryItem {
 }
 
 /** One row of the approval queue. `score` is the company's stored summary (null when it has none). */
-export function toQueueItem(row: DraftRow, c: { company: DraftCompanyInfo; research: DraftResearchSignal; score: { met: number; not_met: number; unknown: number } | null }): DraftQueueItem {
+export function toQueueItem(row: DraftRow, c: { company: DraftCompanyInfo; research: DraftResearchSignal; score: { met: number; not_met: number; unknown: number } | null; persona?: DraftPersonaSummary | null }): DraftQueueItem {
   const flags: DraftFlag[] = [];
   const researchUpdated = !!c.research.endedAt && new Date(c.research.endedAt).getTime() > new Date(row.created_at).getTime();
   if (c.research.injectionFlagged) flags.push("INJECTION");
@@ -348,6 +352,7 @@ export function toQueueItem(row: DraftRow, c: { company: DraftCompanyInfo; resea
     state: row.state,
     score: c.score,
     flags,
+    persona: c.persona ?? null,
     waiting_since: iso(row.revoked_at ?? row.created_at),
   };
 }

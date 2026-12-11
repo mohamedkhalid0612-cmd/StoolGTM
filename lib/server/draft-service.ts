@@ -23,6 +23,7 @@ import {
   type CompanyDrafts,
   type CopyDraftInput,
   type CopyDraftResponse,
+  type DraftPersonaSummary,
   type DraftProposal,
   type DraftQueue,
   type DraftRuleFailure,
@@ -73,6 +74,7 @@ import { resolveDraftAi } from "./draft-ai";
 import { citableFacts, DraftShapeError, parseDraftAnswer } from "./draft-seam";
 import { ApiError, notFound } from "./errors";
 import { requireSelectedOffer } from "./offers-service";
+import { readPersonaSummaries, scheduleAutomaticPersonaScoring } from "./persona-service";
 import { loadCompany } from "./research-service";
 import type { Store } from "./store";
 
@@ -125,6 +127,8 @@ interface Loaded {
   company: DraftCompanyInfo;
   research: DraftResearchSignal;
   isNewest: boolean;
+  /** CR-014: the persona-score summary of this version. Advisory: never read for a decision, and never able to fail a read (`readPersonaSummaries` does not throw). */
+  persona: DraftPersonaSummary | null;
 }
 
 async function loadAround(ctx: SessionContext, store: Store, row: DraftRow): Promise<Loaded> {
@@ -133,11 +137,12 @@ async function loadAround(ctx: SessionContext, store: Store, row: DraftRow): Pro
   const research = (await store.getDraftResearchSignals(ctx.org.id, [row.company_id])).get(row.company_id) ?? NO_RESEARCH;
   const history = await store.listCompanyDrafts(ctx.org.id, row.company_id);
   const newest = history[0];
-  return { row, company, research, isNewest: !newest || newest.version <= row.version };
+  const persona = (await readPersonaSummaries(store, ctx.org.id, [row.id])).get(row.id) ?? null;
+  return { row, company, research, isNewest: !newest || newest.version <= row.version, persona };
 }
 
 const viewOf = (ctx: SessionContext, l: Loaded): DraftView =>
-  toDraftView(l.row, { roles: ctx.roles, requestedByYou: l.row.requested_by !== null && l.row.requested_by === ctx.user.id, isNewest: l.isNewest, company: l.company, research: l.research });
+  toDraftView(l.row, { roles: ctx.roles, requestedByYou: l.row.requested_by !== null && l.row.requested_by === ctx.user.id, isNewest: l.isNewest, company: l.company, research: l.research, persona: l.persona });
 
 async function viewOfRow(ctx: SessionContext, store: Store, row: DraftRow): Promise<DraftView> {
   return viewOf(ctx, await loadAround(ctx, store, row));
@@ -166,10 +171,11 @@ export async function getDraftQueue(ctx: SessionContext): Promise<DraftQueue> {
   const companies = new Map((await store.getDraftCompanies(org, ids)).map((c) => [c.id, c]));
   const signals = await store.getDraftResearchSignals(org, ids);
   const scores = await store.getDraftScoreSummaries(org, ids);
+  const personas = await readPersonaSummaries(store, org, rows.map((r) => r.id));
   const items = rows
     .map((r) => {
       const company = companies.get(r.company_id);
-      return company ? toQueueItem(r, { company, research: signals.get(r.company_id) ?? NO_RESEARCH, score: scores.get(r.company_id) ?? null }) : null;
+      return company ? toQueueItem(r, { company, research: signals.get(r.company_id) ?? NO_RESEARCH, score: scores.get(r.company_id) ?? null, persona: personas.get(r.id) ?? null }) : null;
     })
     .filter((i): i is NonNullable<typeof i> => i !== null);
   return { items, counts: { all: items.length, warnings: items.filter((i) => i.flags.includes("WARNINGS")).length, de: items.filter((i) => i.flags.includes("DE_CONSENT")).length } };
@@ -249,7 +255,11 @@ async function saveWritten(ctx: SessionContext, store: Store, m: Material, newes
   });
   if (!saved.ok) throw conflict("Another draft for this company was written at the same moment. Open the newest version.");
   if (newest && newest.state === "DRAFT_READY") await store.transitionDraft(ctx.org.id, newest.id, ["DRAFT_READY"], "EDITED");
-  if (validation.passed) await audit(ctx, store, "DRAFT_VALID", { type: "draft", id: saved.row.id }, draftDetails(saved.row, { attempts }));
+  if (validation.passed) {
+    await audit(ctx, store, "DRAFT_VALID", { type: "draft", id: saved.row.id }, draftDetails(saved.row, { attempts }));
+    // CR-014: the first persona scoring of this version starts by itself. Fire and forget: it never throws, never waits, and never changes the draft or the answer.
+    scheduleAutomaticPersonaScoring({ ctx, store, row: saved.row, companyDomain: m.job.company.domain });
+  }
   return saved.row;
 }
 
@@ -440,6 +450,7 @@ export async function editDraft(ctx: SessionContext, id: string, input: EditDraf
   if (!saved.ok) throw conflict("This draft changed while you were editing it. Open the newest version.");
   await audit(ctx, store, "DRAFT_EDITED", { type: "draft", id: l.row.id }, draftDetails(l.row, { new_draft_id: saved.row.id, new_version: saved.row.version }));
   await audit(ctx, store, "DRAFT_VALID", { type: "draft", id: saved.row.id }, draftDetails(saved.row, { source: "edit" }));
+  scheduleAutomaticPersonaScoring({ ctx, store, row: saved.row, companyDomain: l.company.domain }); // CR-014: the new version is scored again, by itself (fire and forget)
   return viewOfRow(ctx, store, saved.row);
 }
 
