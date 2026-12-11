@@ -16,6 +16,7 @@ import type { NotificationsStore } from "./notifications-store";
 import type { HeldListStore } from "./held-list-store";
 import type { InsightsStore } from "./insights-store";
 import type { DraftStore } from "./draft-store";
+import type { PersonaStore } from "./persona-store";
 
 export interface AuthUser {
   id: string;
@@ -309,7 +310,7 @@ export interface MentionsStore {
   loadMentions(orgId: string, companyId: string): Promise<MentionsSnapshot>;
 }
 
-export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore, MentionsStore, DashboardStore, NotificationsStore, HeldListStore, InsightsStore, DraftStore {
+export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore, MentionsStore, DashboardStore, NotificationsStore, HeldListStore, InsightsStore, DraftStore, PersonaStore {
   /** The user's OWN membership that is not removed, including `invited` (service role scoped to the verified user id: RLS hides invited rows). Null: no organization. */
   findOwnMembership(userId: string): Promise<MembershipInfo | null>;
   /** Invited -> active on first sign-in (service role: the user cannot yet pass RLS). */

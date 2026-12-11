@@ -23,6 +23,7 @@ import { createSupabaseNotificationsMethods } from "./notifications-store";
 import { createHeldListMethods } from "./held-list-store";
 import { createInsightsMethods } from "./insights-store";
 import { createDraftMethods } from "./draft-store";
+import { createPersonaMethods } from "./persona-store";
 import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4bStore, M4dStore, MentionsStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
@@ -1051,6 +1052,7 @@ export function createStore(): Store {
     ...createHeldListMethods(userClient, fail), // CR-012 decision 15: who placed each open hold
     ...createInsightsMethods({ userClient, fetchAll }), // CR-012 AI box (insights-store.ts)
     ...createDraftMethods({ db: serviceClient, fail }), // M5 drafts (draft-store.ts): service role, every query filtered by the verified organization id
+    ...createPersonaMethods({ db: serviceClient, fail }), // CR-014 persona scores (persona-store.ts): service role, filtered by the verified organization id
 
     async audit(event: AuditEvent) {
       try {
