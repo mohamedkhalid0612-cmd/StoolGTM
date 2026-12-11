@@ -165,8 +165,16 @@ describe.skipIf(!!skip)("CR014-PS05 layer 2: scoring a draft in each state", () 
   });
 
   it("CR014-PS05 layer 2: a draft id that exists nowhere is a 404 on both routes, not a refusal about its state", async () => {
-    const res = await scorePersonasRaw(w.reviewer, NO_SUCH_UUID);
-    expectPlainError(res, 404, "NOT_FOUND");
-    expect((await getPersonaScoresRaw(w.reviewer, NO_SUCH_UUID)).status).toBe(404);
+    // The project's not-found answer is the one short "Not found" everywhere on purpose (a missing id and another organization's id look identical), so the
+    // 15-character reason that expectPlainError asks of every other refusal does not apply here: check the shape and the code, and that nothing leaks.
+    const notFoundOnly = (res: { status: number; text: string; json: unknown }) => {
+      expect(res.status, `HTTP ${res.status}: ${res.text.slice(0, 200)}`).toBe(404);
+      const parsed = ApiError.safeParse(res.json);
+      expect(parsed.success, `body must be an ApiError: ${res.text.slice(0, 200)}`).toBe(true);
+      if (parsed.success) expect(parsed.data.error.code).toBe("NOT_FOUND");
+      expect(res.text, "no stack trace or internals").not.toMatch(/\bat\s+\S+\s+\(|node_modules|ZodError|PGRST|violates|syntax error/);
+    };
+    notFoundOnly(await scorePersonasRaw(w.reviewer, NO_SUCH_UUID));
+    notFoundOnly(await getPersonaScoresRaw(w.reviewer, NO_SUCH_UUID));
   });
 });

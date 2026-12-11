@@ -197,7 +197,8 @@ describe.skipIf(!!skip)("CR014-PS06 layer 2: Approve, Copy, Export, Edit and Rej
       expect(v2.version).toBe(2);
       expect(v2.state).toBe("DRAFT_READY");
       expect(v2.validation?.passed).toBe(true);
-      expect(await state(s.draftId!), "the older version stays as it was").toBe("DRAFT_READY");
+      // M5 itself moves the older version to EDITED when a newer one is written (m5-draft-api.test.ts asserts the same); an EDITED version is still a scoreable state.
+      expect(await state(s.draftId!), "the older version is superseded (EDITED), exactly as before CR-014").toBe("EDITED");
       const old = await getPersonaScores(w.reviewer, s.draftId!);
       expect([old.state, old.result, old.scorings_used]).toEqual([before.state, before.result, before.scorings_used]);
     });
