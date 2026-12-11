@@ -36,7 +36,7 @@ Copy the template, give it the next ID, and set Approval status to `PENDING`. Th
 | CR-006 | Lead discovery: the platform finds candidate companies from the ICP, filters the best matches, and only then does research start | FLOW APPROVED by owner instruction (2026-11-25); build waits on decision D-15 (discovery source) |
 | CR-007 | ICP depth (qualification criteria, review and edit) and a three-offer step before lead generation; verified-only rule kept | APPROVED by owner instruction (2026-11-26): verified-only, staged, before M4b |
 | CR-013 | Universal llms.txt / llms-full.txt fallback for company research (also when robots.txt was refused or unreadable) and Firecrawl pacing for research | APPROVED by the owner (plan, 2026-12-09); built on a branch, not merged; legal view on D2 not obtained |
-| CR-014 | Persona scoring of a drafted message: five likely readers rate each valid draft so the Reviewer has a confidence band before approving (advisory, no gate) | APPROVED by the owner on 2026-12-11 (design P1 to P10 as written, decision P-42); building on branches, not merged, migration waits for a separate yes |
+| CR-014 | Persona scoring of a drafted message: five likely readers rate each valid draft so the Reviewer has a confidence band before approving (advisory, no gate) | APPROVED by the owner on 2026-12-11 (design P1 to P10 as written, decision P-42); built, the five branches are merged and joined on `coord/cr014-persona-contracts` (local, not pushed, not in `main`); both migrations applied to the dev project on 2026-12-11 after the owner's separate yes; live database tests pass (20); route tests on a running server and the screens are still to be run |
 
 ### CR-001: Develop directly against Supabase cloud (no local Docker)
 | Field | Value |

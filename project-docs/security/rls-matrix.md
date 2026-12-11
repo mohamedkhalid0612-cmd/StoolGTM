@@ -188,7 +188,7 @@ Not in SQL (code only): the wording rules V1 to V6, that cited facts exist, that
 
 ## CR-014: draft_persona_scores (WS-SEC)
 
-> Migrations: the table comes from `20261211010000_be_cr014_draft_persona_scores.sql` (WS-BE: RLS on, no policy, no grant to `anon` or `authenticated`) and the guard from `20261211030000_sec_cr014_persona_scores_guard.sql` (WS-SEC, one file, sorts after it). **Written, not applied**: the coordinator applies them after the owner's separate yes (dry run first).
+> Migrations: the table comes from `20261211010000_be_cr014_draft_persona_scores.sql` (WS-BE: RLS on, no policy, no grant to `anon` or `authenticated`) and the guard from `20261211030000_sec_cr014_persona_scores_guard.sql` (WS-SEC, one file, sorts after it). **Applied to the cloud dev project on 2026-12-11** after the owner's separate yes (the dry run listed exactly these two files; afterwards the dry run reports "up to date"). First live run of `tests/security/rls-cr014.test.ts`: 20 passed, 5 skipped (the 5 route tests need a running app server and are run separately). Read-only check afterwards: 0 rows in the table, `draft_persona_scores_guard` present, row security on.
 > Principle (same as drafts, ruling 18a): **the server reads and writes, a signed-in user does neither.** A scoring holds what AI "readers" said about a draft: an AI hypothesis, advisory only, never a gate. Every read goes through the server routes (roles applied, organization id from the verified session).
 
 | Table | Operation | Admin | Researcher | Reviewer | Anon | Service role (server only) |
@@ -211,7 +211,7 @@ Not in SQL (code only): that the numbers were computed by `computePersonaResult`
 
 ## Remaining tables
 
-None. CR-014 adds a 19th, `draft_persona_scores` (server-only, written, not applied). With M5 every one of the 18 tables has its grants, its read policy where users need one (`drafts` needs none: the server reads it), and its server-only write rule. Tables added later follow the rules below.
+None. CR-014 adds a 19th, `draft_persona_scores` (server-only, applied to the dev project on 2026-12-11). With M5 every one of the 18 tables has its grants, its read policy where users need one (`drafts` needs none: the server reads it), and its server-only write rule. Tables added later follow the rules below.
 
 ## Rules for every future table
 
