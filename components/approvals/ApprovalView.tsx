@@ -46,6 +46,8 @@ import { DecisionPanel, type Busy } from "./DecisionPanel";
 import { EditForm } from "./EditForm";
 import { EvidenceColumn } from "./EvidenceColumn";
 import { Message } from "./Message";
+import { personaPanelApplies } from "./persona-model";
+import { PersonaSection } from "./PersonaPanel";
 import { RejectDialog } from "./RejectDialog";
 import { Shortcuts } from "./Shortcuts";
 import { Versions } from "./Versions";
@@ -463,6 +465,9 @@ export function ApprovalView({ id }: { id: string }) {
                 </ul>
               </BentoCard>
             ) : null}
+
+            {/* CR-014: advice for the person who decides, placed with the message. It is not an input to anything below: nothing that draws or gates a decision button reads `persona` (a test checks this). */}
+            {editing || !personaPanelApplies(view.state, view.persona) ? null : <PersonaSection draftId={view.id} company={view.company_name} draftState={view.state} />}
 
             {editing ? null : (
               <BentoCard title="Your decision" bodyClassName="gap-3.5">
