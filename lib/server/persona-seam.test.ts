@@ -56,7 +56,16 @@ describe("persona seam (stand-in)", () => {
     expect(f.pages_read).toBe(0);
   });
 
-  it("has no real scorer until the coordinator joins the seam", () => {
-    expect(scorers).toEqual({ mock: null, anthropic: null });
+  it("is joined: a mock scorer and an Anthropic scorer exist, and the mock's answer passes the shape check", async () => {
+    expect(typeof scorers.mock).toBe("function");
+    expect(typeof scorers.anthropic).toBe("function");
+    const answer = await scorePersonas(job, scorers.mock!());
+    expect(answer.personas).toHaveLength(5);
+  });
+
+  it("maps the real parser's schema error to PersonaShapeError (the one error the service retries) and passes any other error through", async () => {
+    await expect(scorePersonas(job, { propose: async () => ({ personas: [] }) })).rejects.toBeInstanceOf(PersonaShapeError);
+    const boom = new Error("network down");
+    await expect(scorePersonas(job, { propose: async () => { throw boom; } })).rejects.toBe(boom);
   });
 });

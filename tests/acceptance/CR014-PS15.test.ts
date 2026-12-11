@@ -68,7 +68,8 @@ describe("CR014-PS15 static: route files and the migration (pending until they e
   const POST_AND_GET = (text: string): Record<string, string> => {
     const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
     const out: Record<string, string> = {};
-    for (const m of code.matchAll(/export\s+(?:async\s+)?function\s+(GET|POST)\b/g)) {
+    // both forms: `export async function GET` and the project's `export const GET = handle(...)`
+    for (const m of code.matchAll(/export\s+(?:(?:async\s+)?function\s+|const\s+)(GET|POST)\b/g)) {
       const rest = code.slice(m.index! + 1);
       const next = rest.search(/\nexport\s/);
       out[m[1]] = next < 0 ? rest : rest.slice(0, next);

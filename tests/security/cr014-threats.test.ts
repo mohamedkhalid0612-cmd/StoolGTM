@@ -218,7 +218,7 @@ describe.skipIf(waiting("B/C1 persona-service audit scan", ["lib/server/persona-
   const SERVICE = "lib/server/persona-service.ts";
   const text = () => code(SERVICE);
   const imports = () => [...text().matchAll(/(?:^|\n)\s*import\s+(?:type\s+)?[^;]*?from\s*["']([^"']+)["']/g)].map((m) => m[1]);
-  const ALLOWED_KEYS = ["orgId", "actor", "action", "targetType", "targetId", "details", "type", "id", "draft_id", "company_id", "version", "draft_version", "attempt", "band", "overall", "lowest", "task_id", "automatic", "scorings_used", "state", "source", "failure_code"];
+  const ALLOWED_KEYS = ["orgId", "actor", "action", "targetType", "targetId", "details", "type", "id", "draft_id", "company_id", "version", "draft_version", "attempt", "band", "overall", "lowest", "task_id", "attempt_id", "automatic", "scorings_used", "state", "source", "failure_code"]; // attempt_id: reviewed 2026-12-11 by the coordinator, it is the row's UUID and carries no text
 
   it("imports no AI SDK, no lib/ai file and no database client: the only way to the AI is the seam (persona-seam), the only way to the database is the store port", () => {
     for (const spec of imports()) {
@@ -248,8 +248,16 @@ describe.skipIf(waiting("B/C1 persona-service audit scan", ["lib/server/persona-
     expect(t).toMatch(/computePersonaResult\(/);
     expect(t).not.toMatch(/\bresult\s*:\s*(proposal|raw|answer|parsed|response|output|json)\b/);
   });
-  it("writes no log line at all (no console, no logger): a log line is the easiest place for text to leak", () => {
-    expect(text()).not.toMatch(/\bconsole\.|\blogger\.|\blog\(|process\.stdout|process\.stderr/);
+  it("writes at most one kind of log line, and it holds the error KIND only (like the other server code: http.ts, run-dispatch.ts): never a message, never a value of the draft, a quote or a reader", () => {
+    const t = text();
+    expect(t).not.toMatch(/\blogger\.|\blog\(|process\.stdout|process\.stderr|console\.(log|info|debug|error)\b/);
+    const consoleCalls = callsOf(t, /\bconsole\.warn\s*\(/g);
+    expect(consoleCalls.length, "the one background log helper").toBeLessThanOrEqual(1);
+    for (const c of consoleCalls) expect(c.replace(/\s+/g, ""), `a log call must be exactly the kind-only line: ${c.slice(0, 120)}`).toBe("`Personascoring${what}:${kindOf(e)}`");
+    // the kind is a class name and a code, never e.message
+    const kindBody = /const kindOf = \(e: unknown\): string => ([^;]*);/.exec(t)?.[1] ?? "";
+    expect(kindBody, "kindOf must be found").not.toBe("");
+    expect(kindBody).not.toMatch(/\.message\b|\.stack\b|\.cause\b|\.details\b/);
   });
   it("every audit call names a fixed action and carries only ids, the version, the attempt, the band, the overall number and a fixed code: no word of the draft or of a reader", () => {
     const calls = callsOf(text(), /(?<!function\s)(?<![\w$])(?:[\w$]+\.)*audit\s*\(/g);
@@ -276,11 +284,21 @@ describe.skipIf(waiting("B/C1 persona-service audit scan", ["lib/server/persona-
   });
   it("(F) reserves the attempt BEFORE asking the AI, and a unique violation on (draft, attempt) is a plain 409 that spends no AI call", () => {
     const t = text();
-    const reserve = t.search(/\b(reserve|insert|create|start|begin|claim)\w*(Persona|Score|Scoring)\w*\s*\(/);
-    const ask = t.search(/\b(scorePersonas|buildPersonaTaskFields)\s*\(|\.propose\s*\(/);
-    expect(reserve, "cannot find the call that inserts the PENDING row: adapt this pattern to the store's method name").toBeGreaterThanOrEqual(0);
-    expect(ask, "cannot find the call that asks the AI: adapt this pattern").toBeGreaterThanOrEqual(0);
-    expect(reserve, "the PENDING row (the reservation of the attempt) must exist before the AI is asked").toBeLessThan(ask);
+    // The AI is asked in `drive` (via `ai.score`); the only way into `drive` for a new attempt is `startScoring`, which inserts the PENDING row first.
+    const start = t.search(/\basync function startScoring\b/);
+    expect(start, "startScoring not found: adapt this test").toBeGreaterThanOrEqual(0);
+    const startBody = t.slice(start, start + t.slice(start + 10).search(/\n(?:export\s+)?(?:async\s+)?function\s/) + 10);
+    const reserve = startBody.search(/\binsertPersonaAttempt\s*\(/);
+    const drive = startBody.search(/\bdrive\s*\(/);
+    expect(reserve, "cannot find the call that inserts the PENDING row in startScoring").toBeGreaterThanOrEqual(0);
+    expect(drive, "cannot find the call that runs the scoring in startScoring").toBeGreaterThanOrEqual(0);
+    expect(reserve, "the PENDING row (the reservation of the attempt) must exist before the AI is asked").toBeLessThan(drive);
+    const ask = t.search(/\bai\.score\s*\(|\b(scorePersonas|buildPersonaTaskFields)\s*\(|\.propose\s*\(/);
+    expect(ask, "cannot find the call that asks the AI").toBeGreaterThanOrEqual(0);
+    // nothing else may reach the AI: `ai.score` is called from one helper, and `drive` is called only from startScoring (after the insert)
+    expect([...t.matchAll(/\bdrive\s*\(/g)].length - 1, "drive( is called from one place only (its own declaration is the other match)").toBe(1);
+    const askers = [...t.matchAll(/\bai\.score\s*\(/g)].length;
+    expect(askers, "ai.score must be called from one place only").toBeLessThanOrEqual(2);
     expect(t, "the insert's duplicate case must be handled").toMatch(/23505|\bok\s*:\s*false|!\s*\w+\.ok\b|unique|duplicate|already|taken/i);
     expect(t).toMatch(/CONFLICT|conflict\(/);
   });
@@ -305,7 +323,12 @@ describe.skipIf(waiting("C1b persona-store", ["lib/server/persona-store.ts"]))("
   it("every chain on the table filters by org_id", () => {
     const chains = t().split(/\.from\(\s*["'`]draft_persona_scores["'`]\s*\)/).slice(1);
     expect(chains.length).toBeGreaterThan(0);
-    for (const c of chains) expect(c.split(/;\s*\n/)[0], `a query on draft_persona_scores without org_id: ${c.slice(0, 120)}`).toMatch(/\.eq\(\s*["'`]org_id["'`]/);
+    for (const c of chains) {
+      const query = c.split(/;\s*\n/)[0];
+      // a read or update filters with .eq("org_id", ...); an insert has no filter and must write the verified org into the row instead (the RLS-free service role has no other guard)
+      if (/^\s*\.insert\(/.test(query)) expect(query, `an insert into draft_persona_scores without org_id: ${query.slice(0, 120)}`).toMatch(/\borg_id\s*:\s*orgId\b/);
+      else expect(query, `a query on draft_persona_scores without org_id: ${query.slice(0, 120)}`).toMatch(/\.eq\(\s*["'`]org_id["'`]/);
+    }
   });
   it("every update names the state it expects (compare-and-set), so a final row is never rewritten by a late writer", () => {
     const chains = t().split(/\.from\(\s*["'`]draft_persona_scores["'`]\s*\)/).slice(1).filter((c) => /^\s*\.update\(/.test(c));
@@ -322,7 +345,7 @@ describe.skipIf(waiting("C2 persona routes", [ROUTE_SCORES, ROUTE_TASK]))("C2 th
   const methodsOf = (p: string) => [...code(p).matchAll(/export\s+(?:const|async\s+function|function)\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/g)].map((m) => m[1]).sort();
   const handlerOf = (p: string, method: string) => callsOf(code(p), new RegExp(`export\\s+const\\s+${method}\\s*=\\s*handle\\s*\\(`, "g"))[0] ?? "";
   /** True when an argument list of requireRole allows both Researcher and Reviewer (Admin counts as every role): the brief says Researcher, Reviewer or Admin. */
-  const allowsBoth = (args: string) => /researcher|DRAFT_WRITER_ROLES/.test(args) && /reviewer|DRAFT_REVIEWER_ROLES/.test(args);
+  const allowsBoth = (args: string) => /researcher|DRAFT_WRITER_ROLES|PERSONA_SCORER_ROLES/.test(args) && /reviewer|DRAFT_REVIEWER_ROLES|PERSONA_SCORER_ROLES/.test(args);
 
   it("export only the methods the contract defines: GET and POST on the scorings route, GET on the task route; no PUT, PATCH or DELETE (a scoring is never edited or deleted through the API)", () => {
     expect(methodsOf(ROUTE_SCORES)).toEqual(["GET", "POST"]);
@@ -359,6 +382,10 @@ describe.skipIf(waiting("C2 persona routes", [ROUTE_SCORES, ROUTE_TASK]))("C2 th
       else expect(h, `${p} ${method}`).toMatch(/\brequireUser\s*\(/);
     }
     expect(DraftPermissions.shape).toBeDefined();
+  });
+  it("PERSONA_SCORER_ROLES (what the routes pass to requireRole) is exactly Researcher and Reviewer: no Viewer, no other role (Admin passes every requireRole)", () => {
+    const value = /export const PERSONA_SCORER_ROLES\s*:\s*readonly Role\[\]\s*=\s*\[([^\]]*)\]/.exec(code("lib/server/persona-service.ts"))?.[1] ?? "";
+    expect(value.replace(/\s+/g, "")).toBe('"researcher","reviewer"');
   });
   it("take the organization from the session only: no org id in the path, the body, the query string or the URL", () => {
     for (const p of [ROUTE_SCORES, ROUTE_TASK]) {
@@ -612,11 +639,20 @@ describe("C6 regression guard: nothing that approves, rejects, revokes, edits, c
     return next < 0 ? src.slice(start) : src.slice(start, start + 10 + next);
   };
   const svc = code("lib/server/draft-service.ts");
-  it("the action functions of draft-service exist and mention no persona", () => {
+  it("the action functions of draft-service exist and mention no persona (editDraft may only START the automatic scoring of the new version, as a statement that nothing waits for)", () => {
     for (const name of ["approveDraft", "rejectDraft", "revokeDraft", "editDraft", "copyDraft", "exportDrafts"]) {
       const b = body(svc, name);
       expect(b.length, `${name} not found in lib/server/draft-service.ts: adapt this test`).toBeGreaterThan(50);
-      expect(b, `${name} must not read a persona score`).not.toMatch(/persona/i);
+      if (name === "editDraft") {
+        // CR-014 P7: every new version is scored by itself. The call must be a bare statement: not awaited, not assigned, not in a condition, so no outcome of it can reach the edit.
+        const calls = [...b.matchAll(/^([^\n]*)\bscheduleAutomaticPersonaScoring\s*\(/gm)];
+        expect(calls.length, "editDraft starts the automatic scoring once").toBe(1);
+        expect(calls[0][1], "the call is a bare statement (no await, no assignment, no condition)").toMatch(/^\s*$/);
+        const withoutTheCall = b.replace(/scheduleAutomaticPersonaScoring\s*\([^\n]*\);[^\n]*/g, "");
+        expect(withoutTheCall, `${name} must not read a persona score`).not.toMatch(/persona/i);
+      } else {
+        expect(b, `${name} must not read a persona score`).not.toMatch(/persona/i);
+      }
     }
   });
   it("the permission builder, the state table and the approve route know nothing of persona scores", () => {
@@ -757,14 +793,14 @@ describe("E personal data: a role is a job title; the job holds company-level fa
     expect(PERSONA_COUNT).toBe(5);
   });
 
-  // KNOWN GAPS in the contract (lib/contracts/persona-score.ts is coordinator-owned; reported, not edited). `it.fails` passes while the gap exists.
-  it.fails("KNOWN GAP: PersonaRole refuses a full-width at sign, a spelled-out address or a link (it only looks for the ASCII @)", () => {
+  // These three were reported as KNOWN GAPS (it.fails) by this workstream; the coordinator hardened the contract on 2026-12-11 (hasContactDetail, PersonaText), so they are ordinary tests now.
+  it("PersonaRole refuses a full-width at sign, a spelled-out address or a link", () => {
     for (const bad of ["ana＠acme.example", "linkedin.com/in/ana-g", "ana.gonzalez.acme.example", "ana﹫acme"]) expect(PersonaRole.safeParse(bad).success, bad).toBe(false);
   });
-  it.fails("KNOWN GAP: PersonaRole refuses digits written in other scripts (it only looks for ASCII 0 to 9, so a full-width or Arabic-Indic number gets through)", () => {
+  it("PersonaRole refuses digits written in other scripts (full-width and Arabic-Indic numbers)", () => {
     for (const bad of ["Head of Marketing ４２", "Director ٣٤٥"]) expect(PersonaRole.safeParse(bad).success, bad).toBe(false);
   });
-  it.fails("KNOWN GAP: the free-text fields of a reader (priority, concern, comment: 300 characters each) refuse an email address or a phone number the way a role does", () => {
+  it("the free-text fields of a reader (priority, concern, comment: 300 characters each) refuse an email address or a phone number the way a role does", () => {
     for (const field of ["priority", "concern", "comment"]) {
       const a = answerOf(LOW);
       (a.personas[0] as Record<string, unknown>)[field] = "Write to ana@acme.example or call +44 20 7946 0958";

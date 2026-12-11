@@ -17,7 +17,6 @@
  */
 import { randomUUID } from "node:crypto";
 import { after } from "next/server";
-import { AiTaskPending } from "@/lib/ai/icp";
 import {
   canScorePersonas,
   computePersonaResult,
@@ -40,7 +39,7 @@ import {
   type Role,
 } from "@/lib/contracts";
 import { NEWER_VERSION_MESSAGE } from "@/lib/domain/draft-states";
-import { offerContextsOf, type DraftCompanyInfo, type DraftRow } from "@/lib/domain/draft-facts";
+import { instructionLikeIds, offerContextsOf, type DraftCompanyInfo, type DraftRow } from "@/lib/domain/draft-facts";
 import { emailsIn } from "@/lib/domain/draft-validator";
 import { hasInjection } from "@/lib/research/injection";
 import type { SessionContext } from "./auth";
@@ -49,7 +48,7 @@ import { logEvent, queueRoot, readResult, readTask, rejectResult, updateTask } f
 import { ApiError, notFound } from "./errors";
 import { requireSelectedOffer } from "./offers-service";
 import { resolvePersonaAi, type PersonaAi, type PersonaRequestContext } from "./persona-ai";
-import { parsePersonaAnswer, PERSONA_PROMPT_VERSION, PersonaShapeError } from "./persona-seam";
+import { AiTaskPending, parsePersonaAnswer, PERSONA_PROMPT_VERSION, PersonaShapeError } from "./persona-seam";
 import type { PersonaScoreRow } from "./persona-store";
 import type { Store } from "./store";
 
@@ -274,11 +273,13 @@ function plainStrings(items: readonly IcpItem[]): string[] {
  */
 export function personaFactsOf(row: Pick<DraftRow, "segments" | "evidence">): DraftFact[] {
   const cited = new Set(row.segments.flatMap((s) => s.fact_ids));
+  // The one shared scan (decision 18b): the draft job and this job drop exactly the same quotes.
+  const leftOut = instructionLikeIds(row.evidence.map((e) => ({ id: e.fact_id, claim: e.claim, snippet: e.snippet })));
   const out: DraftFact[] = [];
   for (const e of row.evidence) {
     if (!cited.has(e.fact_id) || out.some((f) => f.id === e.fact_id)) continue;
     if (e.label !== "VERIFIED_SOURCE" && e.label !== "REGISTRY") continue;
-    if (hasInjection(e.snippet ?? "") || hasInjection(e.claim)) continue;
+    if (leftOut.has(e.fact_id)) continue;
     const parsed = DraftFact.safeParse({
       id: e.fact_id,
       claim: e.claim,

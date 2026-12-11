@@ -394,7 +394,8 @@ describe("one retry, then FAILED with a plain sentence", () => {
     personaAnswers = [withEmail, named]; // first scoring: an email, then (on the retry) a named person: FAILED
     const d = await draftFor(main);
     expect((await scores(d.id)).state).toBe("FAILED");
-    expect(personaCalls[1]!.previous?.join(" ")).toMatch(/personas\.2\.comment: must not contain an email address/);
+    // the contract (hardened by the coordinator after the security report) refuses contact details in a persona's words before the service's own rule runs
+    expect(personaCalls[1]!.previous?.join(" ")).toMatch(/personas\.2\.comment: .*(email address|web address)/);
     expect(personaCalls[1]!.previous?.join(" ")).not.toContain("anna.k");
     personaCalls = [];
     personaAnswers = [named, strong]; // second scoring: a named person, then a good answer on the retry: READY

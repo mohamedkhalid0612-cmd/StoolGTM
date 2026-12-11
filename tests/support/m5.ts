@@ -830,6 +830,9 @@ export const DRAFT_ROUTE_METHODS: Record<string, readonly string[]> = {
   "/api/drafts/[id]/revoke": ["POST"],
   "/api/drafts/[id]/copy": ["POST"],
   "/api/drafts/export": ["POST"],
+  // CR-014 persona scoring (advisory: reads or computes a score, never changes a draft)
+  "/api/drafts/[id]/persona-scores": ["GET", "POST"],
+  "/api/drafts/persona-scores/[taskId]": ["GET"],
   "/api/companies/[id]/drafts": ["GET"],
 };
 

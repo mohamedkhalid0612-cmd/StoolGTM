@@ -291,6 +291,9 @@ const REVIEWED_DRAFT_ROUTES: Record<string, string[]> = {
   "app/api/drafts/[id]/reject/route.ts": ["POST"],
   "app/api/drafts/[id]/revoke/route.ts": ["POST"],
   "app/api/drafts/[id]/copy/route.ts": ["POST"],
+  // CR-014 persona scoring (advisory: reads or computes a score, never changes a draft; reviewed in tests/security/cr014-threats.test.ts)
+  "app/api/drafts/[id]/persona-scores/route.ts": ["GET", "POST"],
+  "app/api/drafts/persona-scores/[taskId]/route.ts": ["GET"],
   "app/api/companies/[id]/drafts/route.ts": ["GET"],
 };
 const isDraftRoute = (r: string) => /^app\/api\/drafts\//.test(r) || /^app\/api\/companies\/\[[^\]]+\]\/drafts\//.test(r);
