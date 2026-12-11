@@ -7,6 +7,7 @@ export * from "./email";
 export * from "./research";
 export * from "./score";
 export * from "./draft";
+export * from "./persona-score";
 export * from "./import";
 export * from "./icp";
 export * from "./offers";

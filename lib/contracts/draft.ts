@@ -11,7 +11,7 @@
  *  - nothing is sent by the product: there is no send route, and `SENT` is never a target of a transition in M5 (F1 stays off).
  */
 import { z } from "zod";
-import { DraftState, ProvenanceLabel } from "./status";
+import { DraftState, PersonaBand, PersonaScoreState, ProvenanceLabel } from "./status";
 import { SNIPPET_MAX_CHARS } from "./research";
 
 const Id = z.string().min(1);
@@ -242,6 +242,19 @@ export const DraftPermissions = z.object({
 });
 export type DraftPermissions = z.infer<typeof DraftPermissions>;
 
+/**
+ * CR-014: a one-line summary of the persona scoring of THIS draft version, for the queue row and the approval view. Optional so older answers still
+ * parse; `null` when the draft has never been scored. The full result is `GET /api/drafts/[id]/persona-scores` (persona-score.ts). Advisory only:
+ * it never changes a state and never blocks Approve.
+ */
+export const DraftPersonaSummary = z.object({
+  state: PersonaScoreState,
+  band: PersonaBand.nullable(),
+  /** 0 to 100, computed by code; null until the state is READY. */
+  overall: z.number().int().min(0).max(100).nullable(),
+});
+export type DraftPersonaSummary = z.infer<typeof DraftPersonaSummary>;
+
 /** GET /api/drafts/[id]: the approval view. */
 export const DraftView = z.object({
   id: Id,
@@ -263,6 +276,8 @@ export const DraftView = z.object({
   approved_at: IsoDateTime.nullable(),
   rejection_reason: z.string().nullable(),
   can: DraftPermissions,
+  /** CR-014, optional: absent in answers written before persona scoring existed. */
+  persona: DraftPersonaSummary.nullable().optional(),
   created_at: IsoDateTime,
 });
 export type DraftView = z.infer<typeof DraftView>;
@@ -282,6 +297,8 @@ export const DraftQueueItem = z.object({
   /** The company's score summary (met, not met, unknown); null when no score is stored. */
   score: z.object({ met: z.number().int().min(0), not_met: z.number().int().min(0), unknown: z.number().int().min(0) }).nullable(),
   flags: z.array(DraftFlag),
+  /** CR-014, optional: the persona-score summary of this version (see DraftPersonaSummary). */
+  persona: DraftPersonaSummary.nullable().optional(),
   waiting_since: IsoDateTime,
 });
 export type DraftQueueItem = z.infer<typeof DraftQueueItem>;

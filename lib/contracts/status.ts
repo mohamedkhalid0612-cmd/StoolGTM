@@ -51,6 +51,14 @@ export const DraftState = z.enum([
 ]);
 export type DraftState = z.infer<typeof DraftState>;
 
+/** Persona scoring of a valid draft (CR-014, advisory only): where the scoring of ONE draft version stands. */
+export const PersonaScoreState = z.enum(["NOT_SCORED", "PENDING", "READY", "FAILED"]);
+export type PersonaScoreState = z.infer<typeof PersonaScoreState>;
+
+/** The confidence band computed by code from the five persona scores (thresholds: `PERSONA_BAND_THRESHOLDS` in persona-score.ts). */
+export const PersonaBand = z.enum(["HIGH", "MEDIUM", "LOW"]);
+export type PersonaBand = z.infer<typeof PersonaBand>;
+
 /** Provenance labels (PRD §13.3). */
 export const ProvenanceLabel = z.enum([
   "USER_SUPPLIED",
