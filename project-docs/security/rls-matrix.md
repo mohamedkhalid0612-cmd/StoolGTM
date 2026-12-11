@@ -186,9 +186,32 @@ Database rules proved by direct tests (live, as the server): `unique (org_id, do
 
 Not in SQL (code only): the wording rules V1 to V6, that cited facts exist, that the validator result belongs to the text beside it (an edit creates a new row that is checked again), the Germany country beyond `companies.country`, rate limits, and deletes. No draft text appears in any guard message (names of states and columns only).
 
+## CR-014: draft_persona_scores (WS-SEC)
+
+> Migrations: the table comes from `20261211010000_be_cr014_draft_persona_scores.sql` (WS-BE: RLS on, no policy, no grant to `anon` or `authenticated`) and the guard from `20261211030000_sec_cr014_persona_scores_guard.sql` (WS-SEC, one file, sorts after it). **Written, not applied**: the coordinator applies them after the owner's separate yes (dry run first).
+> Principle (same as drafts, ruling 18a): **the server reads and writes, a signed-in user does neither.** A scoring holds what AI "readers" said about a draft: an AI hypothesis, advisory only, never a gate. Every read goes through the server routes (roles applied, organization id from the verified session).
+
+| Table | Operation | Admin | Researcher | Reviewer | Anon | Service role (server only) |
+|-------|-----------|:-----:|:----------:|:--------:|:----:|-------|
+| `draft_persona_scores` | SELECT | ⛔ | ⛔ | ⛔ | ⛔ | SELECT. No policy exists, so a Data API read answers nothing (or a permission error); the routes read for every role. |
+| | INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | SELECT, INSERT, UPDATE, DELETE, but the guard below refuses a hand DELETE (only a cascade from the draft or the organization removes a row). |
+
+**Guard trigger** `private.cr014_check_persona_scores()` (SECURITY DEFINER, fixed `search_path`, `before insert or update or delete`, reads the row through `to_jsonb(new)` and `to_jsonb(old)`):
+
+| Rule | What the database refuses |
+|------|---------------------------|
+| Starts PENDING | An insert that is not PENDING with no result, no failure and no scored time; an attempt outside 1 to 3. |
+| Own draft and version | A draft that does not exist, belongs to another organization, or whose version differs from `draft_version`; a draft not in DRAFT_READY, EDITED or APPROVED; a draft with a newer version (only the newest is scored). |
+| Real requester | A `requested_by` who is not an active member of the row's organization. |
+| Final rows | Any state move except PENDING to READY or PENDING to FAILED; any change to a READY or FAILED row; a change of `id`, `org_id`, `draft_id`, `draft_version`, `attempt`, `automatic` or `created_at` ever. |
+| Result shape | `result` present and shaped like `PersonaScoreResult` exactly when READY; `failure` present exactly when FAILED. |
+| No hand delete | A DELETE while the draft and the organization exist and it is not part of a cascade (a hand delete would reset the three-scorings-per-version limit, which is counted from the rows). |
+
+Not in SQL (code only): that the numbers were computed by `computePersonaResult` (SQL checks shape and ranges, not arithmetic or the band thresholds), the caller's role, the rate limit beyond the hard cap, the wording of the failure text and of the persona comments. Tests: `tests/security/cr014-sql-guard.test.ts` (offline), `tests/security/rls-cr014.test.ts` (live, needs credentials and the applied migrations).
+
 ## Remaining tables
 
-None. With M5 every one of the 18 tables has its grants, its read policy where users need one (`drafts` needs none: the server reads it), and its server-only write rule. Tables added later follow the rules below.
+None. CR-014 adds a 19th, `draft_persona_scores` (server-only, written, not applied). With M5 every one of the 18 tables has its grants, its read policy where users need one (`drafts` needs none: the server reads it), and its server-only write rule. Tables added later follow the rules below.
 
 ## Rules for every future table
 

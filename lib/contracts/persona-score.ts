@@ -90,14 +90,42 @@ export const PersonaRating = z.object({
 });
 export type PersonaRating = z.infer<typeof PersonaRating>;
 
-/** A job title only: no email, no digits, a few words. A named person is also a contract breach, checked by the server's persona rule. */
+/**
+ * Contact details and links never belong in a persona (company level only, no personal data): an email address, a web address, a domain name or a phone
+ * number. Checked after Unicode compatibility folding (NFKC) so a full-width "＠" or full-width digits count as what they look like. Plain years and ranges
+ * such as "2020-2023" or "23+ years" are fine. Used for the role AND for the free-text fields a persona carries.
+ */
+export function hasContactDetail(value: string): boolean {
+  const t = value.normalize("NFKC");
+  return (
+    /\S@\S/.test(t) ||
+    /(https?:\/\/|\bwww\.)/i.test(t) ||
+    /[\p{L}\p{N}-]\.(com|org|net|io|co|uk|de|in|ae|my|ai|app|dev)\b/iu.test(t) ||
+    /(?:\+\d|\b0\d)[\d\s().-]{7,}\d/.test(t) ||
+    /\(\d{2,4}\)[\s.-]?\d{3}[\s.-]?\d{3,4}/.test(t)
+  );
+}
+
+/**
+ * A job title only: a few words, no digit of any script, no email address, no web address, no dotted name such as "jane.doe". A NAMED person ("Jane
+ * Smith") cannot be told from a title by a pattern, so that stays the server's persona rule (honorifics and initials are refused there) and the prompt's.
+ */
 export const PersonaRole = z
   .string()
   .trim()
   .min(2)
   .max(PERSONA_ROLE_MAX_CHARS)
-  .refine((v) => !/[@\d]/.test(v), { message: "A role is a job title: no email address and no digits" })
+  .refine((v) => !/[@\p{Nd}]/u.test(v.normalize("NFKC")), { message: "A role is a job title: no email address and no digits" })
+  .refine((v) => !hasContactDetail(v) && !/[\p{L}\p{N}]\.[\p{L}\p{N}]/u.test(v) && !v.includes(":"), { message: "A role is a job title: no web address, no dotted name" })
   .refine((v) => v.split(/\s+/).length <= PERSONA_ROLE_MAX_WORDS, { message: `A role is at most ${PERSONA_ROLE_MAX_WORDS} words` });
+
+/** The free-text fields of a persona (priority, concern, comment): plain sentences with no contact detail (see `hasContactDetail`). */
+const PersonaText = z
+  .string()
+  .trim()
+  .min(1)
+  .max(PERSONA_TEXT_MAX_CHARS)
+  .refine((v) => !hasContactDetail(v), { message: "No email address, phone number or web address in a persona's words" });
 
 /** One reader at the prospect company and how they rated the message. */
 export const PersonaAssessment = z.object({
@@ -105,16 +133,16 @@ export const PersonaAssessment = z.object({
   /** "ICP": the role comes from the ICP's decision roles. "AI": the AI proposed it from the company's facts (an AI guess). */
   role_from: z.enum(["ICP", "AI"]),
   /** What this reader cares about most in their job (an AI hypothesis). */
-  priority: z.string().trim().min(1).max(PERSONA_TEXT_MAX_CHARS),
+  priority: PersonaText,
   /** What would make this reader ignore a message like this (an AI hypothesis). */
-  concern: z.string().trim().min(1).max(PERSONA_TEXT_MAX_CHARS),
+  concern: PersonaText,
   /** Exactly one rating for each criterion, in any order. */
   ratings: z
     .array(PersonaRating)
     .length(PERSONA_CRITERIA.length)
     .refine((r) => new Set(r.map((x) => x.criterion)).size === PERSONA_CRITERIA.length, { message: "Rate each criterion exactly once" }),
   /** One or two plain sentences: how this reader would react. Shown as written; never added to the draft. */
-  comment: z.string().trim().min(1).max(PERSONA_TEXT_MAX_CHARS),
+  comment: PersonaText,
 });
 export type PersonaAssessment = z.infer<typeof PersonaAssessment>;
 

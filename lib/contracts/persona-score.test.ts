@@ -13,6 +13,7 @@ import {
   PERSONA_SCORE_MAX_PER_VERSION,
   PERSONA_SCOREABLE_STATES,
   PersonaJobInput,
+  PersonaRole,
   PersonaScorePending,
   PersonaScoreProposal,
   PersonaScoreView,
@@ -122,6 +123,35 @@ describe("what the AI must return", () => {
       const p = proposalOf(Array(5).fill([4, 4, 4, 4]));
       p.personas[0] = assessment(role, [4, 4, 4, 4]);
       expect(PersonaScoreProposal.safeParse(p).success).toBe(false);
+    }
+  });
+
+  it("refuses look-alike email addresses, digits of any script, web addresses and dotted names in a role (hardening after the security and QA reports)", () => {
+    for (const role of ["jane＠company.example", "Head of Marketing ９", "Head of Marketing ٣", "linkedin.com/in/jane-doe", "jane.doe", "www.acme.example", "Contact: Jane", "https://acme.example/jane"]) {
+      expect(PersonaRole.safeParse(role).success, role).toBe(false);
+    }
+  });
+
+  it("still accepts ordinary job titles, including punctuation that real titles use", () => {
+    for (const role of ["Head of Marketing", "Sr. Operations Manager", "Head of IT/Operations", "VP, Sales & Marketing", "Chief Technology Officer", "Directeur Général"]) {
+      expect(PersonaRole.safeParse(role).success, role).toBe(true);
+    }
+  });
+
+  it("refuses contact details in the free-text fields but allows years, ranges and plain numbers of years", () => {
+    const withText = (field: "priority" | "concern" | "comment", text: string) => {
+      const p = proposalOf(Array(5).fill([4, 4, 4, 4]));
+      p.personas[0] = assessment(ROLES[0], [4, 4, 4, 4], { [field]: text });
+      return PersonaScoreProposal.safeParse(p).success;
+    };
+    for (const field of ["priority", "concern", "comment"] as const) {
+      expect(withText(field, "Write to jane.doe@acme.example for details."), `${field} email`).toBe(false);
+      expect(withText(field, "Write to jane＠acme.example for details."), `${field} full-width email`).toBe(false);
+      expect(withText(field, "Call +44 20 7946 0958 after lunch."), `${field} phone`).toBe(false);
+      expect(withText(field, "Call (020) 7946 0958 after lunch."), `${field} phone with brackets`).toBe(false);
+      expect(withText(field, "See https://acme.example/team for the people."), `${field} url`).toBe(false);
+      expect(withText(field, "Their site acme.com lists the team."), `${field} domain`).toBe(false);
+      expect(withText(field, "Has served mid-size firms for 23+ years, 2020-2023 was busy, about 15-20% growth."), `${field} years and ranges`).toBe(true);
     }
   });
 
