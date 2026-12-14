@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { CircleCheck, CircleMinus, RotateCw, TriangleAlert, type LucideIcon } from "lucide-react";
 import { PERSONA_CRITERION_TEXT, PERSONA_LOW_WARNING, PERSONA_SCORE_LABEL, type PersonaResultItem, type PersonaScoreView } from "@/lib/contracts/persona-score";
 import type { DraftState, PersonaBand } from "@/lib/contracts/status";
@@ -27,12 +27,15 @@ import {
   phaseOf,
   ratingsInOrder,
   ratingWords,
+  rewriteFeedbackOf,
+  rewriteGate,
   ROLE_FROM_WORDS,
   scoreGate,
   scoringsLeftWords,
   type PersonaPhase,
   type PersonaState,
 } from "./persona-model";
+import { PersonaRewrite } from "./PersonaRewrite";
 import { usePersonaScores } from "./usePersonaScores";
 
 const BAND_VIEW: Record<PersonaBand, { box: string; icon: LucideIcon }> = {
@@ -179,6 +182,9 @@ function Status({ phase, state }: { phase: PersonaPhase; state: PersonaState }) 
  *
  * States: reading, could not read, not scored yet, scoring in progress (polite live region), failed (the message is not affected), ready. A result that exists
  * stays on screen while a newer scoring is in progress or has failed. Presentational: `usePersonaScores` owns the requests and the polling.
+ *
+ * `rewrite` (owner decision P-44, 2026-12-14) is the "Write again" box PersonaSection passes when the readers rated this version below High. It writes a
+ * new version; it is not a decision button and nothing here gates one.
  */
 export function PersonaPanel({
   company,
@@ -186,12 +192,14 @@ export function PersonaPanel({
   state,
   onScore,
   onReload,
+  rewrite = null,
 }: {
   company: string;
   draftState: DraftState;
   state: PersonaState;
   onScore: () => void;
   onReload: () => void;
+  rewrite?: ReactNode;
 }) {
   const uid = useId();
   const phase = phaseOf(state);
@@ -268,6 +276,8 @@ export function PersonaPanel({
         </div>
       ) : null}
 
+      {rewrite}
+
       {result ? (
         <ul aria-label="The five likely readers" className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
           {result.result.personas.map((p, i) => (
@@ -279,8 +289,31 @@ export function PersonaPanel({
   );
 }
 
-/** The panel with its data: reads the scoring when it appears and stops polling when it goes away. Shown for a draft that can be scored or already has a score. */
-export function PersonaSection({ draftId, company, draftState }: { draftId: string; company: string; draftState: DraftState }) {
+/**
+ * The panel with its data: reads the scoring when it appears and stops polling when it goes away. Shown for a draft that can be scored or already has a score.
+ * Adds the "Write again" box (P-44) when the last finished scoring is below High and no new scoring is running.
+ */
+export function PersonaSection({
+  draftId,
+  company,
+  draftState,
+  companyId,
+  version,
+  isNewest,
+  roles,
+}: {
+  draftId: string;
+  company: string;
+  draftState: DraftState;
+  companyId: string;
+  version: number;
+  isNewest: boolean;
+  roles: readonly string[];
+}) {
   const { state, score, reload } = usePersonaScores(draftId);
-  return <PersonaPanel company={company} draftState={draftState} state={state} onScore={() => void score()} onReload={reload} />;
+  const feedback = rewriteFeedbackOf(state, version);
+  const rewrite = feedback ? (
+    <PersonaRewrite companyId={companyId} company={company} version={version} draftState={draftState} feedback={feedback} gate={rewriteGate({ roles, draftState, isNewest })} />
+  ) : null;
+  return <PersonaPanel company={company} draftState={draftState} state={state} onScore={() => void score()} onReload={reload} rewrite={rewrite} />;
 }

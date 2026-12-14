@@ -7,7 +7,7 @@ import {
   Clock,
   Copy,
   FileCheck,
-  FilePen,
+  History,
   FileText,
   Hourglass,
   Inbox,
@@ -69,7 +69,8 @@ export const STATUS_INFO = {
   VALIDATING: { label: "Validating", description: "The checker is testing every claim in the draft against its sources.", tone: "info", icon: LoaderCircle },
   REGENERATING: { label: "Regenerating", description: "The draft failed a check, so it is being rewritten once.", tone: "info", icon: RefreshCw },
   DRAFT_READY: { label: "Ready for review", description: "The draft passed our checks and is waiting in the approval queue.", tone: "info", icon: FileText },
-  EDITED: { label: "Edited", description: "A reviewer changed the text. A new version is being checked.", tone: "neutral", icon: FilePen },
+  // EDITED is stored on the OLD version when a newer one replaces it: after an edit (M5) or after Write again (since 2026-12-10). It never changes again.
+  EDITED: { label: "Replaced", description: "A newer version replaced this one, after an edit or Write again. It stays here as history.", tone: "neutral", icon: History },
   APPROVED: { label: "Approved", description: "A reviewer approved this exact version.", tone: "success", icon: FileCheck },
   REJECTED: { label: "Rejected", description: "A reviewer rejected this version.", tone: "danger", icon: CircleX },
   REVOKED: { label: "Approval revoked", description: "Approval was withdrawn before export. The draft is back in review.", tone: "warning", icon: RefreshCw },

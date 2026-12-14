@@ -26,6 +26,7 @@ import {
   type DraftPersonaSummary,
   type DraftProposal,
   type DraftQueue,
+  type DraftReaderFeedback,
   type DraftRuleFailure,
   type DraftState,
   type DraftTaskStatus,
@@ -73,8 +74,10 @@ import { logEvent, queueRoot, readResult, readTask, rejectResult, updateTask } f
 import { resolveDraftAi } from "./draft-ai";
 import { citableFacts, DraftShapeError, parseDraftAnswer } from "./draft-seam";
 import { ApiError, notFound } from "./errors";
+import { plainIcpPhrases } from "./icp-phrases";
 import { requireSelectedOffer } from "./offers-service";
-import { readPersonaSummaries, scheduleAutomaticPersonaScoring } from "./persona-service";
+import { latestPersonaResult, readPersonaSummaries, scheduleAutomaticPersonaScoring } from "./persona-service";
+import { readerFeedbackOf } from "@/lib/domain/reader-feedback";
 import { loadCompany } from "./research-service";
 import type { Store } from "./store";
 
@@ -218,7 +221,7 @@ interface Material {
 }
 
 /** Eligibility that needs the evidence (decision 2): a selected offer, and at least DRAFT_MIN_FACTS citable facts. Throws a plain 409 otherwise. */
-async function gatherMaterial(ctx: SessionContext, store: Store, company: CompanyForDraft): Promise<Material> {
+async function gatherMaterial(ctx: SessionContext, store: Store, company: CompanyForDraft, readerFeedback: DraftReaderFeedback | null = null): Promise<Material> {
   const selected = await requireSelectedOffer(ctx); // 409 "choose an offer first"
   const evidence = await store.loadEvidence(ctx.org.id, company.id);
   const findings = labelledFindings(evidence.rows);
@@ -227,9 +230,19 @@ async function gatherMaterial(ctx: SessionContext, store: Store, company: Compan
   const facts = toDraftFacts(citableFacts(findings, today(), freshness).filter((f) => !leftOut.has(f.id)));
   if (facts.length < DRAFT_MIN_FACTS) throw conflict(NOT_ENOUGH_FACTS_MESSAGE);
   const offers = offerContextsOf(selected.offers ?? [selected.offer]);
-  const job = DraftJobInput.safeParse({ company: { id: company.id, name: company.name, domain: company.domain, country: company.country.toUpperCase() }, icp_version: selected.icp_version, facts, offers });
+  // draft-v2 (P-43): the ICP's pain points help the writer choose a question; they are guesses, never citable, and V4 refuses a statement that repeats one.
+  const painPoints = plainIcpPhrases(selected.profile?.pain_points);
+  const job = DraftJobInput.safeParse({
+    company: { id: company.id, name: company.name, domain: company.domain, country: company.country.toUpperCase() },
+    icp_version: selected.icp_version,
+    facts,
+    offers,
+    ...(painPoints.length > 0 ? { icp: { pain_points: painPoints } } : {}),
+    // draft-v3 (P-44): what readers of the version this one replaces rated lowest, when it was below High. Names and numbers only, computed by code.
+    ...(readerFeedback ? { reader_feedback: readerFeedback } : {}),
+  });
   if (!job.success) throw conflict("This company's record is missing something a draft needs (its name, website or country).");
-  return { selected, runId: evidence.runId, findings, leftOut, job: job.data, vctx: { companyName: company.name, offers, today: today(), freshnessMonths: freshness } };
+  return { selected, runId: evidence.runId, findings, leftOut, job: job.data, vctx: { companyName: company.name, offers, today: today(), freshnessMonths: freshness, guesses: painPoints } };
 }
 
 /** The rules a new version must pass before it may be saved, and the plain refusal that goes with a company that is blocked or a newest version that blocks writing. */
@@ -254,6 +267,7 @@ async function saveWritten(ctx: SessionContext, store: Store, m: Material, newes
     requested_by: ctx.user.id,
   });
   if (!saved.ok) throw conflict("Another draft for this company was written at the same moment. Open the newest version.");
+  // The version this one replaces leaves the queue. EDITED means "replaced by a newer version" (the screens say "Replaced"), here and after an edit.
   if (newest && newest.state === "DRAFT_READY") await store.transitionDraft(ctx.org.id, newest.id, ["DRAFT_READY"], "EDITED");
   if (validation.passed) {
     await audit(ctx, store, "DRAFT_VALID", { type: "draft", id: saved.row.id }, draftDetails(saved.row, { attempts }));
@@ -269,7 +283,9 @@ export async function requestDraft(ctx: SessionContext, input: GenerateDraftInpu
   const company = await loadCompany(ctx, store, input.company_id);
   const newest = (await store.listCompanyDrafts(ctx.org.id, company.id))[0] ?? null;
   requireWritable(company, newest);
-  const m = await gatherMaterial(ctx, store, company);
+  // P-44: a new version learns which of the four reader questions the version it replaces scored lowest. Advisory: no score, no feedback, same draft.
+  const readerFeedback = newest ? readerFeedbackOf(await latestPersonaResult(store, ctx.org.id, newest.id), newest.version) : null;
+  const m = await gatherMaterial(ctx, store, company, readerFeedback);
   // Eligibility passed. From here on the AI is asked; before this point nothing was written and nothing was asked of it.
   const ai = resolveDraftAi({ orgId: ctx.org.id, userId: ctx.user.id, companyId: company.id, companyDomain: company.domain, icpVersion: m.selected.icp_version, runId: m.runId, today: today() });
   await audit(ctx, store, "DRAFT_REQUESTED", { type: "company", id: company.id }, {
@@ -278,6 +294,7 @@ export async function requestDraft(ctx: SessionContext, input: GenerateDraftInpu
     facts: m.job.facts.length,
     ...(m.leftOut.size > 0 ? { facts_left_out_instruction_like: m.leftOut.size } : {}),
     ...(newest ? { previous_version: newest.version } : {}),
+    ...(readerFeedback ? { reader_feedback: readerFeedback.weak.map((w) => w.criterion) } : {}),
   });
 
   const facts = validatorFactsOf(m.findings, m.leftOut);
@@ -433,7 +450,13 @@ export async function editDraft(ctx: SessionContext, id: string, input: EditDraf
   const selected = await requireSelectedOffer(ctx); // the sender may only say what the selected offer says
   const evidence = await store.loadEvidence(ctx.org.id, l.row.company_id);
   const facts = validatorFactsForEdit(l.row.evidence, labelledFindings(evidence.rows));
-  const validation = validateDraft(proposal, facts, { companyName: l.company.name, offers: offerContextsOf(selected.offers ?? [selected.offer]), today: today(), freshnessMonths: selected.criteria.freshness_months });
+  const validation = validateDraft(proposal, facts, {
+    companyName: l.company.name,
+    offers: offerContextsOf(selected.offers ?? [selected.offer]),
+    today: today(),
+    freshnessMonths: selected.criteria.freshness_months,
+    guesses: plainIcpPhrases(selected.profile?.pain_points),
+  });
   if (!validation.passed) {
     await audit(ctx, store, "DRAFT_INVALID", { type: "draft", id: l.row.id }, draftDetails(l.row, { source: "edit", rules: failedRulesOf(validation) }));
     throw new ApiError("VALIDATION_FAILED", "This edit breaks the rules below, so it was not saved. Fix the sentences and try again.", failureFields(validation.failures));

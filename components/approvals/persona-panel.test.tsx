@@ -12,10 +12,12 @@ import {
 } from "@/lib/contracts/persona-score";
 import type { DraftState, Role } from "@/lib/contracts/status";
 import { ApiClientError } from "@/lib/ui/api";
+import { WRITE_ROLE_TEXT } from "@/lib/ui/approvals";
 import { QueueBody, QueueCards, QueueTable } from "./ApprovalsView";
 import { DecisionPanel } from "./DecisionPanel";
 import { PersonaChip } from "./PersonaChip";
 import { PersonaPanel, PersonaSection } from "./PersonaPanel";
+import { PersonaRewrite } from "./PersonaRewrite";
 import { DRAFT_ID, HIGH_PROPOSAL, LOW_PROPOSAL, MEDIUM_PROPOSAL, proposalOf, scoreView, TASK_ID } from "./persona-fixtures";
 import {
   INITIAL_PERSONA_STATE,
@@ -23,6 +25,11 @@ import {
   phaseOf,
   plainScoreError,
   queueChipOf,
+  REWRITE_NOT_NEWEST,
+  rewriteFeedbackOf,
+  rewriteGate,
+  rewriteText,
+  weakAreaWords,
   SCORE_CONFLICT_TEXT,
   scoreGate,
   scoreLimitText,
@@ -366,9 +373,94 @@ describe("a click the server refused", () => {
   });
 });
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Write again when the readers rated the version below High (owner decision P-44, 2026-12-14)
+// ---------------------------------------------------------------------------------------------------------------------
+
+const COMPANY_ID = "00000000-0000-4000-8000-0000000000c1";
+const OPEN_GATE = { allowed: true, reason: null };
+
+/** The panel as PersonaSection draws it for the newest version and a researcher: with the Write again box whenever it applies. */
+const panelWithRewrite = (s: PersonaState, draftState: DraftState = "DRAFT_READY", gate: { allowed: boolean; reason: string | null } = OPEN_GATE) => {
+  const feedback = rewriteFeedbackOf(s, 2);
+  const rewrite = feedback ? <PersonaRewrite companyId={COMPANY_ID} company="Northwind Logistics" version={2} draftState={draftState} feedback={feedback} gate={gate} /> : null;
+  return renderToStaticMarkup(<PersonaPanel company="Northwind Logistics" draftState={draftState} state={s} onScore={noop} onReload={noop} rewrite={rewrite} />);
+};
+
+describe("Write again below High (P-44)", () => {
+  it("is offered for a Medium or Low result, never for High, an unscored, failed-without-result or loading panel", () => {
+    expect(rewriteFeedbackOf(READY_HIGH, 2)).toBeNull();
+    expect(rewriteFeedbackOf(NOT_SCORED, 2)).toBeNull();
+    expect(rewriteFeedbackOf(FAILED, 2)).toBeNull();
+    expect(rewriteFeedbackOf(INITIAL_PERSONA_STATE, 2)).toBeNull();
+    expect(rewriteFeedbackOf(READY_MEDIUM, 2)?.band).toBe("MEDIUM");
+    expect(rewriteFeedbackOf(READY_LOW, 2)?.band).toBe("LOW");
+    for (const s of [READY_HIGH, NOT_SCORED, FAILED, PENDING]) expect(hasButton(panelWithRewrite(s), "Write again")).toBe(false);
+    for (const s of [READY_MEDIUM, READY_LOW]) expect(hasButton(panelWithRewrite(s), "Write again")).toBe(true);
+  });
+
+  it("waits while a new scoring runs, and uses the last finished result when the newest scoring failed", () => {
+    const rescoring = state({ view: { ...scoreView(LOW_PROPOSAL), state: "PENDING", can_score: false }, pending: { taskId: null, message: null, lastError: null } });
+    expect(rewriteFeedbackOf(rescoring, 2)).toBeNull();
+    const failedAfterLow = state({ view: { ...scoreView(LOW_PROPOSAL), state: "FAILED", failure: "The AI did not return a usable answer." } });
+    expect(rewriteFeedbackOf(failedAfterLow, 2)?.band).toBe("LOW");
+  });
+
+  it("says in plain words which questions scored lowest, with the same numbers the AI is given", () => {
+    const f = rewriteFeedbackOf(READY_MEDIUM, 2)!;
+    expect(weakAreaWords(f)).toBe("Clarity (3 of 5), Trust (3 of 5), Action (3 of 5) and Relevance (3.8 of 5)");
+    expect(rewriteText(f)).toBe(
+      "The readers rated Clarity (3 of 5), Trust (3 of 5), Action (3 of 5) and Relevance (3.8 of 5) lowest. Write a new version and the AI is told to improve those first. This version stays in the list as history.",
+    );
+    const one = { from_version: 1, band: "MEDIUM" as const, weak: [{ criterion: "ACTION" as const, average: 2.4 }] };
+    expect(rewriteText(one)).toBe("The readers rated Action (2.4 of 5) lowest. Write a new version and the AI is told to improve that first. This version stays in the list as history.");
+    expect(weakAreaWords({ ...one, weak: [...one.weak, { criterion: "TRUST", average: 3 }] })).toBe("Action (2.4 of 5) and Trust (3 of 5)");
+    const t = text(panelWithRewrite(READY_MEDIUM));
+    expect(t).toContain("Below High confidence");
+    expect(t).toContain(rewriteText(f));
+  });
+
+  it("the button names the company, is on for a person who may write, and asks first before replacing a version that could be approved", () => {
+    const html = panelWithRewrite(READY_LOW);
+    const b = button(html, "Write again");
+    expect(b).toContain('aria-label="Write again: a new version of the message for Northwind Logistics"');
+    expect(isOff(html, "Write again")).toBe(false);
+    const dialog = /<dialog\b[\s\S]*?<\/dialog>/.exec(html)?.[0] ?? "";
+    expect(text(dialog)).toContain("Write a new version?");
+    expect(text(dialog)).toContain("Version 2 is waiting for review. The new version becomes the one that can be approved. Version 2 stays in the list as history.");
+    expect(buttonLabels(dialog)).toEqual(["Cancel", "Yes, write again"]);
+    expect(dialog).not.toMatch(/<dialog[^>]*\sopen/); // closed until the button is pressed
+  });
+
+  it("the gate: only the newest version, only a researcher or admin, only a state that may be written again; the server decides every time", () => {
+    expect(rewriteGate({ roles: ["researcher"], draftState: "DRAFT_READY", isNewest: true })).toEqual({ allowed: true, reason: null });
+    expect(rewriteGate({ roles: ["admin"], draftState: "REVOKED", isNewest: true })).toEqual({ allowed: true, reason: null });
+    expect(rewriteGate({ roles: ["reviewer"], draftState: "DRAFT_READY", isNewest: true })).toEqual({ allowed: false, reason: WRITE_ROLE_TEXT });
+    expect(rewriteGate({ roles: [], draftState: "DRAFT_READY", isNewest: true })).toEqual({ allowed: false, reason: WRITE_ROLE_TEXT });
+    expect(rewriteGate({ roles: ["researcher"], draftState: "APPROVED", isNewest: true }).reason).toMatch(/approved\. Revoke the approval first/);
+    expect(rewriteGate({ roles: ["researcher"], draftState: "EXPORTED", isNewest: true }).reason).toMatch(/already copied or exported/);
+    expect(rewriteGate({ roles: ["admin"], draftState: "DRAFT_READY", isNewest: false })).toEqual({ allowed: false, reason: REWRITE_NOT_NEWEST });
+  });
+
+  it("an off button stays in place, dimmed, with the reason linked to it", () => {
+    const html = panelWithRewrite(READY_LOW, "DRAFT_READY", { allowed: false, reason: WRITE_ROLE_TEXT });
+    const b = button(html, "Write again");
+    expect(isOff(html, "Write again")).toBe(true);
+    const id = /aria-describedby="([^"]+)"/.exec(b)?.[1];
+    expect(id).toBeTruthy();
+    expect(html).toContain(`id="${id}"`);
+    expect(text(html)).toContain(WRITE_ROLE_TEXT);
+  });
+
+  it("the scoring button keeps working beside it: Score again stays on, with the same words", () => {
+    const withBox = panelWithRewrite(READY_LOW);
+    expect(button(withBox, "Score again")).toBe(button(panel(READY_LOW), "Score again"));
+  });
+});
+
 describe("the data wrapper", () => {
   it("renders the reading state first (the effects that read and poll run in the browser)", () => {
-    const html = renderToStaticMarkup(<PersonaSection draftId={DRAFT_ID} company="Northwind Logistics" draftState="DRAFT_READY" />);
+    const html = renderToStaticMarkup(<PersonaSection draftId={DRAFT_ID} company="Northwind Logistics" draftState="DRAFT_READY" companyId="00000000-0000-4000-8000-0000000000c1" version={1} isNewest roles={["researcher"]} />);
     expect(text(html)).toContain("How likely readers may react");
     expect(text(html)).toContain("Reading the reader scores…");
   });
@@ -468,11 +560,14 @@ describe("ADVISORY: the score never changes a decision button", () => {
     for (const [what, persona] of SUMMARIES) expect(/aria-disabled="true"/.test(button(decisions(draft({ persona }), ["reviewer"]), "Approve")), what).toBe(false);
   });
 
-  it("the persona panel has no decision button of its own and never mentions sending: its only buttons are for scoring", () => {
+  it("the persona panel has no decision button of its own and never mentions sending: its only buttons score the message or write a new version (P-44)", () => {
     for (const [name, s] of ALL_STATES) {
-      const labels = buttonLabels(panel(s));
-      for (const l of labels) expect(["Score this message", "Score again", "Try again"], `${name}: ${l}`).toContain(l);
-      expect(text(panel(s)), name).not.toMatch(/\bsend\b|approve all|bulk/i);
+      for (const html of [panel(s), panelWithRewrite(s)]) {
+        // the closed "Write a new version?" dialog is in the markup but not on screen; its own buttons are checked in the Write again tests
+        const labels = buttonLabels(html.replace(/<dialog\b[\s\S]*?<\/dialog>/g, ""));
+        for (const l of labels) expect(["Score this message", "Score again", "Try again", "Write again"], `${name}: ${l}`).toContain(l);
+        expect(text(html), name).not.toMatch(/\bsend\b|approve all|bulk/i);
+      }
     }
   });
 

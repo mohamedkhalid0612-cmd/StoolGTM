@@ -221,7 +221,7 @@ const FAIL_STATES: Partial<Record<DraftState, string>> = {
   GENERATING: "This company already has a draft that is being written. Wait for it to finish.",
   VALIDATING: "This company already has a draft that is being checked. Wait for it to finish.",
   REGENERATING: "This company already has a draft that is being written again. Wait for it to finish.",
-  EDITED: "This company already has a draft that is being checked after an edit. Wait for it to finish.",
+  EDITED: "The draft changed while you were working. Reload the page and try again.",
   APPROVED: "This company's draft is approved. Revoke the approval first if you want to write a new one.",
   EXPORTED: "This company's draft was already copied or exported, so it can't be replaced.",
 };

@@ -45,7 +45,7 @@ describe("ai-tasks.mjs: a draft task is listed and shown", () => {
     expect(out.status).toBe(0);
     expect(out.stdout).toContain(TASK_ID);
     expect(out.stdout).toContain("draft");
-    expect(out.stdout).toContain("draft-v1");
+    expect(out.stdout).toContain("draft-v3");
     expect(out.stdout).toContain("northwind.example");
     expect(out.stdout).toContain("facts:2");
     expect(out.stdout).not.toContain("second try");
@@ -60,7 +60,7 @@ describe("ai-tasks.mjs: a draft task is listed and shown", () => {
     putTask();
     const out = run("show", TASK_ID);
     expect(out.status).toBe(0);
-    expect(out.stdout).toContain("draft, prompt draft-v1");
+    expect(out.stdout).toContain("draft, prompt draft-v3");
     expect(out.stdout).toContain("2 verified facts");
     expect(out.stdout).toContain("f_12, f_14");
     expect(out.stdout).toContain(`${TASK_ID}.prompt.md`);
@@ -189,7 +189,7 @@ describe("the task file a draft leaves in the queue", () => {
     const task = putTask();
     const onDisk = JSON.parse(readFileSync(path.join(dir, "tasks", `${TASK_ID}.json`), "utf8")) as Record<string, unknown>;
     expect(onDisk.kind).toBe("draft");
-    expect(onDisk.prompt_version).toBe("draft-v1");
+    expect(onDisk.prompt_version).toBe("draft-v3");
     expect(onDisk.system).toBe(task.system);
     expect(onDisk.fact_ids).toEqual(["f_12", "f_14"]);
     expect(JSON.stringify(onDisk)).not.toMatch(/@|\+44/);

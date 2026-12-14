@@ -92,6 +92,28 @@ export const DraftOfferContext = z.object({
 });
 export type DraftOfferContext = z.infer<typeof DraftOfferContext>;
 
+/**
+ * The four questions a CR-014 reader rates. Written out here because persona-score.ts imports this file (a test checks the two lists are the same).
+ */
+export const DRAFT_READER_CRITERIA = ["RELEVANCE", "CLARITY", "TRUST", "ACTION"] as const;
+
+/**
+ * Prompt draft-v3 (owner decision P-44, 2026-12-14): what the readers of the previous version rated lowest, computed by CODE from the stored persona
+ * result (lib/domain/reader-feedback.ts). Only criterion names and averages: no reader comment, role or other text the AI wrote reaches the draft
+ * prompt. Present only when the previous version's latest finished scoring was below High.
+ */
+export const DraftReaderFeedback = z.object({
+  /** The version the readers rated. */
+  from_version: z.number().int().min(1),
+  band: z.enum(["MEDIUM", "LOW"]),
+  /** Lowest average first: every criterion that averaged below 4 of 5, or the single lowest one when none did. */
+  weak: z
+    .array(z.object({ criterion: z.enum(DRAFT_READER_CRITERIA), average: z.number().min(1).max(5) }))
+    .min(1)
+    .max(DRAFT_READER_CRITERIA.length),
+});
+export type DraftReaderFeedback = z.infer<typeof DraftReaderFeedback>;
+
 /** Input of the draft job. Company level only: no contact person, no email address, no personal data. The AI has no tools. */
 export const DraftJobInput = z.object({
   company: z.object({
@@ -103,8 +125,21 @@ export const DraftJobInput = z.object({
   icp_version: z.number().int().min(1),
   facts: z.array(DraftFact).min(DRAFT_MIN_FACTS).max(DRAFT_MAX_FACTS),
   offers: z.array(DraftOfferContext).min(1).max(2),
+  /**
+   * Prompt draft-v2 (owner decision P-43, 2026-12-13): the ICP's pain points, what the sender's ideal customers usually struggle with (at most 6,
+   * cleaned by the server: no contact detail, no instruction-like text). They are NOT facts about the company and can never be cited: the writer may
+   * use one only to choose a question, and the validator treats them as guesses (V4). Absent when the ICP has none.
+   */
+  icp: z
+    .object({
+      pain_points: z.array(z.string().min(1).max(300)).max(6),
+    })
+    .optional(),
+  /** Prompt draft-v3 (owner decision P-44, 2026-12-14): how readers rated the version this one replaces, when that was below High. Absent otherwise. */
+  reader_feedback: DraftReaderFeedback.optional(),
 });
 export type DraftJobInput = z.infer<typeof DraftJobInput>;
+
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The validator (six rules, run by code)
@@ -164,7 +199,9 @@ export type DraftValidatorFact = z.infer<typeof DraftValidatorFact>;
  * Allowed next states. The only way a draft changes state. Reading guide:
  *  - GENERATING to VALIDATING to DRAFT_READY is the happy path; the first failed validation goes to REGENERATING then GENERATING again, the
  *    second failed validation to NEEDS_RESOLUTION (FR-DRF-4). An invalid draft is never DRAFT_READY.
- *  - DRAFT_READY to APPROVED, REJECTED or EDITED (an edit makes a NEW version that is validated again).
+ *  - DRAFT_READY to APPROVED, REJECTED or EDITED. EDITED is set on the OLD version when a newer version replaces it: after an edit (the new version
+ *    is validated again) or after Write again. In practice it is final (only VOIDED follows); the screens call it "Replaced". The PRD table "Draft states"
+ *    describes it as "a reviewer changed the text", which is only one of the two causes.
  *  - APPROVED to EXPORTED (first copy or export) or REVOKED; REVOKED returns to DRAFT_READY (FR-APR-7).
  *  - VOIDED: the company became suppressed (or was blocked) before the draft left the product (FR-SUP-3, AC10): every state that has not been
  *    exported, rejected or voided can move to VOIDED.

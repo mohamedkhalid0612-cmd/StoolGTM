@@ -23,7 +23,7 @@ import { DraftWaiting } from "./DraftWaiting";
 const NOT_WRITTEN = "The draft could not be written. Nothing was saved. Please try again.";
 
 /** One short sentence for a failed write. A refusal (409) and a failed check carry their own plain reason; anything else gets the generic line. */
-function failureText(e: unknown): string {
+export function failureText(e: unknown): string {
   if (e instanceof ApiClientError && (e.status === 409 || e.status === 422 || e.status === 403)) return e.message || NOT_WRITTEN;
   if (e instanceof ApiClientError && e.code === "NETWORK") return e.message || NOT_WRITTEN;
   return NOT_WRITTEN;

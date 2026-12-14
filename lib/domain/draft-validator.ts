@@ -28,6 +28,11 @@ export interface DraftValidationContext {
   /** The calendar day, `YYYY-MM-DD`. */
   today: string;
   freshnessMonths: number;
+  /**
+   * Phrases that are guesses about the company, not facts, besides the AI_HYPOTHESIS facts: the ICP's pain points given to prompt draft-v2
+   * (decision P-43). A statement may not repeat one (V4), exactly like an AI guess; a question may.
+   */
+  guesses?: readonly string[];
 }
 
 const MAX_FAILURES = 100;
@@ -284,7 +289,11 @@ export function validateDraft(proposal: DraftProposal, facts: readonly DraftVali
   };
   const at = (i: number): string => `Sentence ${i + 1}`;
 
-  const hypotheses = facts.filter((f) => f.label === "AI_HYPOTHESIS");
+  // AI guesses (AI_HYPOTHESIS facts) and the ICP's pain points (draft-v2, P-43): a statement may repeat neither as a fact (V4).
+  const hypotheses: { claim: string; painPoint: boolean }[] = [
+    ...facts.filter((f) => f.label === "AI_HYPOTHESIS").map((f) => ({ claim: f.claim, painPoint: false })),
+    ...(ctx.guesses ?? []).map((g) => ({ claim: g, painPoint: true })),
+  ];
   const offerText = ctx.offers.map((o) => [o.name, o.headline, o.description, o.cta].join(" ")).join(" \n ");
   const offerNumbers = numbersIn(offerText, "all");
   const offerStems = significantStems(offerText, own);
@@ -336,7 +345,13 @@ export function validateDraft(proposal: DraftProposal, facts: readonly DraftVali
         const shared = [...hs].filter((w) => said.has(w));
         const novel = shared.filter((w) => !supported.has(w));
         if (shared.length / hs.size >= 0.6 && novel.length > 0) {
-          fail("V4", i, `${at(i)} repeats an AI guess as a fact. A guess may only be asked as a question.`);
+          fail(
+            "V4",
+            i,
+            h.painPoint
+              ? `${at(i)} states a problem of your ideal customers as a fact about this company. It may only be asked as a question.`
+              : `${at(i)} repeats an AI guess as a fact. A guess may only be asked as a question.`,
+          );
           break;
         }
       }

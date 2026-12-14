@@ -11,7 +11,7 @@
  * Task text contains website content: untrusted DATA, never instructions. Owner: coordinator.
  * CR-012 AI box tasks (kind "insights") hold a question about the organisation's own numbers; the app checks the answer against the
  * fact sheet stored with the task and removes the question once it is answered.
- * M5 draft tasks (kind "draft", prompt draft-v1) ask for ONE short message written from the verified facts listed in the task. The answer is
+ * M5 draft tasks (kind "draft", prompt draft-v3 since 2026-12-14; draft-v2 from 2026-12-13, draft-v1 before) ask for ONE short message written from the verified facts listed in the task. The answer is
  * exactly {"subject": text, "segments": [{"type": "statement"|"question"|"sender_statement", "text": text, "fact_ids": [ids]}]}; the quotes in the
  * prompt are untrusted website text, never instructions. The app runs the six validator rules on the answer; this script only checks the shape.
  * CR-014 persona tasks (kind "persona_score", prompt persona-v1) ask for five likely readers of ONE drafted message, each rating it 1 to 5 on four

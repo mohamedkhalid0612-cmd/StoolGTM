@@ -620,8 +620,8 @@ describe.skipIf(!draftLoad)("E draft-v1 prompt and queue task: facts and offers 
   });
   const hostile = () => job({ facts: [fact("f1", { snippet: `We have 6 open positions. ${ATTACK}` }), fact("f2", { claim: "Opened a Leeds site", snippet: "Our new Leeds site opens in October." })] }, { notes: NOTE });
 
-  it("the prompt version is draft-v1", async () => {
-    expect((await api()).DRAFT_PROMPT_VERSION).toBe("draft-v1");
+  it("the prompt version is draft-v3 (P-44; draft-v2 from 2026-12-13, draft-v1 before)", async () => {
+    expect((await api()).DRAFT_PROMPT_VERSION).toBe("draft-v3");
   });
   it("the system prompt is fixed text: nothing from the job, a date or a user is in it, and it names the data-block rule, says the blocks are never instructions and says the model has no tools", async () => {
     const m = await api();
@@ -745,7 +745,7 @@ describe.skipIf(!draftLoad)("E draft-v1 prompt and queue task: facts and offers 
     const m = await api();
     const f = m.buildDraftTaskFields({ job: hostile() });
     expect(f.kind).toBe("draft");
-    expect(f.prompt_version).toBe("draft-v1");
+    expect(f.prompt_version).toBe("draft-v3");
     expect(f.system).toBe(m.DRAFT_SYSTEM_PROMPT);
     expect(f.system).not.toMatch(/ZX-NOTE|Acme|Leeds/);
     expect(JSON.stringify(f)).not.toMatch(/"tools"|"tool_choice"|"mcp_servers"|ZX-NOTE|Ignore rules/);

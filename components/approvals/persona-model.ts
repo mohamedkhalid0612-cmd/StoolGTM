@@ -6,8 +6,10 @@
  * Every number shown comes from the server (computed by code in lib/contracts/persona-score.ts); this file only turns them into words.
  */
 import { ApiClientError } from "@/lib/ui/api";
+import { newestStateWriteReason, writeRoleReason } from "@/lib/ui/approvals";
 import { canScorePersonas, PERSONA_CRITERIA, PERSONA_SCORE_MAX_PER_VERSION, type PersonaCriterion, type PersonaScoreView } from "@/lib/contracts/persona-score";
-import type { DraftPersonaSummary } from "@/lib/contracts/draft";
+import type { DraftPersonaSummary, DraftReaderFeedback } from "@/lib/contracts/draft";
+import { readerFeedbackOf } from "@/lib/domain/reader-feedback";
 import type { DraftState, PersonaBand } from "@/lib/contracts/status";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -102,6 +104,47 @@ export function scoreGate(s: PersonaState, draftState: DraftState): ScoreGate {
 /** The ratings of one reader in the order of the fixed rubric, whatever order the server sent them in. */
 export function ratingsInOrder<T extends { criterion: PersonaCriterion; rating: number }>(ratings: readonly T[]): T[] {
   return PERSONA_CRITERIA.flatMap((c) => ratings.filter((r) => r.criterion === c));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Write again when the result is below High (owner decision P-44, 2026-12-14)
+// ---------------------------------------------------------------------------------------------------------------------
+//
+// Still advice: the box offers a new version, it never switches Approve, Edit or Reject off. The weak areas are computed by code from the ratings
+// (lib/domain/reader-feedback.ts), the same function the server uses to brief the writer, so the page says exactly what the AI will be told.
+
+export const REWRITE_TITLE = "Below High confidence";
+export const REWRITE_BUTTON = "Write again";
+export const REWRITE_NOT_NEWEST = "A newer version of this draft exists. Open the newest version to write it again.";
+
+/** What the readers rated lowest, or null when the box is not shown: no finished scoring, a High result, or a new scoring running (wait for it). */
+export function rewriteFeedbackOf(state: PersonaState, version: number): DraftReaderFeedback | null {
+  if (phaseOf(state) === "pending") return null;
+  return readerFeedbackOf(state.view?.result ?? null, version);
+}
+
+/** "Action (2.4 of 5)", "Action (2.4 of 5) and Clarity (3 of 5)", "Action (2.4 of 5), Clarity (3 of 5) and Trust (3.4 of 5)". */
+export function weakAreaWords(f: DraftReaderFeedback): string {
+  const parts = f.weak.map((w) => `${CRITERION_NAME[w.criterion]} (${w.average} of 5)`);
+  return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+/** The sentence beside the button. */
+export function rewriteText(f: DraftReaderFeedback): string {
+  return `The readers rated ${weakAreaWords(f)} lowest. Write a new version and the AI is told to improve ${f.weak.length === 1 ? "that" : "those"} first. This version stays in the list as history.`;
+}
+
+/**
+ * May this person write a new version from here? The server decides every time (roles, the company's status and the newest version); this only saves a
+ * wasted click and says why the button is off. The company's own status is not on this page, so a hold or a block comes back from the server as a plain 409.
+ */
+export function rewriteGate(input: { roles: readonly string[]; draftState: DraftState; isNewest: boolean }): ScoreGate {
+  if (!input.isNewest) return { allowed: false, reason: REWRITE_NOT_NEWEST };
+  const role = writeRoleReason(input.roles);
+  if (role) return { allowed: false, reason: role };
+  const state = newestStateWriteReason(input.draftState);
+  if (state) return { allowed: false, reason: state };
+  return { allowed: true, reason: null };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -2162,3 +2162,18 @@ Search for the exact error text (copy a distinctive part of the message), the fi
 | Verified by | All screens opened in mock mode and screenshots taken |
 | Prevention | In this worktree start the mock server with `next dev --webpack`. The launcher file stays out of the commit. No `.env` or credential was copied into the worktree |
 | Related | `reference-real-mode-server-start` (real mode uses port 3055) |
+
+### ERR-FE-M5-005: A version replaced by Write again was labelled "Edited: a reviewer changed the text", and the page kept re-reading it
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-14 |
+| Milestone | M5 / CR-014 follow-up (P-44 test on local main) |
+| Reported by | Coordinator, found in the browser while testing the new Write again button on Jadeglobal (owner asked to fix it) |
+| Tags | #ui #states #wording #polling |
+| Symptom | After Write again wrote version 3, version 2 showed the badge "Edited" with "A reviewer changed the text. A new version is being checked." Nobody had edited it. The same state was described elsewhere as "being edited" (server refusal) and "Still being written or checked" (page strip and button reason), and the approval page re-read that version every 5 seconds as if it were still working |
+| Where | `components/ui/StatusBadge.tsx`, `lib/ui/approvals.ts` (`stateNote`, `whyOff`), `lib/domain/draft-states.ts` (`WRITE_AGAIN_REFUSAL`, `wrongStateMessage`), `lib/ui/mocks/drafts.ts`, `components/approvals/ApprovalView.tsx` (polling list) |
+| Root cause | The state EDITED is stored on the OLD version when a newer version replaces it. The words came from the PRD table ("a reviewer changed the text; new version created → VALIDATING"), but in the build the old version never moves on, and since 2026-12-10 Write again also sets EDITED (`requestDraft` in `lib/server/draft-service.ts`). So the words were wrong for Write again and the "still working" wording was wrong for both |
+| Fix | Words only, no state or database change: the badge says "Replaced" ("A newer version replaced this one, after an edit or Write again. It stays here as history."); the strip says "Replaced by a newer version"; the button reason and the server refusals say the version is no longer the newest. The page polls only GENERATING, VALIDATING and REGENERATING (`STILL_WORKING_STATES`), so a replaced version is read once. Comments in the contract and the draft service say what EDITED means |
+| Verified by | `components/ui/badges.test.tsx`, `lib/ui/approvals.test.ts`, `lib/domain/draft-states.test.ts`; full `npm run check`; version 2 of Jadeglobal opened again in the built-in browser on port 3055 |
+| Prevention | A state's words are written from what the code does with it, not only from the PRD table. Known doc mismatch: the PRD "Draft states" row for EDITED still says "a reviewer changed the text" |
+| Related | P-44, ERR-FE-M5-003 |

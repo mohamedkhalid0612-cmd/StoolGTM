@@ -165,6 +165,15 @@ const ROLE_VERB: Record<DraftAction, string> = {
 export const REJECT_REASON_MIN = 3;
 export const REJECT_REASON_MAX = 500;
 
+/**
+ * The words for a version in state EDITED. The state is stored on the OLD version when a newer one replaces it, after an edit or after Write again, and it
+ * never changes again (only to VOIDED). It never means "being edited" or "being checked".
+ */
+export const REPLACED_TEXT = "A newer version replaced this one. Open the newest version to work on it.";
+
+/** States that are still moving on their own: the approval page looks again every few seconds. EDITED is not one of them (a replaced version is final). */
+export const STILL_WORKING_STATES: readonly DraftState[] = ["GENERATING", "VALIDATING", "REGENERATING"];
+
 export const VIEW_ONLY_TITLE = "View only";
 export const VIEW_ONLY_TEXT = "You can read drafts here. Only a reviewer or admin can approve, edit, reject, copy or export them.";
 
@@ -189,10 +198,11 @@ export function whyOff(action: DraftAction, view: Pick<DraftView, "state" | "ver
       return action === "copy" || action === "export" ? "You can't do this with the draft right now." : "This draft was already copied or exported, so it can't be changed.";
     case "APPROVED":
       return action === "revoke" || action === "copy" || action === "export" ? "You can't do this with the draft right now." : "This version is already approved.";
+    case "EDITED":
+      return REPLACED_TEXT;
     case "GENERATING":
     case "VALIDATING":
     case "REGENERATING":
-    case "EDITED":
       return "This draft is still being written or checked. Try again in a moment.";
     case "DRAFT_READY":
     case "REVOKED":
@@ -267,6 +277,11 @@ const COMPANY_REASON: Partial<Record<string, string>> = {
  */
 export function writeBlockedReason(companyStatus: string, newestState: DraftState | null): string | null {
   if (companyStatus !== "RESEARCHED") return COMPANY_REASON[companyStatus] ?? "A draft needs a researched company with at least two facts we can cite.";
+  return newestStateWriteReason(newestState);
+}
+
+/** The draft half of writeBlockedReason, for a page that knows the newest version but not the company's status (the server checks that part). */
+export function newestStateWriteReason(newestState: DraftState | null): string | null {
   if (newestState === null || REWRITABLE_STATES.includes(newestState)) return null;
   switch (newestState) {
     case "APPROVED":
@@ -318,10 +333,11 @@ export function stateNote(view: Pick<DraftView, "state" | "approved_at" | "rejec
       return { tone: "danger", title: "Rejected", text: view.rejection_reason ? `Reason given: ${view.rejection_reason}` : "A reviewer rejected this version." };
     case "VOIDED":
       return { tone: "danger", title: "Voided", text: "The company was suppressed before this draft left the product, so it can't be used." };
+    case "EDITED":
+      return { tone: "info", title: "Replaced by a newer version", text: "This version was replaced after an edit or Write again. Only the newest version can be approved, edited or copied. This one stays here as history." };
     case "GENERATING":
     case "VALIDATING":
     case "REGENERATING":
-    case "EDITED":
       return { tone: "info", title: "Still being written or checked", text: "This draft is not ready yet. Check again in a moment." };
     case "REVOKED":
       return { tone: "warn", title: "Approval revoked", text: "The approval was withdrawn before export. The draft is back in review." };

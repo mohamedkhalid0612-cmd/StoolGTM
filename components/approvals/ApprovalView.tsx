@@ -23,6 +23,7 @@ import {
   shortDate,
   stateNote,
   stashNotice,
+  STILL_WORKING_STATES,
   takeNotice,
   VIEW_ONLY_TEXT,
   VIEW_ONLY_TITLE,
@@ -57,7 +58,6 @@ type Notice = { tone: "info" | "ok" | "warn" | "danger"; title: string; text?: s
 type Ask = "email" | "linkedin" | "export";
 
 const LABEL = "text-[13px] font-semibold text-ink-muted";
-const WRITING: readonly string[] = ["GENERATING", "VALIDATING", "REGENERATING", "EDITED"];
 
 /** "Germany (DE)" for the codes the product knows, the plain code for any other. */
 function countryName(code: string): string {
@@ -163,7 +163,7 @@ export function ApprovalView({ id }: { id: string }) {
   }, []);
 
   // A draft that is still being written or checked: look again every few seconds.
-  const writingNow = view !== null && WRITING.includes(view.state);
+  const writingNow = view !== null && STILL_WORKING_STATES.includes(view.state);
   useEffect(() => {
     if (!writingNow) return;
     const t = setInterval(() => void load(), 5000);
@@ -467,7 +467,7 @@ export function ApprovalView({ id }: { id: string }) {
             ) : null}
 
             {/* CR-014: advice for the person who decides, placed with the message. It is not an input to anything below: nothing that draws or gates a decision button reads `persona` (a test checks this). */}
-            {editing || !personaPanelApplies(view.state, view.persona) ? null : <PersonaSection draftId={view.id} company={view.company_name} draftState={view.state} />}
+            {editing || !personaPanelApplies(view.state, view.persona) ? null : <PersonaSection draftId={view.id} company={view.company_name} draftState={view.state} companyId={view.company_id} version={view.version} isNewest={newest === null || view.version >= newest} roles={roles} />}
 
             {editing ? null : (
               <BentoCard title="Your decision" bodyClassName="gap-3.5">

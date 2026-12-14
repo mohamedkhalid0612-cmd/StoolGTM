@@ -86,6 +86,12 @@ In development the AI step is a task in the file queue (kind `persona_score`, li
 15. Permissions: all roles read; Researcher, Reviewer and Admin may score; the guard blocks writes from a signed-in user.
 16. Scoring never changes a draft state, never sends and never rejects (no path to SENT).
 
+## 8a. Later change: Write again below High (P-44, owner decision 2026-12-14)
+
+- The panel shows a "Write again" box when the last finished scoring of the version is Medium or Low and no new scoring is running. It names the rubric questions the readers rated lowest, with their averages, and writes a new version of the draft (the same request, roles, states and confirmation as Write again on the company page). It is offered on the newest version only, to a Researcher or Admin; the server decides every time.
+- The next draft job carries `reader_feedback` (prompt `draft-v3`): the questions that averaged below 4 of 5, lowest first, or the single lowest one. Code computes it from the stored result (`lib/domain/reader-feedback.ts`); no reader comment or role reaches the draft prompt.
+- P4 still holds: the box is advice. Approve, Edit and Reject are drawn and gated exactly as before (the advisory tests still check this), and the version on screen stays as history.
+
 ## 9. What the owner may still change
 
 The design is approved. These stay open to change later:

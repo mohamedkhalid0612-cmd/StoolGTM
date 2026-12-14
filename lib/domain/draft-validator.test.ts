@@ -214,6 +214,34 @@ describe("V4: a guess is allowed only as a question", () => {
   });
 });
 
+describe("V4 (draft-v2, P-43): the ICP's pain points are guesses about the company, never facts", () => {
+  const PAIN = "Practices struggle to fill open dental assistant positions quickly";
+  const withPain = { ctx: { guesses: [PAIN] } };
+  it("fails a statement that states a pain point as a fact about the company, with its own plain message that repeats no draft text", () => {
+    const v = check([st("Your practice struggles to fill open dental assistant positions quickly.", "f1")], withPain);
+    expect(v.passed).toBe(false);
+    const f4 = v.failures.find((x) => x.rule === "V4" && x.segment === 0);
+    expect(f4?.message).toBe("Sentence 1 states a problem of your ideal customers as a fact about this company. It may only be asked as a question.");
+    expect(f4?.message).not.toMatch(/assistant|positions/i);
+  });
+  it("allows the same pain point as a question", () => {
+    expect(check([q("Is it hard to fill open dental assistant positions quickly?")], withPain).passed).toBe(true);
+    expect(check([q("Is it hard to fill open dental assistant positions quickly?", "f1")], withPain).passed).toBe(true);
+  });
+  it("passes a statement that only says what its quote says, even when a pain point shares words with it", () => {
+    expect(check([st("You currently have 6 open positions at your Berlin practice.", "f1")], withPain).passed).toBe(true);
+  });
+  it("without pain points nothing changes, and an empty list changes nothing", () => {
+    const text = "Your practice struggles to fill open dental assistant positions quickly.";
+    expect(check([st(text, "f1")]).failures.some((x) => x.rule === "V4")).toBe(false);
+    expect(check([st(text, "f1")], { ctx: { guesses: [] } }).failures.some((x) => x.rule === "V4")).toBe(false);
+  });
+  it("an AI guess still gets the guess message when pain points are also given", () => {
+    const v = check([st("You are planning to expand into Hamburg next year.", "f1")], withPain);
+    expect(v.failures.find((x) => x.rule === "V4")?.message).toBe("Sentence 1 repeats an AI guess as a fact. A guess may only be asked as a question.");
+  });
+});
+
 describe("V5: no email address is called verified, and none appears unless it is in a cited quote", () => {
   const mailFact = fact("m1", "Contact page lists a general address", "Write to hello@olivestouch.example for questions.");
   it("fails an email address that is not in a cited quote (a guessed address)", () => {

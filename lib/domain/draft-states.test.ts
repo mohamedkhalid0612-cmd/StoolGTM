@@ -84,6 +84,9 @@ describe("plain refusals", () => {
     expect(wrongStateMessage("approve", "REJECTED")).toBe("This draft cannot be approved: it is rejected. It can only be approved while it is waiting for a decision.");
     expect(wrongStateMessage("revoke", "EXPORTED")).toMatch(/already copied or exported.*before the draft is first copied or exported/);
     for (const s of STATES) for (const a of ACTIONS) expect(wrongStateMessage(a, s)).toMatch(/^This draft cannot be /);
+    // EDITED is a replaced version, never one that is "being edited"
+    expect(wrongStateMessage("approve", "EDITED")).toBe("This draft cannot be approved: it is no longer the newest version (a newer one replaced it). It can only be approved while it is waiting for a decision.");
+    expect(WRITE_AGAIN_REFUSAL.EDITED).not.toMatch(/being edited/);
   });
 });
 

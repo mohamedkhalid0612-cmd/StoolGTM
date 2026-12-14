@@ -30,6 +30,8 @@ import {
   sourceHost,
   stashNotice,
   stateNote,
+  STILL_WORKING_STATES,
+  REPLACED_TEXT,
   takeNotice,
   waitingLabel,
   warningNotes,
@@ -193,6 +195,9 @@ describe("Approve: the consent gate and permissions (F5, F8)", () => {
     expect(whyOff("approve", { state: "APPROVED", version: 1, warnings: [] }, ["admin"], 1)).toMatch(/already approved/);
     expect(whyOff("edit", { state: "EXPORTED", version: 1, warnings: [] }, ["admin"], 1)).toMatch(/already copied or exported/);
     expect(whyOff("approve", { state: "GENERATING", version: 1, warnings: [] }, ["admin"], 1)).toMatch(/still being written/);
+    // a replaced version (EDITED) is final: it is never described as still being written or checked
+    expect(whyOff("approve", { state: "EDITED", version: 1, warnings: [] }, ["admin"], null)).toBe(REPLACED_TEXT);
+    expect(whyOff("approve", { state: "EDITED", version: 1, warnings: [] }, ["admin"], 2)).toMatch(/newer version/);
     expect(whyOff("copy", { state: "DRAFT_READY", version: 1, warnings: [] }, ["admin"], 1)).toMatch(/Approve the draft first/);
     expect(whyOff("revoke", { state: "DRAFT_READY", version: 1, warnings: [] }, ["admin"], 1)).toMatch(/Only an approved draft/);
   });
@@ -304,6 +309,12 @@ describe("words for states and warnings", () => {
     expect(stateNote(view("REJECTED"), 1, 1)?.text).toMatch(/rejected/);
     expect(stateNote(view("VOIDED"), 1, 1)?.tone).toBe("danger");
     expect(stateNote(view("REVOKED"), 1, 1)?.tone).toBe("warn");
+    // EDITED is set on the old version when a newer one replaces it (an edit or Write again)
+    expect(stateNote(view("EDITED"), 2, 1)?.title).toBe("This is an older version");
+    const replaced = stateNote(view("EDITED"), null, 1)!;
+    expect(replaced.title).toBe("Replaced by a newer version");
+    expect(replaced.text).toMatch(/after an edit or Write again/);
+    expect(`${replaced.title} ${replaced.text}`).not.toMatch(/being written|being checked|reviewer changed/i);
     expect(stateNote(view("VALIDATING"), 1, 1)?.title).toMatch(/Still being written/);
   });
 
@@ -453,5 +464,12 @@ describe("the one-time notice carried to the next page", () => {
     });
     expect(() => stashNotice("x")).not.toThrow();
     expect(takeNotice()).toBeNull();
+  });
+});
+
+describe("a replaced version (EDITED) is final", () => {
+  it("the approval page looks again every few seconds only while a draft is still being written or checked, never for a replaced version", () => {
+    expect([...STILL_WORKING_STATES]).toEqual(["GENERATING", "VALIDATING", "REGENERATING"]);
+    expect(STILL_WORKING_STATES).not.toContain("EDITED");
   });
 });

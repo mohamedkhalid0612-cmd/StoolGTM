@@ -49,6 +49,12 @@ describe("StatusBadge (NFR-A11Y-3)", () => {
     expect(STATUS_INFO.BLOCKED_EXISTING_CLIENT.description).not.toContain("message");
     expect(STATUS_INFO.CAP_REACHED.description).toContain("this month's limit");
   });
+
+  it("EDITED is a replaced version (after an edit or Write again), never 'a reviewer changed the text' or 'being checked'", () => {
+    expect(STATUS_INFO.EDITED.label).toBe("Replaced");
+    expect(STATUS_INFO.EDITED.description).toBe("A newer version replaced this one, after an edit or Write again. It stays here as history.");
+    expect(STATUS_INFO.EDITED.description).not.toMatch(/reviewer changed|being checked|being edited/i);
+  });
 });
 
 describe("ProvenanceBadge (PRD 13.3, NFR-A11Y-3)", () => {

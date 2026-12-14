@@ -29,7 +29,6 @@ import {
   type DraftPersonaSummary,
   type DraftSegment,
   type DraftState,
-  type IcpItem,
   type PersonaAssessment,
   type PersonaScorePending,
   type PersonaScoreProposal,
@@ -41,9 +40,9 @@ import {
 import { NEWER_VERSION_MESSAGE } from "@/lib/domain/draft-states";
 import { instructionLikeIds, offerContextsOf, type DraftCompanyInfo, type DraftRow } from "@/lib/domain/draft-facts";
 import { emailsIn } from "@/lib/domain/draft-validator";
-import { hasInjection } from "@/lib/research/injection";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
+import { plainIcpPhrases } from "./icp-phrases";
 import { logEvent, queueRoot, readResult, readTask, rejectResult, updateTask } from "./dev-ai-queue";
 import { ApiError, notFound } from "./errors";
 import { requireSelectedOffer } from "./offers-service";
@@ -201,6 +200,19 @@ async function attemptsOf(store: Store, orgId: string, draftId: string): Promise
 }
 
 /**
+ * The latest finished scoring of one draft version, for the next draft's reader feedback (P-44), or null. NEVER throws: the score is advice, so a store
+ * that cannot be read only means the next draft is written without feedback.
+ */
+export async function latestPersonaResult(store: Store, orgId: string, draftId: string): Promise<PersonaScoreResult | null> {
+  try {
+    return lastReadyOf(await store.listPersonaAttempts(orgId, [draftId]))?.result ?? null;
+  } catch (e) {
+    logBackground(e, "could not be read for the next draft");
+    return null;
+  }
+}
+
+/**
  * The persona summaries of these drafts for DraftView and the queue. NEVER throws: scoring is advisory, so a store that cannot be read (for example the
  * table does not exist yet) leaves the summary empty and every draft route works as it did before CR-014.
  */
@@ -252,20 +264,8 @@ async function findAround(ctx: SessionContext, store: Store, id: string): Promis
 // The job the AI is given (built by code, company level only)
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** A phrase that holds an email address, a web address or a phone number is contact data, not a short plain description: it is never given to the AI. */
-const CONTACT_LIKE = /@|https?:\/\/|www\.|\+?\d[\d\s().-]{6,}\d/i;
-
-/** ICP items as short plain strings: no contact data, nothing that reads like an instruction to an AI, at most 6 (the contract's limit). */
-function plainStrings(items: readonly IcpItem[]): string[] {
-  const out: string[] = [];
-  for (const i of items) {
-    const t = i.text.trim().replace(/\s+/g, " ");
-    if (t === "" || t.length > 300 || CONTACT_LIKE.test(t) || hasInjection(t) || emailsIn(t).length > 0) continue;
-    if (!out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
-    if (out.length === 6) break;
-  }
-  return out;
-}
+/** ICP items as short plain strings (shared with the draft job, `lib/server/icp-phrases.ts`). */
+const plainStrings = plainIcpPhrases;
 
 /**
  * The facts the draft cites, from ITS OWN evidence snapshot (never read again from the findings, which a new research run replaces): verified or registry only,
