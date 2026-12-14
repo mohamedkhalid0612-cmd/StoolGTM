@@ -111,6 +111,41 @@ export function removalReason(c: Pick<Candidate, "fit" | "removed">): string | n
   return `Removed by the contact check: ${why}.${laya ? ` ${laya.value.charAt(0).toUpperCase()}${laya.value.slice(1)}: shown for information, it did not decide.` : ""}`;
 }
 
+// ---- Qualified lead score (owner request 2026-12-14, a preview: shown for information, it never removes or ranks a company) ----
+
+/** Laya's reachability estimate as 0 to 100, read from its row ("72% reachable (model estimate)"), or null when the company has none. */
+export function layaPercent(c: Pick<Candidate, "fit">): number | null {
+  const row = c.fit.find((f) => f.criterion === "laya");
+  const m = row ? /^(\d{1,3})%/.exec(row.value) : null;
+  const n = m ? Number(m[1]) : Number.NaN;
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
+}
+
+export interface QualifiedLeadScore {
+  /** The overall score, 0 to 100: the share of the criteria that matched, times the chance it can be reached. Both have to hold, so it is a product. */
+  score: number;
+  /** The criteria that matched, as a percentage (matched_count of checked_count). */
+  fit: number;
+  /** Laya's reachability estimate, as a percentage. */
+  reachable: number;
+}
+
+/** The overall qualified lead score of one company, or null while Laya has not given an estimate for it. */
+export function qualifiedLeadScore(c: Pick<Candidate, "fit" | "fit_score">): QualifiedLeadScore | null {
+  const reachable = layaPercent(c);
+  if (reachable === null) return null;
+  const fit = Math.round(c.fit_score * 100);
+  return { score: Math.round((fit * reachable) / 100), fit, reachable };
+}
+
+/** The overall score of the shortlist: the average of the kept companies that have a score. Null when none has one. */
+export function shortlistQualifiedScore(list: ReadonlyArray<Pick<Candidate, "fit" | "fit_score" | "removed">>): { score: number; scored: number; kept: number } | null {
+  const kept = list.filter((c) => !c.removed);
+  const scores = kept.map((c) => qualifiedLeadScore(c)).filter((q): q is QualifiedLeadScore => q !== null);
+  if (scores.length === 0) return null;
+  return { score: Math.round(scores.reduce((sum, q) => sum + q.score, 0) / scores.length), scored: scores.length, kept: kept.length };
+}
+
 /** "2 of 3 criteria matched": the counts the server computed, never a free-form score. */
 export function fitCountText(c: Pick<Candidate, "matched_count" | "checked_count">): string {
   return `${c.matched_count} of ${c.checked_count} ${c.checked_count === 1 ? "criterion" : "criteria"} matched`;

@@ -4,9 +4,9 @@ import { DISCOVERY_RUNS_PER_DAY, type DiscoveryCounts } from "@/lib/contracts/di
 import { api, setApiBaseUrl } from "./api";
 import { createHandlers } from "./mocks/handlers";
 import { createMockDb } from "./mocks/state";
-import { applyMockContactCheck, mockContactRow, seedDiscoverCr012 } from "./mocks/discover-cr012";
+import { applyMockContactCheck, mockContactRow, mockLayaRow, seedDiscoverCr012 } from "./mocks/discover-cr012";
 import { buildMockCandidates } from "./mocks/discovery";
-import { contactSummary, discoverView, runsLeft, startBlockReason } from "./discovery";
+import { contactSummary, discoverView, layaPercent, qualifiedLeadScore, runsLeft, shortlistQualifiedScore, startBlockReason } from "./discovery";
 import {
   FEW_SEARCHES_FROM,
   activeCriteria,
@@ -154,6 +154,49 @@ describe("the mock contact check", () => {
     const again = applyMockContactCheck(list);
     expect(again).toBe(removed);
     expect(contactSummary(list).checked).toBeGreaterThan(0);
+  });
+});
+
+describe("the mock Laya estimate and the qualified lead score (owner request 2026-12-14)", () => {
+  it("gives each read company a labelled mock estimate by rank, and none for a page that could not be read", () => {
+    expect(mockLayaRow(1)).toEqual({ criterion: "laya", value: "82% reachable (mock estimate)", matched: true, via: "llms" });
+    expect(mockLayaRow(5)).toMatchObject({ value: "31% reachable (mock estimate)", matched: false });
+    expect(mockLayaRow(6)).toBeNull(); // the page could not be read: no estimate, as in the real check
+    expect(mockLayaRow(9)).toMatchObject({ value: "82% reachable (mock estimate)" });
+  });
+  it("adds the estimate to the contact check, and again on a second check without doubling it", () => {
+    const list = buildMockCandidates("r1");
+    applyMockContactCheck(list);
+    applyMockContactCheck(list);
+    for (const c of list) expect(c.fit.filter((f) => f.criterion === "laya").length).toBeLessThanOrEqual(1);
+    expect(list.find((c) => c.rank === 1)!.fit.filter((f) => f.criterion === "laya")).toHaveLength(1);
+    expect(list.find((c) => c.rank === 6)!.fit.some((f) => f.criterion === "laya")).toBe(false);
+  });
+  it("reads the percentage from the estimate row and nothing else", () => {
+    expect(layaPercent({ fit: [{ criterion: "laya", value: "72% reachable (model estimate)", matched: true, via: "homepage" }] })).toBe(72);
+    expect(layaPercent({ fit: [{ criterion: "laya", value: "72% reachable (mock estimate)", matched: true, via: "homepage" }] })).toBe(72);
+    expect(layaPercent({ fit: [{ criterion: "laya", value: "very reachable", matched: true, via: "homepage" }] })).toBeNull();
+    expect(layaPercent({ fit: [{ criterion: "laya", value: "150% reachable", matched: true, via: "homepage" }] })).toBeNull();
+    expect(layaPercent({ fit: [{ criterion: "contact", value: "email", matched: true, via: "homepage" }] })).toBeNull();
+  });
+  it("the overall score is the share of criteria matched times the chance it can be reached; none without an estimate", () => {
+    const laya = (p: number) => ({ criterion: "laya" as const, value: `${p}% reachable (mock estimate)`, matched: p >= 50, via: "homepage" as const });
+    expect(qualifiedLeadScore({ fit: [laya(80)], fit_score: 0.75 })).toEqual({ score: 60, fit: 75, reachable: 80 });
+    expect(qualifiedLeadScore({ fit: [laya(100)], fit_score: 1 })).toEqual({ score: 100, fit: 100, reachable: 100 });
+    expect(qualifiedLeadScore({ fit: [laya(0)], fit_score: 1 })).toEqual({ score: 0, fit: 100, reachable: 0 });
+    expect(qualifiedLeadScore({ fit: [], fit_score: 0.9 })).toBeNull();
+  });
+  it("the shortlist score averages the kept companies that have a score, and skips removed ones", () => {
+    const row = (p: number) => ({ criterion: "laya" as const, value: `${p}% reachable (mock estimate)`, matched: true, via: "homepage" as const });
+    const list = [
+      { fit: [row(80)], fit_score: 1, removed: false }, // 80
+      { fit: [row(60)], fit_score: 0.5, removed: false }, // 30
+      { fit: [row(90)], fit_score: 1, removed: true }, // removed: not counted
+      { fit: [], fit_score: 1, removed: false }, // no estimate: not counted, but kept
+    ];
+    expect(shortlistQualifiedScore(list)).toEqual({ score: 55, scored: 2, kept: 3 });
+    expect(shortlistQualifiedScore([{ fit: [], fit_score: 1, removed: false }])).toBeNull();
+    expect(shortlistQualifiedScore([])).toBeNull();
   });
 });
 

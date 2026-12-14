@@ -1,7 +1,7 @@
 import { Check, ExternalLink, Minus, RotateCcw, X } from "lucide-react";
 import type { Candidate } from "@/lib/contracts/discovery";
 import { cx } from "@/lib/ui/cx";
-import { fitChips, fitCountText, removalReason, gateResultLabel, safeHttpUrl, sourceHost } from "@/lib/ui/discovery";
+import { fitChips, fitCountText, qualifiedLeadScore, removalReason, gateResultLabel, safeHttpUrl, sourceHost } from "@/lib/ui/discovery";
 import { gateTone } from "@/lib/ui/discover-cr012";
 import { ActionButton } from "./ActionButton";
 import { Chip } from "./Chip";
@@ -102,11 +102,24 @@ function FitChips({ c }: { c: Candidate }) {
   );
 }
 
+/** The overall qualified lead score of one company (the share of criteria matched times Laya's reachability), shown only when Laya has an estimate. */
+function QualifiedScore({ c }: { c: Candidate }) {
+  const q = qualifiedLeadScore(c);
+  if (!q) return null;
+  return (
+    <p data-testid="qualified-lead-score" className="m-0 mt-2 text-[12.5px] leading-snug text-ink">
+      <span className="font-semibold">Qualified lead score: {q.score} / 100</span>
+      <span className="text-ink-muted"> ({q.fit}% criteria matched × {q.reachable}% reachable)</span>
+    </p>
+  );
+}
+
 function CountAndWhy({ c }: { c: Candidate }) {
   const why = removalReason(c);
   return (
     <>
       <p className="m-0 mt-2 text-[12.5px] font-semibold text-ink">{fitCountText(c)}</p>
+      <QualifiedScore c={c} />
       {why ? <p className="m-0 mt-1.5 text-[12.5px] leading-snug text-ink">{why}</p> : null}
     </>
   );

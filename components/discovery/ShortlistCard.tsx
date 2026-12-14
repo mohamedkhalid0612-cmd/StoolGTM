@@ -2,7 +2,7 @@
 
 import { Check } from "lucide-react";
 import { CONFIRM_RESEARCH_TEXT, type Candidate, type DiscoveryRun } from "@/lib/contracts/discovery";
-import { plural, type CriterionFilterKey } from "@/lib/ui/discovery";
+import { plural, shortlistQualifiedScore, type CriterionFilterKey } from "@/lib/ui/discovery";
 import { ActionButton } from "./ActionButton";
 import { CandidateList } from "./CandidateCard";
 import { CriteriaFilter } from "./CriteriaFilter";
@@ -38,6 +38,7 @@ export function ShortlistCard({
   confirm: { kept: number; onConfirm: () => void } | null;
 }) {
   const kept = candidates.filter((c) => !c.removed).length;
+  const overall = shortlistQualifiedScore(candidates);
   return (
     <DCard labelledBy="shortlist-h" className="gap-4 max-md:gap-3 max-md:bg-transparent max-md:p-0 max-md:shadow-none">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -57,6 +58,18 @@ export function ShortlistCard({
           )}
         </p>
       </div>
+      {overall ? (
+        <div data-testid="overall-qualified-lead-score" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-card bg-accent-soft px-4 py-3 text-brand">
+          <p className="m-0 text-[13px] font-semibold">Overall qualified lead score</p>
+          <p className="m-0 text-[26px] leading-none font-semibold">
+            {overall.score}
+            <span className="text-sm font-medium"> / 100</span>
+          </p>
+          <p className="m-0 text-[12.5px] leading-snug text-ink-muted">
+            Average of {plural(overall.scored, "company", "companies")} with a Laya estimate (of {overall.kept} kept). Each score is the share of criteria matched times how likely the company can be reached. For information only: it does not remove or rank anyone.
+          </p>
+        </div>
+      ) : null}
       <CriteriaFilter candidates={candidates} value={filter} onChange={onFilter} run={run} />
       {filter.length > 0 && shown.length === 0 ? <p className="m-0 text-sm text-ink-muted">No company matches all the ticked criteria. Untick one to see more.</p> : null}
       <CandidateList label="Shortlist, best match first" candidates={shown} canEdit={canEdit} pendingIds={pendingIds} showOutcome={false} onToggle={onToggle} />

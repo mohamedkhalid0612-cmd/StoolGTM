@@ -50,6 +50,19 @@ export function mockContactRow(rank: number): FitItem {
   return { criterion: "contact", value: o.routes.join(", ") || (o.read ? "none found" : "page could not be read"), matched: o.routes.length > 0, via: o.viaLlms ? "llms" : "homepage" };
 }
 
+/**
+ * The Laya estimate the mock gives for the company at a rank (owner request 2026-12-14: see the Laya score on the screen, with mock numbers for now). A page
+ * that could not be read has none, as in the real check. The text matches the real row ("72% reachable (model estimate)") but says "mock estimate", so no one
+ * takes a practice number for a model answer. Exported for tests.
+ */
+const MOCK_LAYA_PERCENT: (number | null)[] = [82, 64, 71, 90, 31, null, 58, 77];
+export function mockLayaRow(rank: number): FitItem | null {
+  const o = OUTCOMES[(rank - 1) % OUTCOMES.length];
+  const p = MOCK_LAYA_PERCENT[(rank - 1) % MOCK_LAYA_PERCENT.length];
+  if (!o.read || p === null) return null;
+  return { criterion: "laya", value: `${p}% reachable (mock estimate)`, matched: p >= 50, via: o.viaLlms ? "llms" : "homepage" };
+}
+
 /** Applies the contact check to a shortlist, in place. Returns how many companies the check removed. Exported for the seed and tests. */
 export function applyMockContactCheck(candidates: Candidate[]): number {
   let removed = 0;
@@ -57,7 +70,8 @@ export function applyMockContactCheck(candidates: Candidate[]): number {
     const removedByCheck = c.removed && c.fit.some((f) => f.criterion === "contact" && !f.matched);
     if (c.removed && !removedByCheck) continue; // removed by hand: stays removed
     const row = mockContactRow(c.rank);
-    c.fit = [...c.fit.filter((f) => f.criterion !== "contact" && f.criterion !== "laya"), row];
+    const laya = mockLayaRow(c.rank);
+    c.fit = [...c.fit.filter((f) => f.criterion !== "contact" && f.criterion !== "laya"), row, ...(laya ? [laya] : [])];
     c.removed = !row.matched;
     if (c.removed) removed++;
   }
