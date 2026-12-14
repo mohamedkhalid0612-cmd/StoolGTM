@@ -476,7 +476,8 @@ describe.skipIf(!!skipApp)("M5 draft routes: roles, cross-organization 404, no b
     }
     expect(await states(w.orgA)).toBe(before);
     expect(await audits(w.orgA, "DRAFT_APPROVED")).toBe(approvedBefore);
-  });
+    // About 55 requests (three roles, nine routes, each against a real and an unknown id) to the app and the cloud database: more than the 30 s default (first live run, 2026-12-14).
+  }, 180_000);
 
   it("export is all or nothing and carries only this organization's drafts: an id of another organization is 404 and a wrong-state id is 409, and then nothing is exported", async (ctx) => {
     if (!routes) return ctx.skip();

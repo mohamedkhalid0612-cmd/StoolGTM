@@ -270,10 +270,14 @@ export async function seedRun(w: M5World, companyId: string, status = "RESEARCHE
   return row.id;
 }
 
-/** An open hold on a company (the company stays RESEARCHED: the hold alone must refuse a draft and an approval). */
-export async function seedHold(w: M5World, companyId: string, reason = "MANUAL"): Promise<string> {
-  const row = await w.h.seed<{ id: string }>("holds", { org_id: w.org.id, company_id: companyId, reason, note: "QA hold" });
-  return row.id;
+/**
+ * An open hold on a company, placed through the product's own route (POST /api/companies/[id]/hold). The route writes the hold row and sets the company
+ * to ON_HOLD in one step (store.placeHold), so a hold row beside a RESEARCHED company cannot exist in the product. The first live run (2026-12-14)
+ * showed that a hold row inserted alone builds a state no route can make; the earlier version of this helper did that and its two cases failed on it.
+ */
+export async function seedHold(w: M5World, companyId: string, note = "QA hold"): Promise<void> {
+  const res = await w.admin.app("POST", `/api/companies/${companyId}/hold`, { note });
+  if (res.status !== 200) throw new Error(`seedHold: HTTP ${res.status} ${res.text.slice(0, 200)}`);
 }
 
 export interface SeedDraftInput {
@@ -293,12 +297,31 @@ export interface SeedDraftInput {
  * ASSUMPTION (WS-BE, kickoff "Migration" paragraph): the M0 columns plus `requested_by` (uuid) and `evidence` (jsonb, the DraftEvidence snapshot).
  * If the migration names them differently this is the one place to change.
  */
+/** The states a draft row may be inserted in: the drafts guard (20261210030000) refuses a new row that starts in a decision or an end state. */
+const DRAFT_START_STATES = ["GENERATING", "VALIDATING", "REGENERATING", "EDITED", "DRAFT_READY", "NEEDS_RESOLUTION"];
+
 export async function seedDraft(w: Pick<M5World, "h" | "org">, d: SeedDraftInput): Promise<string> {
+  const target = d.state ?? "DRAFT_READY";
+  // The guard lets a row START only in a production state, so a decision or an end state is reached the way the product reaches it: insert the draft
+  // ready, then move it through the legal step (service role; the guard still checks every move). Found on the first live run of AC09 and AC30.
+  const startsReady = !DRAFT_START_STATES.includes(target);
   const row = await w.h.seed<{ id: string }>("drafts", {
-    org_id: w.org.id, company_id: d.companyId, version: d.version ?? 1, subject: d.subject, segments: d.segments, state: d.state ?? "DRAFT_READY",
+    org_id: w.org.id, company_id: d.companyId, version: d.version ?? 1, subject: d.subject, segments: d.segments, state: startsReady ? "DRAFT_READY" : target,
     validator_result: d.validator ?? { passed: true, failures: [] }, evidence: d.evidence, ...(d.requestedBy !== undefined ? { requested_by: d.requestedBy } : {}),
-    ...(d.approvedBy ? { approved_by: d.approvedBy, approved_at: new Date().toISOString() } : {}),
+    ...(!startsReady && d.approvedBy ? { approved_by: d.approvedBy, approved_at: new Date().toISOString() } : {}),
   });
+  if (startsReady) {
+    const now = new Date().toISOString();
+    const steps: Record<string, unknown>[] =
+      target === "APPROVED" ? [{ state: "APPROVED", approved_by: d.approvedBy, approved_at: now }]
+      : target === "EXPORTED" ? [{ state: "APPROVED", approved_by: d.approvedBy, approved_at: now }, { state: "EXPORTED", exported_at: now }]
+      : target === "REJECTED" ? [{ state: "REJECTED", rejection_reason: "Rejected by the test setup", rejected_at: now }]
+      : [{ state: target }];
+    for (const step of steps) {
+      const r = await w.h.service("PATCH", `/drafts?org_id=eq.${w.org.id}&id=eq.${row.id}`, step);
+      if (r.status >= 300) throw new Error(`seedDraft: moving a draft to ${String(step.state)}: HTTP ${r.status} ${r.text.slice(0, 200)}`);
+    }
+  }
   return row.id;
 }
 
@@ -306,6 +329,17 @@ export const evidenceOf = (factId: string, f: FixtureFact): DraftEvidence => ({
   fact_id: factId, label: f.label, claim: f.claim, ...(f.snippet ? { snippet: f.snippet } : {}), ...(f.source_url ? { source_url: f.source_url } : {}),
   ...(f.retrieved_at ? { retrieved_at: f.retrieved_at } : {}),
 });
+
+/**
+ * The evidence snapshot as the product stores it in `drafts.evidence`: the view's fields plus the date the source gave (`published_on`), which the
+ * server keeps so an edit can check the freshness limit again (lib/domain/draft-facts.ts, `StoredDraftEvidence`). The API view never returns that date,
+ * so `evidenceOf` (the shape a response is compared with) stays without it. A seeded draft needs the stored shape, or V2 "older than the freshness limit"
+ * cannot fire on an edit (found on the first live run of M5-AC63, 2026-12-14).
+ */
+export const storedEvidenceOf = (factId: string, f: FixtureFact): DraftEvidence => ({
+  ...evidenceOf(factId, f),
+  ...(f.published_on ? { published_on: f.published_on } : {}),
+}) as DraftEvidence;
 
 export interface Scenario {
   companyId: string;
@@ -351,7 +385,7 @@ export async function seedScenario(w: M5World, o: ScenarioOptions = {}): Promise
     s.segments = d.segments ?? cleanSegments({ leeds: ids.leeds!, careers: ids.careers! }, w.sender || "Clear, fast websites for new logistics sites");
     const snapshot = new Set<FactKey>(["leeds", "careers", ...(d.snapshotKeys ?? [])]);
     s.draftId = await seedDraft(w, {
-      companyId: company.id, subject: s.subject, segments: s.segments, evidence: [...snapshot].map((k) => evidenceOf(ids[k]!, facts[k])),
+      companyId: company.id, subject: s.subject, segments: s.segments, evidence: [...snapshot].map((k) => storedEvidenceOf(ids[k]!, facts[k])),
       state: d.state, version: d.version, requestedBy: d.requestedBy, approvedBy: d.approvedBy,
     });
   }

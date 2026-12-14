@@ -18,3 +18,10 @@
 
 - M3 Green Gate approved (🟡) by the owner. `pg_net` moved to the `extensions` schema (security advisor clean). Node 22 in CI and `engines`.
 - M4 contracts (`lib/contracts/evidence.ts`, `RunStorePort.saveFindings` and `saveScore`) and kickoff pack added. Milestone 4 started.
+
+## 2026-12-14
+
+- M5 live run (owner's yes): 23 files, 255 passed, 0 failed, 1 skipped (opt-in). The first run had 31 failed cases and two setup stops, all test fixtures or expectations (ERR-QA-021 to ERR-QA-024), fixed in test code only; no product fault. `NFR-PERF-3` test added. M5 issues M5-I1 and M5-I2 closed, M5-I7 to M5-I11 opened; M5 validation report drafted, gate not decided. `draft-v2`/`draft-v3` committed to local main (`af997ae`), implementation report and issue list (`3da2682`); nothing pushed.
+- CR-013 row corrected (it is built and in `main`). CR-015 (outreach workspace, approved as a plan by the owner) and CR-016 (LinkedIn cookie automation, proposed and not built) recorded, with `cr015-kickoff.md`, the `milestone-05b-outreach` folder and new requirement rows. No code, no migration.
+- Qualified lead score on the Discover shortlist (CR-017, formula v1): criteria matched x Laya reachability per company and an average for the kept companies, advisory only. The owner keeps it for now; the formula will be improved later when the owner says. In practice mode a labelled mock Laya estimate fills it; with the real Laya service it reads the real estimate.
+- Live regression of the earlier milestones (owner's yes): 121 files, **1,612 passed, 0 failed, 40 skipped** (35 CR-014 layer-2 cases, 3 real-site suites, 2 CR-008 cases: opt-in by design). Two test-side faults fixed (ERR-QA-026: a 55-request test had the 30 s limit; ERR-QA-027: a seed that threw silently skipped two `rls-cr012` cases). No product fault. M5-I11 closed, M5-I12 opened; evidence in `milestone-05-drafting-approval/evidence/regression-2026-12-14.md`. M5 gate: only the usability check is open.

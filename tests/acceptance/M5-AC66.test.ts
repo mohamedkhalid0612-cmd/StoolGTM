@@ -22,7 +22,7 @@ import { readList, uploadList } from "../support/m2";
 import { createHarness, type Harness } from "../support/supabase";
 import {
   approve, approveRaw, copyDraft, copyRaw, countAction, dbDraftById, dbDraftCount, editDraftRaw, exportRaw, expectPlainError, generateDraftRaw, getDraft, getQueue, m5AuditRows,
-  m5SkipReason, makeM5World, rejectDraft, rejectRaw, revokeRaw, rowsFor, seedCompany, seedDraft, seedScenario, evidenceOf, draftTexts, textLeaks, type M5World, type Scenario,
+  m5SkipReason, makeM5World, rejectDraft, rejectRaw, revokeRaw, rowsFor, seedCompany, seedDraft, seedFinding, seedScenario, evidenceOf, draftTexts, textLeaks, type M5World, type Scenario,
 } from "../support/m5";
 import { cleanSegments, prdFacts } from "../fixtures/drafts";
 
@@ -57,8 +57,9 @@ describe.skipIf(!!skip)("M5-AC66: suppression voids un-exported drafts", () => {
     // The same domain in another organization: its draft must not be touched by this organization's list.
     const twinCompany = await seedCompany(other, { domain: ready.domain, name: ready.name });
     const f = prdFacts();
-    const twinLeeds = await h.seed<{ id: string }>("findings", { org_id: other.org.id, company_id: twinCompany.id, claim: f.leeds.claim, label: f.leeds.label, snippet: f.leeds.snippet });
-    const twinCareers = await h.seed<{ id: string }>("findings", { org_id: other.org.id, company_id: twinCompany.id, claim: f.careers.claim, label: f.careers.label, snippet: f.careers.snippet });
+    // seedFinding writes the source and the time too: the database refuses a VERIFIED_SOURCE finding without them (constraint verified_has_provenance).
+    const twinLeeds = { id: await seedFinding(other, twinCompany.id, f.leeds) };
+    const twinCareers = { id: await seedFinding(other, twinCompany.id, f.careers) };
     const twinDraft = await seedDraft(other, {
       companyId: twinCompany.id, subject: "A note about your Leeds site",
       segments: cleanSegments({ leeds: twinLeeds.id, careers: twinCareers.id }, "Clear, fast websites for new logistics sites"),

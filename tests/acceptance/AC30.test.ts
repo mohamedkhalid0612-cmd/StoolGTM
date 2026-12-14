@@ -20,7 +20,7 @@ import { announceSkip, appBase, live, skipReason } from "../support/env";
 import { bodyLeaks, expectCrossOrgDenied } from "../support/assertions";
 import { createHarness, type Harness, type HttpResult, type TestClient, type TestUser } from "../support/supabase";
 import {
-  NO_SUCH_UUID, approveRaw, copyRaw, dbDraftById, editDraftRaw, exportRaw, generateDraftRaw, getCompanyDraftsRaw, getDraftRaw, m5AuditRows, m5SkipReason, rejectRaw, revokeRaw, seedDraftOnCompany,
+  NO_SUCH_UUID, approveRaw, copyRaw, dbDraftById, editDraftRaw, exportRaw, generateDraftRaw, getCompanyDraftsRaw, getDraftRaw, m5AuditRows, m5SkipReason, rejectRaw, revokeRaw, seedDraft, seedDraftOnCompany,
 } from "../support/m5";
 
 const dbSkip = skipReason(false);
@@ -189,11 +189,10 @@ describe.skipIf(!!m5skip)("AC30 M5: cross-organization access to the draft route
     const ready = await seedDraftOnCompany(orgAWorld, w.companyA);
     readyId = ready.draftId;
     edit = { subject: ready.subject, segments: ready.segments };
-    const approved = await w.h.seed<{ id: string }>("drafts", {
-      org_id: w.orgA.id, company_id: w.companyA, version: 2, subject: ready.subject, segments: ready.segments, state: "APPROVED",
-      validator_result: { passed: true, failures: [] }, evidence: [], approved_by: w.adminA.id, approved_at: new Date().toISOString(),
+    // Version 2, approved by org A's admin. A row cannot be inserted already approved (drafts guard), so seedDraft inserts it ready and approves it.
+    approvedId = await seedDraft(orgAWorld, {
+      companyId: w.companyA, version: 2, subject: ready.subject, segments: ready.segments, evidence: [], state: "APPROVED", approvedBy: w.adminA.id,
     });
-    approvedId = approved.id;
     auditBefore = (await m5AuditRows(w.h, w.orgA.id)).length;
   }, 300_000);
   afterAll(async () => { await w?.h.cleanup(); });

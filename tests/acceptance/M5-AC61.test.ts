@@ -77,7 +77,7 @@ describe.skipIf(!!skip)("M5-AC61: a draft is written only for an eligible compan
     });
   }
 
-  it("M5-AC61: an open hold refuses a draft even when the company status says RESEARCHED", async () => {
+  it("M5-AC61: an open hold refuses a draft (the hold is placed through the hold route, which also sets the company ON_HOLD)", async () => {
     const c = await seedScenario(w, {});
     await seedHold(w, c.companyId);
     await expectRefused(w, c.companyId, /hold/i);

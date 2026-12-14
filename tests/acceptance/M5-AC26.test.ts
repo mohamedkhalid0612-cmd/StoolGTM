@@ -46,7 +46,8 @@ describe.skipIf(!!skip)("M5-AC26: research, draft, approve, export", () => {
     ({ companyId } = await researchFixture(w.admin, M4_DOMAINS.northwind, { name: "Northwind Logistics Ltd", employees: NORTHWIND_FILE_EMPLOYEES }));
     await ensureResearched(w, companyId);
     draft = await generateDraft(w.researcher, companyId);
-    bScenario = await seedScenario(other, { draft: {} });
+    // A name of its own: the default name is the one this organization's company has, so "nothing of the other organization" could never hold.
+    bScenario = await seedScenario(other, { draft: {}, name: "Other Organization Haulage Ltd" });
     await approve(other.admin, bScenario.draftId!);
     waiting = await seedScenario(w, { draft: {} }); // an un-approved draft of this organization
   }, 400_000);
@@ -96,7 +97,9 @@ describe.skipIf(!!skip)("M5-AC26: research, draft, approve, export", () => {
     expect(table.rows[0].company).toBe("Northwind Logistics Ltd");
     expect(table.rows[0].domain).toBe("northwind.example");
     expect(table.rows[0].footer_reminder).toBe(DRAFT_FOOTER_REMINDER);
-    expect(csv, "nothing of the other organization").not.toContain(bScenario.name);
+    expect(csv, "nothing of the other organization: not its company name").not.toContain(bScenario.name);
+    expect(csv, "nothing of the other organization: not its domain").not.toContain(bScenario.domain);
+    expect(csv, "nothing of the other organization: not its draft id").not.toContain(bScenario.draftId!);
     expect(csv, "the un-approved draft of this organization is not in it").not.toContain(waiting.draftId!);
     const audit = await m5AuditRows(h, w.org.id);
     expect(rowsFor(audit, "DRAFT_EXPORTED", draft.id)).toHaveLength(1);

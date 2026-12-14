@@ -104,7 +104,11 @@ describe.skipIf(!!skip)("M5-AC67 live: nothing approves in bulk, by itself or by
     for (const p of paths) {
       for (const method of ["POST", "PUT"] as const) {
         const res = await w.admin.app(method, p, { draft_ids: [a.draftId, b.draftId, c.draftId], draft_id: a.draftId, all: true });
-        expect([404, 405], `${method} ${p}: HTTP ${res.status} ${res.text.slice(0, 120)}`).toContain(res.status);
+        // PUT /api/drafts/<word> is the EDIT route of a draft reading <word> as an id. It checks the body before the id, so a body that is not an edit
+        // answers 400 (VALIDATION_FAILED) and nothing is changed; any other path has no route at all (404 or 405). Never a 2xx (found on the first live run).
+        const editRouteReadsAWord = method === "PUT" && /^\/api\/drafts\/[^/]+$/.test(p);
+        const allowed = editRouteReadsAWord ? [400, 404, 405] : [404, 405];
+        expect(allowed, `${method} ${p}: HTTP ${res.status} ${res.text.slice(0, 120)}`).toContain(res.status);
       }
     }
     for (const s of [a, b, c]) expect(await stateOf(s.draftId!)).toBe("DRAFT_READY");

@@ -121,7 +121,8 @@ describe.skipIf(!!skip)("M5-AC64: edit makes a new checked version; only the new
     expectPlainError(await rejectRaw(w.reviewer, v1), 409, "CONFLICT", newer);
     expectPlainError(await copyRaw(w.reviewer, v1, "email"), 409, "CONFLICT");
     expectPlainError(await editDraftRaw(w.reviewer, v1, { subject: CLEAN_SUBJECT, segments: edited }), 409, "CONFLICT", newer);
-    expect((await dbDraftById(h, w.org.id, v1)).state, "the old version is unchanged").toBe("DRAFT_READY");
+    // The edit that made the newer version set this one to EDITED (shown as "Replaced"): contract, lib/contracts/draft.ts. The refused calls above must change nothing more.
+    expect((await dbDraftById(h, w.org.id, v1)).state, "the old version is still replaced (EDITED); the refused calls changed nothing").toBe("EDITED");
   });
 
   it("M5-AC64: the approved text is exactly what was checked (the segments and the subject are the ones the edit sent)", async () => {

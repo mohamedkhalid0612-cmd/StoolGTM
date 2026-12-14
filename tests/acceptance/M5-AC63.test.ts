@@ -37,7 +37,6 @@ describe.skipIf(!!skip)("M5-AC63: each rule refuses its violation and honest wor
   let w: M5World;
   let s: Scenario;
   let currentId = "";
-  let versions = 1;
 
   beforeAll(async () => {
     h = createHarness(live!, { appBase });
@@ -71,29 +70,34 @@ describe.skipIf(!!skip)("M5-AC63: each rule refuses its violation and honest wor
     expect(list.drafts).toHaveLength(1);
   });
 
+  // Each version keeps only the facts its own text cites (lib/domain/draft-facts.ts, evidenceSubset: "the edit adds no new evidence"), so in ONE chain of edits a
+  // later wording cannot cite a fact an earlier edit dropped (the first live run, 2026-12-14: P-registry after edits that did not cite the registry fact; issue M5-I7).
+  // Each honest wording therefore starts from a draft of its own that holds every fact, which is what the case means: "this wording, edited from a full draft, passes".
+  const passed: { scenario: Scenario; newId: string }[] = [];
   for (const c of HONEST) {
     it(`M5-AC63 pass ${c.id}: honest wording is accepted and checked again (${c.note})`, async () => {
-      const ids = caseIdsOf(s);
+      const own = await seedScenario(w, { keys: ALL_KEYS, draft: { snapshotKeys: ALL_KEYS, requestedBy: null } });
+      const ids = caseIdsOf(own);
       const segments = c.make(ids, w.sender);
-      const view = await editDraft(w.reviewer, currentId, { subject: CLEAN_SUBJECT, segments });
-      expect(view.version, "an edit makes the next version").toBe(versions + 1);
+      const view = await editDraft(w.reviewer, own.draftId!, { subject: CLEAN_SUBJECT, segments });
+      expect(view.version, "an edit makes the next version").toBe(2);
       expect(view.state, "checked again and ready").toBe("DRAFT_READY");
       expect(view.validation?.passed, "the stored result says it passed").toBe(true);
       expect(view.segments.map((x) => x.text)).toEqual(segments.map((x) => x.text));
-      currentId = view.id;
-      versions += 1;
-    });
+      passed.push({ scenario: own, newId: view.id });
+    }, 120_000);
   }
 
-  it("M5-AC63 pass: every honest edit is a version of its own and the newest is ready", async () => {
-    const rows = await dbDraftsOf(h, w.org.id, s.companyId);
-    expect(rows).toHaveLength(1 + HONEST.length);
-    expect(rows.map((r) => r.version)).toEqual(Array.from({ length: rows.length }, (_, i) => i + 1));
-    expect(rows[rows.length - 1].state).toBe("DRAFT_READY");
-    expect(rows[rows.length - 1].id).toBe(currentId);
-    // the draft text never reached any stored failure: the stored validator results hold rule numbers only
-    const texts = draftTexts(CLEAN_SUBJECT, s.segments!);
-    for (const r of rows) for (const t of texts) expect(JSON.stringify(r.validator_result ?? {}).toLowerCase(), "validator_result holds rule numbers, never the text").not.toContain(t.toLowerCase());
+  it("M5-AC63 pass: every honest edit is a version of its own, the old one is replaced and the newest is ready", async () => {
+    expect(passed).toHaveLength(HONEST.length);
+    for (const { scenario, newId } of passed) {
+      const rows = await dbDraftsOf(h, w.org.id, scenario.companyId);
+      expect(rows.map((r) => [r.version, r.state])).toEqual([[1, "EDITED"], [2, "DRAFT_READY"]]);
+      expect(rows[1].id).toBe(newId);
+      // the draft text never reached any stored failure: the stored validator results hold rule numbers only
+      const texts = draftTexts(CLEAN_SUBJECT, scenario.segments!);
+      for (const r of rows) for (const t of texts) expect(JSON.stringify(r.validator_result ?? {}).toLowerCase(), "validator_result holds rule numbers, never the text").not.toContain(t.toLowerCase());
+    }
   });
 });
 

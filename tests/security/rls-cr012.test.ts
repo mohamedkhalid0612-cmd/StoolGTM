@@ -182,8 +182,8 @@ describe.skipIf(!!skip)("CR-012 bell read state: server only, one person in one 
     beforeAll(async () => {
       if (!tables) return;
       try {
-        const c = await h.seed<{ id: string }[]>("companies", { org_id: orgB, name: "CR012 Org B Secret Co", domain_normalized: `cr012-${Date.now()}.example`, country: "GB", source_of_record: "seed", collected_on: "2026-12-01" });
-        const r = await h.service("POST", "/research_runs", { org_id: orgB, company_id: c[0].id, status: "RESEARCHED", ended_at: new Date().toISOString() }, "return=representation");
+        const c = await h.seed<{ id: string }>("companies", { org_id: orgB, name: "CR012 Org B Secret Co", domain_normalized: `cr012-${Date.now()}.example`, country: "GB", source_of_record: "seed", collected_on: "2026-12-01" });
+        const r = await h.service("POST", "/research_runs", { org_id: orgB, company_id: c.id, status: "RESEARCHED", ended_at: new Date().toISOString() }, "return=representation");
         runB = r.status === 201 ? (r.json as { id: string }[])[0].id : null;
         if (!runB) console.warn(`[rls-cr012] research_run seed failed: ${r.text.slice(0, 140)}`);
       } catch (e) {

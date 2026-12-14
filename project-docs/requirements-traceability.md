@@ -16,23 +16,23 @@
 
 | Requirement | Priority | Text (PRD v2.2) | Milestone | Workstream(s) | Code / component | Tests | Validation result |
 |-------------|----------|-----------------|-----------|---------------|------------------|-------|-------------------|
-| FR-APR-1 | P0 | States `DRAFT_READY` → `APPROVED` / `REJECTED`; edits create a re-validated version | M5 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
-| FR-APR-2 | P0 | Only the Reviewer role approves; self-approval only with that role, logged | M5 | WS-BE + WS-FE | — | AC27 | NOT RUN |
-| FR-APR-3 | P0 | Approval view shows each sentence beside source, date and snippet, plus warnings | M5 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
-| FR-APR-4 | P0 | No bulk approve, no auto-approve | M5 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
-| FR-APR-5 | P0 | German records: Approve disabled until prior consent is confirmed | M5 | WS-BE + WS-FE | — | AC28 | NOT RUN |
-| FR-APR-6 | P0 | Export (CSV) and copy (email and LinkedIn formats) only for `APPROVED` drafts; logged | M5 | WS-BE + WS-FE | — | AC26 | NOT RUN |
-| FR-APR-7 | P0 | Approval revocable until export | M5 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
+| FR-APR-1 | P0 | States `DRAFT_READY` → `APPROVED` / `REJECTED`; edits create a re-validated version | M5 | WS-BE + WS-FE | — | M5-AC26, M5-AC64 | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
+| FR-APR-2 | P0 | Only the Reviewer role approves; self-approval only with that role, logged | M5 | WS-BE + WS-FE | — | AC27, M5-AC27, M5-AC68 | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
+| FR-APR-3 | P0 | Approval view shows each sentence beside source, date and snippet, plus warnings | M5 | WS-BE + WS-FE | — | M5-AC71 (the API half; the screen is the owner's check) | PASS (API); screen check open (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
+| FR-APR-4 | P0 | No bulk approve, no auto-approve | M5 | WS-BE + WS-FE | — | M5-AC67, M5-AC29 | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
+| FR-APR-5 | P0 | German records: Approve disabled until prior consent is confirmed | M5 | WS-BE + WS-FE | — | AC28, M5-AC28, M5-AC69 | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
+| FR-APR-6 | P0 | Export (CSV) and copy (email and LinkedIn formats) only for `APPROVED` drafts; logged | M5 | WS-BE + WS-FE | — | AC26, M5-AC26, M5-AC65 | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
+| FR-APR-7 | P0 | Approval revocable until export | M5 | WS-BE + WS-FE | — | M5-AC65 | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
 | FR-CAP-1 | P0 | Per-organization caps: 1,000 rows/import, 5,000 active companies, 500 research runs/month, 10 pages/company, 200 drafts/month | M6 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
 | FR-CAP-2 | P0 | Warning at 80%; refusal at 100% (`CAP_REACHED`); running work finishes | M6 | WS-BE + WS-FE | — | AC32 | NOT RUN |
 | FR-CAP-3 | P0 | Caps counted per organization | M6 | WS-BE + WS-FE | — | Milestone tests | NOT RUN |
 | FR-CAP-4 | P0 | Run cancellation stops before the next Firecrawl call; findings kept as `PARTIAL`; no draft | M3 | WS-BE + WS-FE | — | AC33 | PASS (live, AC33) |
 | FR-CAP-5 | P0 | Account cancellation: confirmed twice; read-only for 30 days with export; then deletion except a deletion record | M6 | WS-BE + WS-FE | — | AC34 | NOT RUN |
-| FR-DRF-1 | P0 | Draft allowed only when `RESEARCHED` and no hold | M5 | WS-AI + WS-BE | — | Milestone tests | NOT RUN |
-| FR-DRF-2 | P0 | Draft is a list of segments; each prospect statement cites ≥1 citable fact ID | M5 | WS-AI + WS-BE | — | Milestone tests | NOT RUN |
-| FR-DRF-3 | P0 | Validator: (1) statements cite verified/registry facts; (2) no stale/conflicting facts; (3) numbers, dates, names match snippets; (4) hypotheses only as questions; (5) no "verified" emails; (6) no unsupported claims about the sender | M5 | WS-AI + WS-BE | — | AC25 | NOT RUN |
-| FR-DRF-4 | P0 | Failure → one regeneration; second failure → `NEEDS_RESOLUTION` | M5 | WS-AI + WS-BE | — | AC25 | NOT RUN |
-| FR-DRF-5 | P0 | Footer reminds the sender of legal duties (identity, postal address, opt-out) | M5 | WS-AI + WS-BE | — | Milestone tests | NOT RUN |
+| FR-DRF-1 | P0 | Draft allowed only when `RESEARCHED` and no hold | M5 | WS-AI + WS-BE | — | M5-AC61 | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
+| FR-DRF-2 | P0 | Draft is a list of segments; each prospect statement cites ≥1 citable fact ID | M5 | WS-AI + WS-BE | — | M5-AC62, M5-AC63 | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
+| FR-DRF-3 | P0 | Validator: (1) statements cite verified/registry facts; (2) no stale/conflicting facts; (3) numbers, dates, names match snippets; (4) hypotheses only as questions; (5) no "verified" emails; (6) no unsupported claims about the sender | M5 | WS-AI + WS-BE | — | M5-AC63 | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
+| FR-DRF-4 | P0 | Failure → one regeneration; second failure → `NEEDS_RESOLUTION` | M5 | WS-AI + WS-BE | — | AC25, M5-AC25 | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
+| FR-DRF-5 | P0 | Footer reminds the sender of legal duties (identity, postal address, opt-out) | M5 | WS-AI + WS-BE | — | M5-AC26 (footer in the CSV), M5-AC64 (the footer cannot be edited away) | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
 | FR-DUP-1 | P0 | Duplicate key = normalized domain (lower-case; no scheme, `www.`, path, port, trailing dot); normalize before validating | M2 | WS-BE | — | AC07 | PASS (live, AC07) |
 | FR-DUP-2 | P0 | Duplicates checked within the file and against the organization; linked to the original | M2 | WS-BE | — | AC06 | PASS (live, AC06) |
 | FR-DUP-3 | P0 | Same UK company number = duplicate | M2 | WS-BE | — | Milestone tests | PASS (live + SQL) |
@@ -50,7 +50,7 @@
 | FR-IMP-7 | P0 | Imported text is stored and shown as data, never used as instructions | M2 | WS-BE + WS-FE | — | AC23 | PASS (notes stored as data; AC23 UI half in M5) |
 | FR-LOG-1 | P0 | Append-only audit log of imports, attestations, ICP edits, holds, approvals, exports, role changes, cancellations | M6 | WS-BE + WS-SEC | — | Milestone tests | NOT RUN |
 | FR-LOG-2 | P0 | Run log per research job: URLs, robots decisions, status codes, retries, findings, validator results, injection flags | M3 | WS-BE + WS-SEC | — | AC11, AC14 | PASS (live, AC11 to AC14) |
-| FR-LOG-3 | P0 | Approval records reviewer, time, version and cited fact IDs | M5 | WS-BE + WS-SEC | — | AC26 | NOT RUN |
+| FR-LOG-3 | P0 | Approval records reviewer, time, version and cited fact IDs | M5 | WS-BE + WS-SEC | — | AC26, M5-AC26 | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
 | FR-LOG-4 | P0 | Logs visible only to Admins (others see their own items) | M6 | WS-BE + WS-SEC | — | Milestone tests | NOT RUN |
 | FR-LOG-5 | P0 | No full page text or secrets in logs | M6 | WS-BE + WS-SEC | — | Milestone tests | NOT RUN |
 | FR-ORG-1 | P0 | Users sign up, log in and belong to exactly one organization | M1 | WS-BE + WS-FE | — | Milestone tests | PASS (API, live); browser sign-up UNVERIFIED |
@@ -87,7 +87,7 @@
 | NFR-A11Y-4 | P0 | Contrast ratio ≥ 4.5:1 for text | M1 | WS-FE | — | Milestone tests | PASS (axe); #718078 proposal open |
 | NFR-PERF-1 | P0 | Import summary for a 1,000-row CSV | M2 | WS-QA | — | Milestone tests | PASS (live) |
 | NFR-PERF-2 | P0 | Research per company (10 pages at 1 request/second + Claude) | M3 | WS-QA | — | Milestone tests | PASS (fixtures and one real run) |
-| NFR-PERF-3 | P0 | Approval view load | M5 | WS-QA | — | Milestone tests | NOT RUN |
+| NFR-PERF-3 | P0 | Approval view load | M5 | WS-QA | — | NFR-PERF-3 | PASS (estimate: data 1.2 s + render 0.4 s; thin margin, M5-I9) (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
 | NFR-PERF-4 | P0 | Throughput | M3 | WS-QA | — | Milestone tests | NOT MEASURED |
 | NFR-PRIV-1 | P0 | Company-level research; role-level, user-supplied contacts only (UK GDPR data minimization) | M2 | WS-SEC | — | Milestone tests | PASS (role-level, user-supplied contacts only) |
 | NFR-PRIV-2 | P0 | Retention limits (table below); suppression kept while the organization is active | M6 | WS-SEC | — | Milestone tests | NOT RUN |
@@ -102,7 +102,7 @@
 | NFR-SEC-1 | P0 | Every query filtered by organization in code **and** by Supabase Row-Level Security | M1 | WS-SEC | — | Milestone tests | PASS (RLS 18/18 tables, live tests) |
 | NFR-SEC-2 | P0 | Another organization's record returns 404, logged `CROSS_ORG_ACCESS_DENIED` | M1 | WS-SEC | — | Milestone tests | PASS (AC30) |
 | NFR-SEC-3 | P0 | Role checks on every privileged action | M1 | WS-SEC | — | Milestone tests | PASS (AC27) |
-| NFR-SEC-4 | P0 | Exports contain only the organization's approved drafts | M5 | WS-SEC | — | Milestone tests | NOT RUN |
+| NFR-SEC-4 | P0 | Exports contain only the organization's approved drafts | M5 | WS-SEC | — | M5-AC26, M5-AC68 | PASS (live run 2026-12-14, `milestone-05-drafting-approval/evidence/m5-final-run-2026-12-14.md`) |
 | NFR-SEC-5 | P0 | Secrets (Supabase service key, Claude key, Firecrawl key, mailbox tokens if P1) only in server-side environment variables; never in the browser, code, logs or documents | M0 | WS-SEC | `scripts/safety-scan/scan.mjs`, `.gitignore`, `.env.example` | Milestone tests + T-M0-01 | PASS (M0, 2026-11-23) |
 | NFR-SEC-6 | P0 | HTTPS only; Supabase Auth sessions expire; passwords handled only by Supabase Auth | M1 | WS-SEC | — | Milestone tests | PARTIAL: Supabase Auth only; HTTPS applies at deployment (M7) |
 | NFR-UX-1 | P0 | New Admin completes setup (ICP + lists) in ≤ 20 minutes without help | M1 | WS-FE | — | Milestone tests | NOT RUN |
@@ -111,8 +111,15 @@
 | FR-BAT-1 | P1 | Large imports (>200 companies) use the Claude Batch API | P1+ | — | — | Milestone tests | NOT RUN |
 | FR-DUP-6 | P1 | Review screen for `POSSIBLE_DUPLICATE` pairs (merge or keep) | P1+ | — | — | Milestone tests | NOT RUN |
 | FR-IMP-3 | P1 | UK Companies House lookup by number or name; company data only | P1+ | — | — | Milestone tests | NOT RUN |
-| FR-OUT-1 | P1 | Optional outcome per exported or sent message: replied / meeting / no reply / bounced | P1+ | — | — | Milestone tests | NOT RUN |
+| FR-OUT-1 | P0 (CR-015) | Optional outcome per exported or sent message: replied / meeting / no reply / bounced | M5b | — | — | Milestone tests | NOT BUILT |
 | FR-OUT-2 | P1 | Signal type per finding: expansion, hiring, funding, website, other | P1+ | — | — | Milestone tests | NOT RUN |
+| FR-OUT-3 | P0 | A person marks an EXPORTED draft as sent (email or LinkedIn); the product sends nothing; blocked, suppressed and held companies refuse (CR-015) | M5b | WS-BE + WS-FE | — | C15-A01 to A05 | NOT BUILT |
+| FR-OUT-4 | P0 | Follow-up date per sent message, a reminder in the bell and a Due list; reminders only (CR-015) | M5b | WS-BE + WS-FE | — | C15-B01 | NOT BUILT |
+| FR-CMP-1 | P0 | Named campaigns; a company is in one active campaign at a time (CR-015) | M5b | WS-BE + WS-FE | — | C15-C01 | NOT BUILT |
+| FR-CMP-2 | P0 | Campaign funnel numbers read from business tables (CR-015) | M5b | WS-BE + WS-FE | — | C15-C02 | NOT BUILT |
+| FR-CMP-3 | P0 | Adding to a campaign never starts research or a draft (CR-015) | M5b | WS-BE | — | C15-C03 | NOT BUILT |
+| FR-DRF-7 | P0 | One AI follow-up per first message from its checked facts, six rules plus V7, one-by-one approval, counted in the draft cap (CR-015) | M5b | WS-AI + WS-BE + WS-FE | — | C15-D01 to D04 | NOT BUILT |
+| FR-DSH-1 | P0 | Home shows leads, contacted, replied, meetings, reply rate and follow-ups due (CR-015) | M5b | WS-BE + WS-FE | — | C15-A06 | NOT BUILT |
 | FR-SND-1 | P1 | Controlled by an organization setting `send_after_approval`, which only exists when the platform-level founder switch F1 is on. Default: **off** | P1+ | — | — | Milestone tests | NOT RUN |
 | FR-SND-2 | P1 | Only drafts in state `APPROVED` can be sent. The exact approved version is sent; any edit returns the draft to `DRAFT_READY` and needs re-approval | P1+ | — | — | AC36, AC37 | NOT RUN |
 | FR-SND-3 | P1 | Approving and sending are **two actions**: the reviewer approves, then clicks **Send** (or schedules it). No auto-approve, no bulk approve-and-send | P1+ | — | — | AC36, AC37 | NOT RUN |

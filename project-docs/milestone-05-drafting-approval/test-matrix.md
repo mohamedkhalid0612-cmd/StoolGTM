@@ -3,6 +3,8 @@
 > Written by WS-QA on branch `ws/qa/m5-draft-acceptance`, cut from `coord/m5-contracts` (c4d8fd3). Updated 2026-12-10 for the coordinator's rulings of `coord/m5-contracts` 58798ca (read with `git show`, not merged into this branch): generate is Researcher or Admin only, response shapes pinned, flagged facts not given to the AI, existing-client list voids drafts. Companion to `test.md` (the plan) and `../m5-kickoff.md` (acceptance table AC22 to AC29 and AC61 to AC71). Commands and assumptions: `tests/acceptance/README.md`, section "Milestone 5 suites".
 > **Honest status rule.** A case is "RAN (offline)" only when it ran in this worktree and the output was seen. Every live case needs the draft routes and the migration (WS-BE), the draft mock (WS-AI) and a running app; none of those are in this branch, so they are **WRITTEN, WAITS FOR MERGE**. No live case has been run by WS-QA and none is claimed to pass. Nothing here is PASS in the sense of `../testing-strategy.md` until the coordinator runs it at integration and links the output.
 
+> **Update 2026-12-14 (coordinator):** the table below is WS-QA's status from before the merge and is kept as written. After the merge every live case ran: 23 files, 255 passed, 0 failed, 1 skipped (opt-in), plus the new `NFR-PERF-3` file. The current results are in `test.md` and `evidence/m5-final-run-2026-12-14.md`. The regression of the earlier live suites also ran: 121 files, 1,612 passed, 0 failed, 40 skipped (`evidence/regression-2026-12-14.md`, issue M5-I11 closed).
+
 ## What ran, and what did not
 
 | Layer | Status | Output seen |
@@ -13,7 +15,7 @@
 | Live route-level cases of the 18 `M5-ACnn` files: 158 cases | WRITTEN, **WAITS FOR MERGE** (`M5_READY=1`) | skipped (`PENDING: ...`) |
 | Un-skipped halves in `AC09`, `AC10`, `AC27`, `AC30`: 10 new cases | WRITTEN, **WAITS FOR MERGE** (`M5_READY=1`) | skipped |
 | Whole offline run `node node_modules/vitest/vitest.mjs run` (every test file of the repo; live suites skip without credentials) | **RAN (offline)** three times: one run 0 failed, two runs 1 failed (see the note below) | the clean run: `Test Files 178 passed \| 91 skipped (269)`, `Tests 3566 passed \| 746 skipped (4327)`; the other two: `1 failed \| 177 passed`, the failing test `lib/ui/offers.test.ts` "remembers the waiting task, and a reload picks it up again" |
-| Regression of every earlier LIVE suite | Not run by WS-QA (coordinator, after the merge) | |
+| Regression of every earlier LIVE suite | Not run by WS-QA; run by the coordinator on 2026-12-14: 1,612 passed, 0 failed, 40 skipped | `evidence/regression-2026-12-14.md` |
 | `node node_modules/typescript/bin/tsc --noEmit`; ESLint on every file of WS-QA | **RAN (offline)**, no output (clean) | |
 | `node scripts/safety-scan/scan.mjs` | **RAN (offline)** | `Safety scan passed: 981 files checked against rules S1–S14.` |
 
