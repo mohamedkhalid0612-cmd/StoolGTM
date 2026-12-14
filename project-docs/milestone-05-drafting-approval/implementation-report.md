@@ -1,15 +1,15 @@
 # M5: Drafting & Human Approval: Implementation Report
 
-> Status: **NOT STARTED**. Completed after implementation, from real PRs and commits only.
+> Status: **WRITTEN 2026-12-14** from the real commits (`c4d8fd3` to `0c3bc96`, 2026-12-10, plus the CR-014 and P-43/P-44 follow-ups named below). The live gate run is **not done yet**: see `validation-report.md`.
 
 | Section | Content |
 |---------|---------|
-| What was implemented | |
-| PRs merged (links) | |
-| Files / components changed | |
-| Architecture changes | |
-| Deviations from plan (with change request IDs) | |
-| Technical decisions made | |
-| Problems encountered (link `../errors-log.md` IDs) | |
-| Resolutions | |
-| Remaining issues (link `issues.md`) | |
+| What was implemented | **Drafting:** a researched company gets one short message whose every sentence about the company cites a verified fact (`lib/ai/draft.ts`, prompt `draft-v1`, mock generator, development file queue). **Checking:** validator rules V1 to V6 in plain code (`lib/domain/draft-validator.ts`), one regeneration, then `NEEDS_RESOLUTION` (never ready). **States:** `DRAFT_TRANSITIONS` in `lib/contracts/draft.ts`, no edge into `SENT`. **Approval:** queue and approval view (sentence beside page, date and quote), edit (a new version, checked again), reject with a reason, revoke before the first copy, Germany consent gate (F5), self-approval allowed and logged (F8). **Out:** copy for email, copy for LinkedIn, CSV export, each with the footer reminder, all logged. **Suppression** voids every draft not yet exported. **Database:** `drafts` columns and a guard trigger (deny by default for signed-in users; legal state moves only; text frozen after approval). **Safety scan:** rules S18 to S20 added. |
+| PRs merged (links) | None on GitHub: the work was five parallel sessions on branches `ws/ai/m5-draft-ai`, `ws/be/m5-draft-api`, `ws/sec/m5-draft-security`, `ws/fe/m5-approval-ui`, `ws/qa/m5-draft-acceptance`, merged locally into `coord/m5-contracts` (merge commits `7ce1f33`, `97918c1`, `481063d`, `016a2df`, `6f8b6ab`), then joined in `9eb5bd9`. **Nothing is pushed.** |
+| Files / components changed | `c4d8fd3^..0c3bc96`: **134 files, +19,078 / -56 lines.** Contracts `lib/contracts/draft.ts`; domain `lib/domain/draft-*.ts`; AI `lib/ai/draft*.ts`; server `lib/server/draft-*.ts`; 9 routes under `app/api/drafts/` (generate, generate status, queue, read and edit, approve, reject, revoke, copy, export); screens `components/approvals/` and `app/(ui)/(protected)/(app)/approvals/`; migrations `20261210010000_be_m5_drafts_columns.sql` and `20261210030000_sec_m5_drafts_guard.sql`; QA suites `tests/acceptance/M5-AC22` to `M5-AC71` (18 files) and un-skipped halves in AC09, AC10, AC27, AC30; security tests `tests/security/drafts-m5.test.ts`, `draft-job-m5.test.ts`, `rls-m5.test.ts`, `safety-scan-m5.test.ts`, `sql-policies-m5.test.ts`; scan rules in `scripts/safety-scan/scan.mjs`. |
+| Architecture changes | Drafting runs in the Next.js server behind `DraftSeam` (like research), not in a deployed `write-draft` Edge Function; deploying it is M7 (kickoff pack, "Not in M5"). The AI library stays a pure seam (scan rule S20). |
+| Deviations from plan (with change request IDs) | (1) **CR-014 (advisory reader scores)** was out of M5's scope ("Persona scoring (P2)") and was built afterwards as its own change request on 2026-12-11 (`9f8180e` to `e0c6c6a`, owner decision P-42). (2) **Draft prompt `draft-v2` (P-43, 2026-12-13) and `draft-v3` with "Write again" (P-44, 2026-12-14)** changed the draft job after the build; they are **not committed yet**. (3) The writer role is Researcher or Admin only (coordinator ruling 2026-12-10), not Reviewer; the kickoff pack's first wording was corrected. |
+| Technical decisions made | Kickoff rulings, including 18a to 18f (pinned response shapes, no user read on drafts, flagged facts kept out of the AI job, one shared CSV neutraliser, own log line left out). F5 and F8 approved (P-41). SENT is never a target: three layers (contract, safety scan S19, database trigger). |
+| Problems encountered (link `../errors-log.md` IDs) | ERR-AI-021 (a source URL could close the data block), ERR-BE-011 and ERR-BE-012 (draft checker false rejections; a Reviewer could write drafts; a CSV formula behind a space), ERR-FE-M5-001 to ERR-FE-M5-005, ERR-SEC-012, ERR-QA-014 to ERR-QA-018. |
+| Resolutions | Each logged entry has its fix and test in the errors log. The live database test compared a draft's version with a hard-coded 1 and was corrected in `0c3bc96`. |
+| Remaining issues (link `issues.md`) | See `issues.md` (M5-I1 onwards): the live route-level suites have not been run, `draft-v2`/`draft-v3` are uncommitted, the usability check and the approval-view load time are not measured, real reader scores and drafts in development are not independent. |
