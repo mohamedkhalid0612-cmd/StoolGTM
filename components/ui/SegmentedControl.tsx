@@ -11,7 +11,8 @@ import { cx } from "@/lib/ui/cx";
  *   <SegmentedControl legend="Group by" value={group} onChange={setGroup}
  *     options={[{ value: "day", label: "Daily" }, { value: "week", label: "Weekly" }]} />
  *
- * `legend` is the group's name (visually hidden unless `showLegend`). `disabled` turns off the whole group.
+ * `legend` is the group's name (visually hidden unless `showLegend`). `disabled` turns off the whole group. `wrap` lets the segments
+ * wrap onto a second line on a narrow screen instead of scrolling sideways (for long labels such as "Email and LinkedIn").
  */
 export interface SegmentOption<V extends string = string> {
   value: V;
@@ -27,6 +28,7 @@ export function SegmentedControl<V extends string>({
   name,
   showLegend = false,
   disabled = false,
+  wrap = false,
   className,
 }: {
   legend: string;
@@ -36,6 +38,7 @@ export function SegmentedControl<V extends string>({
   name?: string;
   showLegend?: boolean;
   disabled?: boolean;
+  wrap?: boolean;
   className?: string;
 }) {
   const auto = useId();
@@ -43,7 +46,7 @@ export function SegmentedControl<V extends string>({
   return (
     <fieldset disabled={disabled} className={cx("m-0 inline-flex max-w-full min-w-0 flex-col items-start gap-1.5 self-start border-0 p-0", className)}>
       <legend className={showLegend ? "mb-1.5 text-[13px] font-semibold text-ink" : "sr-only"}>{legend}</legend>
-      <div className="relative inline-flex max-w-full gap-1 overflow-x-auto rounded-[14px] bg-surface-sunken p-1">
+      <div className={cx("relative inline-flex max-w-full gap-1 rounded-[14px] bg-surface-sunken p-1", wrap ? "flex-wrap" : "overflow-x-auto")}>
         {options.map((o) => (
           <label key={o.value} className="relative inline-flex">
             <input

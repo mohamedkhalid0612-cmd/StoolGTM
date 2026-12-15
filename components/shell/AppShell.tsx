@@ -103,7 +103,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto flex h-16 w-full max-w-[90rem] items-center gap-2.5 px-3.5 md:h-18 md:px-6">
           <Wordmark className="shrink-0" />
 
-          <nav aria-label="Main" className="ml-[22px] hidden items-center gap-0.5 xl:flex">
+          <nav aria-label="Main" className="ml-3 hidden items-center gap-0 xl:flex 2xl:ml-[22px] 2xl:gap-0.5">
             {items.map((item) => {
               const active = isActive(pathname, item.href);
               return (
@@ -112,7 +112,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   className={cx(
-                    "relative inline-flex h-11 items-center rounded-[12px] px-3.5 text-[14.5px] font-medium whitespace-nowrap no-underline",
+                    // From 1280 px the twelve pills of an Admin (Campaigns, CR-015 phase C) need the tighter padding to leave room for search, the bell and the account button; from 1536 px the original spacing returns.
+                    "relative inline-flex h-11 items-center rounded-[12px] px-2.5 text-[14px] font-medium whitespace-nowrap no-underline 2xl:px-3.5 2xl:text-[14.5px]",
                     active ? "text-on-nav-active hover:text-on-nav-active" : "text-ink hover:bg-surface/70 hover:text-ink",
                   )}
                 >

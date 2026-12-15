@@ -6,9 +6,11 @@ import { Scale, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { DraftFlag, DraftQueue, DraftQueueItem } from "@/lib/contracts/draft";
 import { draftsApi } from "@/lib/ui/api-m5";
 import { FLAG_INFO, matchesFilter, orderQueue, QUEUE_FILTERS, scoreWords, VIEW_ONLY_TEXT, VIEW_ONLY_TITLE, waitingLabel, type QueueFilter } from "@/lib/ui/approvals";
+import { isFollowUp } from "@/lib/ui/followup";
 import { can } from "@/lib/ui/permissions";
 import { Banner } from "@/components/companies/Banner";
 import { Btn } from "@/components/companies/Btn";
+import { FollowUpTag } from "@/components/outreach/parts";
 import { useSession } from "@/components/shell/SessionProvider";
 import { BentoCard } from "@/components/ui/bento/BentoCard";
 import { BentoCell, BentoGrid } from "@/components/ui/bento/BentoGrid";
@@ -93,6 +95,11 @@ export function QueueTable({ items, now }: { items: readonly DraftQueueItem[]; n
                 <span className="mt-[3px] block text-xs leading-snug font-normal text-ink-muted [overflow-wrap:anywhere]">
                   {d.domain} · {d.country} · version {d.version}
                 </span>
+                {isFollowUp(d) ? (
+                  <span className="mt-1.5 block">
+                    <FollowUpTag />
+                  </span>
+                ) : null}
                 {d.persona !== undefined ? (
                   <span className="mt-1.5 block">
                     <PersonaChip persona={d.persona} />
@@ -109,7 +116,7 @@ export function QueueTable({ items, now }: { items: readonly DraftQueueItem[]; n
                 <Waiting since={d.waiting_since} now={now} />
               </td>
               <td className="px-3 py-2 text-right">
-                <Btn size="sm" variant="sec" href={`/approvals/${encodeURIComponent(d.id)}`} aria-label={`Review the draft for ${d.company_name}`}>
+                <Btn size="sm" variant="sec" href={`/approvals/${encodeURIComponent(d.id)}`} aria-label={`Review the ${isFollowUp(d) ? "follow-up" : "draft"} for ${d.company_name}`}>
                   Review
                 </Btn>
               </td>
@@ -134,6 +141,7 @@ export function QueueCards({ items, now }: { items: readonly DraftQueueItem[]; n
             <span className="-mt-1 block text-[13.5px] text-ink-muted [overflow-wrap:anywhere]">
               {d.domain} · {d.country} · version {d.version}
             </span>
+            {isFollowUp(d) ? <FollowUpTag className="self-start" /> : null}
             {d.persona !== undefined ? <PersonaChip persona={d.persona} className="self-start" /> : null}
             <dl className="m-0 mt-1 grid grid-cols-2 gap-x-4 gap-y-3">
               <div className="col-span-2 flex min-w-0 flex-col gap-0.5">

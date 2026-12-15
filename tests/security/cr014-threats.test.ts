@@ -210,7 +210,7 @@ describe("B audit: the actions, the permission-denied row and (C1) every audit c
   });
   it("the draft audit helper takes the company id and the version only (type level), so reusing it for a scoring cannot carry text", () => {
     const svc = code("lib/server/draft-service.ts");
-    expect(svc).toMatch(/const draftDetails = \(row: Pick<DraftRow, "company_id" \| "version">/);
+    expect(svc).toMatch(/const draftDetails = \(row: Pick<DraftRow, "company_id" \| "version" \| "sequence">/); // CR-015 phase D: the sequence (1 or 2) is a number too
   });
 });
 

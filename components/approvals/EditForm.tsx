@@ -6,6 +6,7 @@ import { DRAFT_MAX_SEGMENTS, DRAFT_SEGMENT_MAX_CHARS, EditDraftInput, type Draft
 import { draftsApi } from "@/lib/ui/api-m5";
 import { ApiClientError } from "@/lib/ui/api";
 import { groupEvidence, reasonsFromError, SEGMENT_TYPE_LABEL, type Reason } from "@/lib/ui/approvals";
+import { isFollowUp } from "@/lib/ui/followup";
 import { Banner } from "@/components/companies/Banner";
 import { Btn } from "@/components/companies/Btn";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -102,6 +103,7 @@ export function EditForm({ view, onCancel, onSaved, onConflict }: { view: DraftV
       <p className="m-0 text-[13.5px] leading-snug text-ink-muted">
         Saving makes version {view.version + 1} and checks it again. If it does not pass, nothing is saved and version {view.version} stays as it is. You can only cite the sources shown
         beside the draft.
+        {isFollowUp(view) ? " A follow-up is also checked for words that claim a reply, a call, a meeting or an agreement that did not happen." : null}
       </p>
 
       {failed ? (

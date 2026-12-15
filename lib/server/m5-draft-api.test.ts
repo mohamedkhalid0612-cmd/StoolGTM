@@ -1185,7 +1185,8 @@ describe("AC67: no bulk, no auto, no send", () => {
     const base = path.join(process.cwd(), "app", "api", "drafts");
     const files = (readdirSync(base, { recursive: true }) as string[]).filter((f) => f.endsWith("route.ts")).map((f) => f.replace(/\\/g, "/")).sort();
     // CR-014 added the two persona-score routes (advisory: they read or compute a score and never change a draft, see cr014-persona-api.test.ts)
-    expect(files).toEqual(["[id]/approve/route.ts", "[id]/copy/route.ts", "[id]/persona-scores/route.ts", "[id]/reject/route.ts", "[id]/revoke/route.ts", "[id]/route.ts", "export/route.ts", "generate/[taskId]/route.ts", "generate/route.ts", "persona-scores/[taskId]/route.ts", "queue/route.ts"]);
+    // CR-015 added [id]/sent: a person records that they sent an exported draft; it sends nothing (see cr015-outreach-api.test.ts)
+    expect(files).toEqual(["[id]/approve/route.ts", "[id]/copy/route.ts", "[id]/persona-scores/route.ts", "[id]/reject/route.ts", "[id]/revoke/route.ts", "[id]/route.ts", "[id]/sent/route.ts", "export/route.ts", "follow-up/route.ts", "generate/[taskId]/route.ts", "generate/route.ts", "persona-scores/[taskId]/route.ts", "queue/route.ts"]);
     for (const f of files) expect(f).not.toMatch(/send|bulk|auto|batch|all/i);
   });
 

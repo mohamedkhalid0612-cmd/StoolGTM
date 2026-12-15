@@ -12,6 +12,7 @@ import {
   DRAFT_FOOTER_REMINDER,
   DRAFT_MAX_FACTS,
   DraftFact,
+  OUTREACH_CLEARING_OUTCOMES,
   type CompanyStatus,
   type DraftEvidence,
   type DraftFlag,
@@ -21,12 +22,14 @@ import {
   type DraftProposal,
   type DraftQueueItem,
   type DraftSegment,
+  type DraftSequence,
   type DraftState,
   type DraftValidation,
   type DraftValidatorFact,
   type DraftView,
   type DraftWarning,
   type Finding,
+  type FollowUpOf,
   type Offer,
   type Role,
 } from "@/lib/contracts";
@@ -51,6 +54,10 @@ export interface DraftRow {
   id: string;
   company_id: string;
   version: number;
+  /** CR-015 phase D: 1 for a first message, 2 for the follow-up. Versions count per company AND sequence. */
+  sequence: DraftSequence;
+  /** CR-015 phase D: the first message's draft when `sequence` is 2; null for a first message. Never changes. */
+  parent_draft_id: string | null;
   subject: string | null;
   segments: DraftSegment[];
   validator_result: DraftValidation | null;
@@ -74,6 +81,8 @@ export interface NewDraft {
   id: string;
   company_id: string;
   version: number;
+  sequence: DraftSequence;
+  parent_draft_id: string | null;
   subject: string;
   segments: DraftSegment[];
   validator_result: DraftValidation;
@@ -290,7 +299,19 @@ export interface ViewContext {
   research: DraftResearchSignal;
   /** CR-014: the persona-score summary of this version (advisory); null or absent when it was never scored. */
   persona?: DraftPersonaSummary | null;
+  /**
+   * CR-015 phase D, for a follow-up (sequence 2): the first message it follows (ids, sent date, channel and outcome; never text). `null`: it could not be found; `undefined`: not read
+   * (the view then leaves `follow_up_to` out and does not claim the follow-up is unneeded). Ignored for a first message.
+   */
+  followUpTo?: FollowUpOf | null;
 }
+
+/**
+ * CR-015 phase D: a reply, a meeting or a bounce was recorded for the first message a follow-up follows, so the follow-up is not needed any more (approve, edit, copy and export are
+ * refused; reject works). False when the outcome is unknown (`undefined`/`null`) or none yet or NO_REPLY.
+ */
+export const followUpNotNeeded = (followUpTo: Pick<FollowUpOf, "outcome"> | null | undefined): boolean =>
+  !!followUpTo && followUpTo.outcome !== null && OUTREACH_CLEARING_OUTCOMES.includes(followUpTo.outcome);
 
 /** Warnings the reviewer sees beside the draft (FR-APR-3). */
 export function warningsOf(row: DraftRow, c: ViewContext, canApprove: boolean): DraftWarning[] {
@@ -300,12 +321,13 @@ export function warningsOf(row: DraftRow, c: ViewContext, canApprove: boolean): 
   if (isConsentRequired(c.company.country)) out.push("DE_CONSENT_REQUIRED");
   if (c.requestedByYou && canApprove) out.push("SELF_APPROVAL");
   if (c.research.endedAt && new Date(c.research.endedAt).getTime() > new Date(row.created_at).getTime()) out.push("RESEARCH_UPDATED");
+  if (row.sequence === 2 && followUpNotNeeded(c.followUpTo)) out.push("FOLLOW_UP_NOT_NEEDED");
   return out;
 }
 
 /** GET /api/drafts/[id]. Every sentence comes with the evidence it cites, taken from the snapshot. */
 export function toDraftView(row: DraftRow, c: ViewContext): DraftView {
-  const can = draftPermissions({ roles: c.roles, state: row.state, isNewest: c.isNewest, companyBlocked: isCompanyBlocked(c.company.status) });
+  const can = draftPermissions({ roles: c.roles, state: row.state, isNewest: c.isNewest, companyBlocked: isCompanyBlocked(c.company.status), followUpNotNeeded: row.sequence === 2 && followUpNotNeeded(c.followUpTo) });
   const byId = new Map(row.evidence.map((e) => [e.fact_id, e]));
   return {
     id: row.id,
@@ -327,21 +349,33 @@ export function toDraftView(row: DraftRow, c: ViewContext): DraftView {
     rejection_reason: row.rejection_reason,
     can,
     persona: c.persona ?? null,
+    sequence: row.sequence,
+    ...(row.sequence === 2 && c.followUpTo !== undefined ? { follow_up_to: c.followUpTo } : {}),
     created_at: iso(row.created_at),
   };
 }
 
 export function toHistoryItem(row: DraftRow): DraftHistoryItem {
-  return { id: row.id, version: row.version, state: row.state, created_at: iso(row.created_at) };
+  return { id: row.id, version: row.version, state: row.state, sequence: row.sequence, created_at: iso(row.created_at) };
 }
 
 /** One row of the approval queue. `score` is the company's stored summary (null when it has none). */
-export function toQueueItem(row: DraftRow, c: { company: DraftCompanyInfo; research: DraftResearchSignal; score: { met: number; not_met: number; unknown: number } | null; persona?: DraftPersonaSummary | null }): DraftQueueItem {
+export function toQueueItem(
+  row: DraftRow,
+  c: {
+    company: DraftCompanyInfo;
+    research: DraftResearchSignal;
+    score: { met: number; not_met: number; unknown: number } | null;
+    persona?: DraftPersonaSummary | null;
+    /** CR-015 phase D: the follow-up's first message now has a reply, a meeting or a bounce (the same warning the approval view shows). */
+    followUpNotNeeded?: boolean;
+  },
+): DraftQueueItem {
   const flags: DraftFlag[] = [];
   const researchUpdated = !!c.research.endedAt && new Date(c.research.endedAt).getTime() > new Date(row.created_at).getTime();
   if (c.research.injectionFlagged) flags.push("INJECTION");
   if (isConsentRequired(c.company.country)) flags.push("DE_CONSENT");
-  if (c.research.injectionFlagged || c.company.status === "ON_HOLD" || researchUpdated) flags.push("WARNINGS");
+  if (c.research.injectionFlagged || c.company.status === "ON_HOLD" || researchUpdated || (row.sequence === 2 && c.followUpNotNeeded === true)) flags.push("WARNINGS");
   return {
     id: row.id,
     company_id: row.company_id,
@@ -353,6 +387,7 @@ export function toQueueItem(row: DraftRow, c: { company: DraftCompanyInfo; resea
     score: c.score,
     flags,
     persona: c.persona ?? null,
+    sequence: row.sequence,
     waiting_since: iso(row.revoked_at ?? row.created_at),
   };
 }

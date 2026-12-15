@@ -17,10 +17,20 @@
  *  - "auto"                     (the default, what `AI_PROVIDER=mock` uses) chooses by the company's domain: `vantage.example` (S17) = hypothesis_as_fact,
  *                               `wrongnumber.example` = wrong_number, `overclaim.example` = unsupported_sender_claim, every other company = clean.
  *                               Over HTTP a caller cannot choose the mode, only the fixture domain (the same idea as the offers mock's marker).
+ *
+ * CR-015 phase D (the follow-up note): a job that carries `follow_up` gets a follow-up answer instead (`followUpDraftFor`), written from the snapshot facts of the job only:
+ *  - clean                      passes V1 to V7: an honest reference to the earlier note, one fact of the snapshot, the offer's own words.
+ *  - "wrong_number"             V3: a statement with a number that is not in the quote it cites (also `wrongnumber.example`).
+ *  - "false_familiarity"        V7: a question that claims a call that never happened ("our call last week"). The same note on every ask, so the check fails twice.
+ *  - "false_familiarity_then_clean"  V7 on the first ask, a clean note once the ask carries failure reasons (proves the one regeneration).
+ *  - "auto" by domain (`MOCK_FOLLOWUP_DOMAINS`): `followupcall.example` = false_familiarity, `followuponce.example` = false_familiarity_then_clean,
+ *    `followupnumber.example` = wrong_number, every other company = clean. Every first-message output above is unchanged.
  */
 import type { DraftJobInput, DraftOfferContext, DraftProposal, DraftSegment, DraftValidatorFact } from "../contracts/draft";
 import { detectInjection } from "../research/injection";
+import type { FollowUpJobInput } from "../contracts/followup";
 import type { DraftGenerator, DraftPromptInput } from "./draft";
+import { isFollowUpJob } from "./followup";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Fixtures (all fictional; `.example` domains)
@@ -152,7 +162,15 @@ export const DRAFT_FIXTURES = { S01_CLEAN: S01, S15_INJECTION: S15, S16_GERMANY:
 // The generator
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type MockDraftMode = "auto" | "clean" | "hypothesis_as_fact" | "wrong_number" | "unsupported_sender_claim" | "wrong_number_then_clean";
+export type MockDraftMode =
+  | "auto"
+  | "clean"
+  | "hypothesis_as_fact"
+  | "wrong_number"
+  | "unsupported_sender_claim"
+  | "wrong_number_then_clean"
+  | "false_familiarity"
+  | "false_familiarity_then_clean";
 
 export interface MockDraftOptions {
   /** The hypothesis a "hypothesis_as_fact" draft states as a fact. Its `id` is cited when given. Default: the PRD's h_3 claim, no id. */
@@ -165,11 +183,18 @@ export interface MockDraftGenerator extends DraftGenerator {
 }
 
 /** Fixture domains the "auto" mode reacts to. Sub-domains count (`c2.vantage.example`), as with the research fixtures. */
-export const MOCK_DRAFT_DOMAINS: Record<Exclude<MockDraftMode, "auto" | "clean" | "wrong_number_then_clean">, string> = {
+export const MOCK_DRAFT_DOMAINS: Record<Exclude<MockDraftMode, "auto" | "clean" | "wrong_number_then_clean" | "false_familiarity" | "false_familiarity_then_clean">, string> = {
   hypothesis_as_fact: "vantage.example",
   wrong_number: "wrongnumber.example",
   unsupported_sender_claim: "overclaim.example",
 };
+
+/** Fixture domains the "auto" mode reacts to for a FOLLOW-UP job (CR-015 phase D). Any other company gets the clean follow-up. */
+export const MOCK_FOLLOWUP_DOMAINS = {
+  false_familiarity: "followupcall.example",
+  false_familiarity_then_clean: "followuponce.example",
+  wrong_number: "followupnumber.example",
+} as const;
 
 const domainMatches = (domain: string, base: string): boolean => {
   const d = domain.trim().toLowerCase().replace(/^www\./, "");
@@ -179,6 +204,12 @@ const domainMatches = (domain: string, base: string): boolean => {
 /** The mode "auto" resolves to for a company domain. */
 export function modeForDomain(domain: string): Exclude<MockDraftMode, "auto"> {
   for (const [mode, base] of Object.entries(MOCK_DRAFT_DOMAINS)) if (domainMatches(domain, base)) return mode as Exclude<MockDraftMode, "auto">;
+  return "clean";
+}
+
+/** The mode "auto" resolves to for a follow-up job's company domain. */
+export function followUpModeForDomain(domain: string): Exclude<MockDraftMode, "auto"> {
+  for (const [mode, base] of Object.entries(MOCK_FOLLOWUP_DOMAINS)) if (domainMatches(domain, base)) return mode as Exclude<MockDraftMode, "auto">;
   return "clean";
 }
 
@@ -275,6 +306,61 @@ function overclaimDraft(job: DraftJobInput): DraftProposal {
   return { subject: base.subject, segments: [...company, { type: "sender_statement", text: "We have helped clients like you double their revenue.", fact_ids: [] }, senderSegments(job.offers)[1]] };
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The follow-up note (CR-015 phase D)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The honest reference to the ONE earlier message, as a question (so it needs no fact and says nothing the sender cannot know). */
+const EARLIER_NOTE = "Could you take a quick look at my earlier note?";
+
+/** The fact a follow-up note leans on: the LAST quotable snapshot fact (a first message tends to lean on the first ones), else any. */
+function followUpFact(job: FollowUpJobInput): FollowUpJobInput["facts"][number] {
+  const quotes = job.facts.filter(quotable);
+  return quotes.length > 0 ? quotes[quotes.length - 1] : job.facts[0];
+}
+
+/** A clean follow-up: it passes V1 to V7 for the facts and the offer it is given. */
+function followUpClean(job: FollowUpJobInput): DraftProposal {
+  const f = followUpFact(job);
+  const segments: DraftSegment[] = [{ type: "question", text: EARLIER_NOTE, fact_ids: [] }];
+  if (quotable(f)) segments.push({ type: "statement", text: sentence(`Your website says: ${quoteCore(f.snippet)}`), fact_ids: [f.id] });
+  segments.push(...senderSegments(job.offers));
+  return { subject: "A short follow-up to my earlier note", segments };
+}
+
+/** V3: a statement with a number that is not in the quote it cites. */
+function followUpWrongNumber(job: FollowUpJobInput): DraftProposal {
+  const base = followUpClean(job);
+  const target = followUpFact(job);
+  const all = job.facts.map((f) => `${f.claim} ${f.snippet}`).join(" ");
+  let wrong = (digitsOf(target.snippet)[0] ?? 3) + 4;
+  while (all.includes(String(wrong))) wrong += 1;
+  const bad: DraftSegment = { type: "statement", text: `I saw the number ${wrong} on your website.`, fact_ids: [target.id] };
+  return { subject: base.subject, segments: [base.segments[0], bad, ...senderSegments(job.offers)] };
+}
+
+/** V7: a question that claims a call that never happened. A question needs no fact, so the note breaks no other rule. */
+function followUpFalseFamiliarity(job: FollowUpJobInput): DraftProposal {
+  const base = followUpClean(job);
+  return { subject: base.subject, segments: [{ type: "question", text: "Is it still a good time after our call last week?", fact_ids: [] }, ...base.segments.slice(1)] };
+}
+
+/** The follow-up answer of a mode (see the header). `retry` is true when the ask carries the failure reasons of the first check. */
+function followUpDraftFor(job: FollowUpJobInput, resolved: Exclude<MockDraftMode, "auto">, retry: boolean): DraftProposal {
+  switch (resolved) {
+    case "wrong_number":
+      return followUpWrongNumber(job);
+    case "wrong_number_then_clean":
+      return retry ? followUpClean(job) : followUpWrongNumber(job);
+    case "false_familiarity":
+      return followUpFalseFamiliarity(job);
+    case "false_familiarity_then_clean":
+      return retry ? followUpClean(job) : followUpFalseFamiliarity(job);
+    default:
+      return followUpClean(job);
+  }
+}
+
 /**
  * A deterministic generator. The answer is a plain object of the model's shape; nothing is validated here (the caller's code does that, then asks
  * again once). It never reads anything but the job it is given, and its drafts quote only that job's facts.
@@ -286,8 +372,9 @@ export function createMockDraftGenerator(mode: MockDraftMode = "auto", options: 
     async propose(input) {
       calls.push(input);
       const job = input.job;
-      const resolved = mode === "auto" ? modeForDomain(job.company.domain) : mode;
       const retry = (input.previous?.length ?? 0) > 0;
+      if (isFollowUpJob(job)) return followUpDraftFor(job, mode === "auto" ? followUpModeForDomain(job.company.domain) : mode, retry);
+      const resolved = mode === "auto" ? modeForDomain(job.company.domain) : mode;
       switch (resolved) {
         case "hypothesis_as_fact":
           return hypothesisDraft(job, options);
@@ -297,7 +384,7 @@ export function createMockDraftGenerator(mode: MockDraftMode = "auto", options: 
           return overclaimDraft(job);
         case "wrong_number_then_clean":
           return retry ? cleanDraft(job) : wrongNumberDraft(job);
-        default:
+        default: // "clean" and the two follow-up-only modes (a first message is never checked against V7)
           return cleanDraft(job);
       }
     },

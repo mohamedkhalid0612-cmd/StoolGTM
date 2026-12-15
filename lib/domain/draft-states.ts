@@ -34,6 +34,20 @@ export const WRITE_AGAIN_REFUSAL: Record<string, string> = {
 /** The states a draft can be copied or exported from (FR-APR-6: only approved drafts; an exported draft may be copied again, decision 12). */
 export const COPYABLE_STATES: readonly DraftState[] = ["APPROVED", "EXPORTED"];
 
+/**
+ * Read-only groupings of states, for COUNTING only (CR-015 campaign funnel, decision 9): a draft that is ready for a decision or beyond, and one that is approved or beyond.
+ * Nothing moves a draft with these lists; they live here with the other draft state lists so that only the draft modules name the approved state.
+ */
+export const DRAFT_READY_OR_LATER: readonly DraftState[] = ["DRAFT_READY", "EDITED", "APPROVED", "EXPORTED"];
+export const APPROVED_OR_LATER: readonly DraftState[] = ["APPROVED", "EXPORTED"];
+
+/**
+ * CR-015 phase D (follow-up eligibility, kickoff "Phase D design" D4): the states of the NEWEST follow-up version in which no other follow-up draft may be asked for because one is
+ * being written, waiting for a decision, replaced by an edit or approved. Any other state that is not in `WRITE_AGAIN_STATES` (a draft that was copied or exported, or marked as sent)
+ * is "the follow-up already left the product". Kept here, next to the other draft state lists, so only the draft modules name the approved state.
+ */
+export const FOLLOW_UP_BUSY_STATES: readonly DraftState[] = ["GENERATING", "VALIDATING", "REGENERATING", "EDITED", "APPROVED"];
+
 export const NEWER_VERSION_MESSAGE = "A newer version exists. Open the newest version of this draft.";
 
 export type DraftAction = "approve" | "reject" | "edit" | "revoke" | "copy" | "export";
@@ -85,18 +99,23 @@ export function wrongStateMessage(action: DraftAction, state: DraftState): strin
   return `This draft cannot be ${what[action]}: it is ${now[state]}. ${need[action]}`;
 }
 
-/** What the signed-in person may do with this draft right now. Server computed; the server enforces it again on every call (decision 10). */
-export function draftPermissions(args: { roles: readonly Role[]; state: DraftState; isNewest: boolean; companyBlocked: boolean }): DraftPermissions {
+/**
+ * What the signed-in person may do with this draft right now. Server computed; the server enforces it again on every call (decision 10).
+ * `followUpNotNeeded` (CR-015 phase D): the draft is a follow-up and a reply, a meeting or a bounce was recorded for the first message it follows. Approve, edit, copy and export are
+ * then off; reject and revoke stay (a person can still clear the follow-up away).
+ */
+export function draftPermissions(args: { roles: readonly Role[]; state: DraftState; isNewest: boolean; companyBlocked: boolean; followUpNotNeeded?: boolean }): DraftPermissions {
   const reviewer = hasAnyRole(args.roles, DRAFT_REVIEWER_ROLES);
   const ok = (a: DraftAction): boolean => reviewer && args.isNewest && FROM[a].includes(args.state);
+  const needed = args.followUpNotNeeded !== true;
   return {
-    approve: ok("approve") && !args.companyBlocked,
+    approve: ok("approve") && !args.companyBlocked && needed,
     reject: ok("reject"),
-    edit: ok("edit"),
+    edit: ok("edit") && needed,
     revoke: ok("revoke"),
     // Nothing leaves the product for a company that is on hold or blocked (FR-SUP-2: no export for a suppressed company; the same line is kept for a hold).
-    copy: ok("copy") && !args.companyBlocked,
-    export: ok("export") && !args.companyBlocked,
+    copy: ok("copy") && !args.companyBlocked && needed,
+    export: ok("export") && !args.companyBlocked && needed,
   };
 }
 

@@ -158,6 +158,28 @@ describe("the panel's states", () => {
     expect(render(model(), () => {})).toContain('aria-label="Close notifications"');
   });
 
+  it("a follow-up that is due (CR-015 phase B): its words, the company as plain text, a link to the Due list, and an icon that is not the only signal", () => {
+    const item = {
+      kind: "follow_up_due",
+      key: "follow_up_due:00000000-0000-4000-9000-000000000001",
+      at: "2026-12-07T00:00:00.000Z",
+      read: false,
+      actor: null,
+      company: { id: "co_1", name: "Harbour <b>Cold</b> Chain" },
+      outreach_id: "00000000-0000-4000-9000-000000000001",
+      channel: "linkedin",
+      follow_up_on: "2026-12-07",
+    } as (typeof board.items)[number];
+    const html = render(model({ items: [item], unread: 1 }));
+    expect(html).toContain("Follow-up due: ");
+    expect(html).toContain("<b>Harbour &lt;b&gt;Cold&lt;/b&gt; Chain</b>");
+    expect(html).not.toContain("<b>Cold</b>");
+    expect(html).toContain("LinkedIn message, follow-up date 7 Dec 2026 · Yesterday");
+    expect(html).toContain('href="/outreach?filter=due"');
+    expect(html).toContain("Unread: ");
+    expect(html).not.toContain("\u2014");
+  });
+
   it("a company name that looks like markup is shown as text", () => {
     const item = { ...board.items[0], company: { id: "c1", name: "<img src=x onerror=alert(1)>" } } as (typeof board.items)[number];
     const html = render(model({ items: [item], unread: 1 }));

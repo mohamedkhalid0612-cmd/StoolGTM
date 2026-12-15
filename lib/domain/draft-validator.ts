@@ -1,5 +1,5 @@
 /**
- * The draft validator, rules V1 to V6 (PRD v2.2 §13.3, FR-DRF-3; m5-kickoff.md decision 6). PURE: no database, no network, no AI.
+ * The draft validator, rules V1 to V6 (PRD v2.2 §13.3, FR-DRF-3; m5-kickoff.md decision 6) and, for the follow-up only, V7. PURE: no database, no network, no AI.
  * THE MODEL PROPOSES, CODE DECIDES: this runs on the first draft, on the regeneration and on every edit.
  *
  *   V1  every `statement` cites at least one fact; every cited id exists and is a verified or registry fact. A `question` may cite nothing.
@@ -8,6 +8,10 @@
  *   V4  a `statement` may not cite an AI guess and may not repeat one; a guess is allowed only as a `question`.
  *   V5  no email address is called verified, and none appears unless it is in a cited quote.
  *   V6  a `sender_statement` says only what the selected offer(s) say; nothing claims the sender's own results.
+ *   V7  (CR-015 phase D, only when `ctx.followUp` is set; kickoff decision 12 and "Phase D design" D7) no false familiarity: a follow-up never claims a reply, a call, a meeting, an
+ *       agreement or a promise, something the company said, several earlier messages, a relationship, or that the company read the first message. Phrase and pattern checks on the
+ *       subject and every sentence, with the quoted fact text and the offer's own words stripped first (see `FAMILIARITY_RULES`: one failing and one honest example per group in
+ *       draft-validator-followup.test.ts). A first message is NEVER checked against V7 and `validateDraft` without `followUp` is unchanged.
  *
  * FALSE REJECTIONS MATTER as much as false passes: an honest sentence must go through. Every check below is lenient on form (digits or words,
  * upper or lower case, "Germany" for "German") and strict on substance (a different number, a month that is not in the quote, a name that is
@@ -33,6 +37,11 @@ export interface DraftValidationContext {
    * (decision P-43). A statement may not repeat one (V4), exactly like an AI guess; a question may.
    */
   guesses?: readonly string[];
+  /**
+   * CR-015 phase D: the draft is the follow-up message. Rule V7 (no false familiarity) then also runs, and a sender statement may refer to the one earlier message in plain words
+   * ("my earlier message", "following up") without that counting as something the offer does not say. Absent or false: V1 to V6 exactly as before.
+   */
+  followUp?: boolean;
 }
 
 const MAX_FAILURES = 100;
@@ -194,6 +203,17 @@ const SOCIAL = new Set(
   ).split(" "),
 );
 
+/**
+ * CR-015 phase D: extra courtesy words ignored when a FOLLOW-UP's sender statement is checked against the offer, so an honest reference to the one earlier message ("I wrote to you
+ * last week", "I have not heard back, which is fine") is not refused as "something the offer does not say". Used only when `ctx.followUp` is set; a first message never gets them.
+ */
+const FOLLOW_UP_SOCIAL = new Set(
+  (
+    "follow following followed earlier previous previously again back heard missed inbox busy fine bump circling checking wanted ago last days days sent wrote written lately recently " +
+    "buried timing convenient convenience mind pressure worries worry reminder reminders nudge ignore ignored right radar relevant useful moment suits ping pinging"
+  ).split(" "),
+);
+
 const stem = (w: string): string => (w.length > 5 ? w.slice(0, 5) : w);
 
 /** The stems of the significant words (4 letters or more, not a stop word, not a digit string) of a text. */
@@ -266,6 +286,145 @@ function claimsOwnResults(text: string): boolean {
 // ---------------------------------------------------------------------------------------------------------------------
 // The validator
 // ---------------------------------------------------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------------------------------------------------
+// V7: no false familiarity (CR-015 phase D, follow-up only)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The seven groups of claims V7 refuses. Each has a plain message that names the KIND of problem and never repeats the text. */
+export const FAMILIARITY_GROUPS = ["REPLY", "CALL", "AGREEMENT", "SAID", "SEVERAL_MESSAGES", "RELATIONSHIP", "SEEN"] as const;
+export type FamiliarityGroup = (typeof FAMILIARITY_GROUPS)[number];
+
+const FAMILIARITY_MESSAGE: Record<FamiliarityGroup, string> = {
+  REPLY: "says the company replied or answered, but no reply was recorded",
+  CALL: "refers to a call, chat or meeting that did not happen",
+  AGREEMENT: "refers to an agreement, a promise or a request that did not happen",
+  SAID: "says the company told or said something to the sender, but nothing came back",
+  SEVERAL_MESSAGES: "refers to several earlier messages, but only one message was sent",
+  RELATIONSHIP: "claims a relationship or work together that does not exist",
+  SEEN: "says the company read or opened the first message, which is not known",
+};
+
+interface FamiliarityRule {
+  group: FamiliarityGroup;
+  /** Matched against the lower-cased text with apostrophes straightened. */
+  re: RegExp;
+  /** A match is NOT a claim when this matches the words before it in the same clause (a condition or a wish: "if you replied", "it would be great to hear from you"). */
+  unless_before?: RegExp;
+  /** A match is NOT a claim when this matches the words after it in the same sentence (a public source: "you mentioned on your careers page"). */
+  unless_after?: RegExp;
+}
+
+const CONDITION = /\b(?:if|in\s+case|whether|unless)\b/;
+/** A hypothetical or a question that is about to be asked ("once you have read my note", "did you read my note"). */
+const NOT_A_CLAIM = /\b(?:if|in\s+case|whether|unless|when|once|after|as\s+soon\s+as|whenever|did|do|does|would|could|will|can|should|might|may|have|has|had)\b/;
+const WISH = /\b(?:would|will|'d|be|if|hope|hoping|love|like|look(?:ing)?\s+forward|whenever|could|can|might|may|should)\b/;
+/** "on your careers page", "in your blog post": the company said it in public, on its own site, which is what the cited quotes are. */
+const PUBLIC_SOURCE = /\b(?:on|in|at|via|through|from|across)\s+(?:your|the|its|their)\s+(?:own\s+)?(?:web\s*site|site|blog|pages?|news(?:room)?|careers|press|about|linkedin|company\s+page|announcements?|posts?|releases?|profile|home\s*page|social|channels?)\b/;
+const CONVERSATION = "(?:phone\\s+call|video\\s+call|call|chat|conversation|meeting|discussion|talk|demo|catch-?up|zoom|exchange|correspondence)";
+
+/**
+ * The strict pattern table of V7 (kickoff D7). Every rule is a plain regular expression on the text; the honest references to the ONE message that was sent
+ * ("my earlier message", "I wrote to you last week about ...", "following up on my note", "I have not heard back, which is fine") match none of them.
+ * Each GROUP has at least one failing and one honest passing example in lib/domain/draft-validator-followup.test.ts.
+ */
+export const FAMILIARITY_RULES: readonly FamiliarityRule[] = [
+  // ---- REPLY: a reply or response from the company ----
+  { group: "REPLY", re: /\bthank(?:s|\s+you)(?:\s+(?:so|very))?(?:\s+much)?(?:\s+again)?\s+for\s+(?:getting|coming|writing|replying|responding|reaching|answering|your\s+(?:reply|response|answer|feedback|interest|email|e-mail|message|note|input))/g },
+  { group: "REPLY", re: /\byou(?:'ve|\s+have|\s+had|\s+already)?\s+(?:replied|responded|answered|wrote\s+back|got\s+back|came\s+back|got\s+in\s+touch|reached\s+out|emailed\s+me|messaged\s+me|contacted\s+me|wrote\s+to\s+me)\b/g, unless_before: CONDITION },
+  { group: "REPLY", re: /\b(?:great|good|nice|lovely)\s+to\s+(?:hear|have\s+heard)\s+from\s+you\b/g, unless_before: WISH },
+  { group: "REPLY", re: /\b(?:got|received|read|saw)\s+your\s+(?:reply|response|answer|message|email|e-mail|note|feedback)\b/g },
+  { group: "REPLY", re: /\byour\s+(?:earlier|previous|last|recent|prior)\s+(?:message|email|e-mail|reply|response|note|answer|feedback)\b/g },
+  { group: "REPLY", re: /\bthank(?:s|\s+you)\s+for\s+(?:letting\s+me\s+know|telling\s+me|confirming|clarifying|explaining)\b/g },
+  // ---- CALL: a call, chat, conversation or meeting that happened ----
+  { group: "CALL", re: new RegExp(`\\bour\\s+(?:(?:last|recent|earlier|previous|prior|brief|short|quick|first|initial|latest|little)\\s+)*${CONVERSATION}\\b`, "g") },
+  { group: "CALL", re: /\bwe(?:'ve|\s+have|\s+had|\s+already|\s+last)?\s+(?:spoken|spoke|talked|chatted|met|discussed|connected|caught\s+up|agreed)\b/g },
+  { group: "CALL", re: /\b(?:great|good|nice|lovely|a\s+pleasure|pleasure)\s+(?:to\s+(?:speak|talk|chat|meet|see)(?:\s+(?:with|to))?\s+you|meeting\s+you|speaking\s+(?:with|to)\s+you|talking\s+(?:with|to)\s+you|seeing\s+you)\b/g, unless_before: WISH },
+  { group: "CALL", re: /\b(?:i|we)\s+(?:called|phoned|rang|left\s+(?:you\s+)?a\s+voice\s*mail|stopped\s+by|dropped\s+by|tried\s+(?:calling|phoning|to\s+call|to\s+phone))\b/g },
+  { group: "CALL", re: /\b(?:last|previous|earlier)\s+(?:call|chat|conversation|meeting|discussion|talk|demo)\b/g },
+  // ---- AGREEMENT: an agreement, a promise or a request ----
+  { group: "AGREEMENT", re: /\bas\s+(?:we\s+)?(?:agreed|discussed|promised|requested|arranged|planned|confirmed|decided|expected|scheduled)\b/g },
+  { group: "AGREEMENT", re: /\bas\s+you\s+(?:asked|requested|suggested|wanted|agreed|promised|advised|instructed|recommended)\b/g },
+  { group: "AGREEMENT", re: /\b(?:as\s+)?per\s+(?:your|our)\s+(?:request|instructions?|email|e-mail|message|note|reply|feedback|suggestion|agreement|conversation|call|discussion)\b/g },
+  { group: "AGREEMENT", re: /\bour\s+(?:agreement|deal|arrangement|contract|commitment)\b/g },
+  { group: "AGREEMENT", re: /\byou\s+(?:agreed|promised|confirmed|committed|accepted|approved|signed|booked|scheduled|invited\s+me|asked\s+me|requested|said\s+yes|authori[sz]ed)\b/g, unless_before: CONDITION },
+  { group: "AGREEMENT", re: /\b(?:i|we)\s+(?:promised|agreed|committed)\b/g },
+  // ---- SAID: something the company told the sender (a public statement on its own site is the cited quote, so it is allowed) ----
+  { group: "SAID", re: /\b(?:you|what\s+you)\s+(?:mentioned|said|stated|noted|explained|indicated|pointed\s+out|expressed|shared|described|wrote|announced|posted)\b/g, unless_before: CONDITION, unless_after: PUBLIC_SOURCE },
+  { group: "SAID", re: /\byou\s+(?:told\s+me|let\s+me\s+know|asked\s+me|sent\s+me|called\s+me|answered\s+me)\b/g, unless_before: CONDITION },
+  // ---- SEVERAL_MESSAGES: more than the one message that was sent ----
+  { group: "SEVERAL_MESSAGES", re: /\b(?:my|our|the|your)\s+(?:previous|earlier|prior|past|last\s+few|last\s+couple\s+of|first\s+few)\s+(?:emails|e-mails|messages|note(?:s)|attempts|mails|letters|follow-?ups|reminders|conversations|discussions|exchanges|calls|meetings)\b/g },
+  { group: "SEVERAL_MESSAGES", re: /\b(?:i|we)(?:'ve|\s+have|\s+had)?\s+(?:written|emailed|e-mailed|messaged|contacted|reached\s+out|tried|followed\s+up|chased|pinged|nudged|called)\s+(?:to\s+)?(?:you\s+)?(?:a\s+few|several|a\s+couple\s+of|multiple|many|numerous|a\s+number\s+of|two|three|four|five|six|ten|twice|thrice|repeatedly)\b/g },
+  { group: "SEVERAL_MESSAGES", re: /\b(?:again\s+and\s+again|over\s+and\s+over|several\s+times|multiple\s+times|a\s+few\s+times|many\s+times|numerous\s+times|a\s+couple\s+of\s+times|countless\s+times|three\s+times|four\s+times|twice\s+already)\b/g },
+  { group: "SEVERAL_MESSAGES", re: /\b(?:third|fourth|fifth|3rd|4th|5th)\s+(?:attempt|reminder|email|e-mail|message|time|follow-?up|try|nudge|note)\b/g },
+  // ---- RELATIONSHIP: a relationship or work together ----
+  { group: "RELATIONSHIP", re: /\bour\s+(?:ongoing\s+|existing\s+|current\s+|long-?standing\s+|long\s+term\s+|working\s+|business\s+)?(?:partnership|relationship|collaboration|cooperation|work\s+together|time\s+together|joint\s+work|friendship|association|projects?)\b/g },
+  { group: "RELATIONSHIP", re: /\bwelcome\s+(?:aboard|on\s+board|to\s+the\s+(?:team|family|community))\b|\b(?:since|when)\s+you\s+(?:joined|signed(?:\s+up)?|became|subscribed|onboarded)\b/g },
+  { group: "RELATIONSHIP", re: /\byou(?:'re|\s+are|\s+have\s+been)\s+(?:already\s+|still\s+)?(?:a|an|our|one\s+of\s+our)\s+(?:valued\s+|loyal\s+|existing\s+|current\s+|long-?time\s+)?(?:customers?|clients?|partners?|members?|users?|subscribers?)\b/g },
+  { group: "RELATIONSHIP", re: /\bas\s+(?:a|an|one\s+of\s+our)\s+(?:valued\s+|loyal\s+|existing\s+|current\s+|long-?time\s+)?(?:customers?|clients?|partners?|members?|users?|subscribers?)\b|\b(?:valued|loyal|existing|long-?time)\s+(?:customers?|clients?)\s+of\s+ours\b/g },
+  { group: "RELATIONSHIP", re: /\bwe(?:'ve|\s+have|\s+had)?\s+(?:worked|collaborated|partnered|cooperated)\s+(?:together|with\s+you)\b|\bour\s+(?:past|previous|earlier|prior|joint)\s+(?:work|projects?|collaboration|partnership)\b/g },
+  // ---- SEEN: the company read, opened or clicked the first message (the product cannot know); asking "have you seen my message?" is honest and matches none of these ----
+  { group: "SEEN", re: /\byou(?:'ve|\s+have|\s+had)\s+(?:already\s+)?(?:seen|read|opened|viewed|clicked\s+on|clicked|liked|forwarded|checked|skimmed)\s+(?:my|our|the)\s+(?:message|email|e-mail|note|mail|link|profile|post|invitation|invite|request)\b/g, unless_before: NOT_A_CLAIM },
+  { group: "SEEN", re: /\byou\s+(?:opened|viewed|clicked\s+on|clicked|skimmed|forwarded|read|saw)\s+(?:my|our|the)\s+(?:message|email|e-mail|note|mail|link|profile|post|invitation|invite|request)\b/g, unless_before: NOT_A_CLAIM },
+  { group: "SEEN", re: /\b(?:i|we)\s+(?:noticed|saw|see|can\s+see|know)\s+(?:that\s+)?you(?:'ve|\s+have)?\s+(?:already\s+)?(?:seen|read|opened|viewed|clicked|visited|looked|checked|skimmed)\b/g, unless_before: CONDITION },
+];
+
+const clauseStart = (t: string, at: number): number => Math.max(t.lastIndexOf(".", at - 1), t.lastIndexOf("!", at - 1), t.lastIndexOf("?", at - 1), t.lastIndexOf(";", at - 1), t.lastIndexOf(":", at - 1), t.lastIndexOf("\n", at - 1)) + 1;
+const sentenceEnd = (t: string, from: number): number => {
+  const ends = [".", "!", "?", ";", "\n"].map((c) => t.indexOf(c, from)).filter((i) => i >= 0);
+  return ends.length > 0 ? Math.min(...ends) : t.length;
+};
+
+/** The text as the patterns see it: lower case, apostrophes straightened, one space between words. */
+const familiarityText = (s: string): string => s.normalize("NFKC").replace(/[\u2018\u2019\u02bc`]/g, "'").replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * Removes from `text` every run of THREE or more words that appears word for word in one of the `sources` (a cited quote, the offer): what a quote or the offer itself says is not the
+ * draft's own claim (D7: "after stripping the quoted fact text of that segment"). Pure; words are compared in lower case without punctuation.
+ */
+export function withoutQuotedRuns(text: string, sources: readonly string[]): string {
+  const normal = (w: string): string => fold(w.normalize("NFKC")).replace(/[^\p{L}\p{N}]+/gu, "");
+  const hay = sources.map((s) => ` ${s.split(/\s+/).map(normal).filter(Boolean).join(" ")} `).filter((h) => h.trim() !== "");
+  if (hay.length === 0) return text;
+  const tokens = [...text.matchAll(/\S+/g)].map((m) => ({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, word: normal(m[0]) }));
+  const drop = new Array<boolean>(tokens.length).fill(false);
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tokens[i]!.word === "") continue;
+    let best = 0;
+    let run = "";
+    for (let j = i; j < tokens.length && tokens[j]!.word !== ""; j += 1) {
+      run = `${run} ${tokens[j]!.word}`;
+      if (hay.some((h) => h.includes(`${run} `))) best = j - i + 1;
+      else break;
+    }
+    if (best >= 3) for (let k = i; k < i + best; k += 1) drop[k] = true;
+  }
+  let out = "";
+  let last = 0;
+  tokens.forEach((t, i) => {
+    if (!drop[i]) return;
+    out += `${text.slice(last, t.start)} `;
+    last = t.end;
+  });
+  return out + text.slice(last);
+}
+
+/**
+ * The groups of V7 a text breaks, de-duplicated and in the order of `FAMILIARITY_GROUPS`. Pure: the text is never returned or logged.
+ */
+export function findFalseFamiliarity(text: string): FamiliarityGroup[] {
+  const t = familiarityText(text);
+  const hit = new Set<FamiliarityGroup>();
+  for (const rule of FAMILIARITY_RULES) {
+    for (const m of t.matchAll(rule.re)) {
+      const at = m.index ?? 0;
+      if (rule.unless_before && rule.unless_before.test(t.slice(clauseStart(t, at), at))) continue;
+      if (rule.unless_after && rule.unless_after.test(t.slice(at + m[0].length, sentenceEnd(t, at + m[0].length)))) continue;
+      hit.add(rule.group);
+    }
+  }
+  return FAMILIARITY_GROUPS.filter((g) => hit.has(g));
+}
 
 const isCitable = (f: DraftValidatorFact): boolean => (CITABLE_LABELS as readonly string[]).includes(f.label);
 const quoteOf = (f: DraftValidatorFact): string => (f.snippet && f.snippet.trim() !== "" ? f.snippet : f.claim);
@@ -366,7 +525,7 @@ export function validateDraft(proposal: DraftProposal, facts: readonly DraftVali
 
     // ---- V6: the sender ----
     if (seg.type === "sender_statement") {
-      const mine = significantStems(seg.text, own, SOCIAL);
+      const mine = significantStems(seg.text, own, ctx.followUp ? new Set([...SOCIAL, ...FOLLOW_UP_SOCIAL]) : SOCIAL);
       if (mine.size > 0) {
         const shared = [...mine].filter((w) => offerStems.has(w));
         if (shared.length / mine.size < 0.5) fail("V6", i, `${at(i)} says something about the sender that the selected offer does not say.`);
@@ -385,6 +544,17 @@ export function validateDraft(proposal: DraftProposal, facts: readonly DraftVali
   }
   if (callsEmailVerified(subject)) fail("V5", null, "The subject calls an email address verified.");
   if (SENDER_VOICE.test(subject) && claimsOwnResults(subject)) fail("V6", null, "The subject claims results or a track record for the sender.");
+
+  // ---- V7 (follow-up only): no false familiarity. After V1 to V6, so a failure list reads in the order of DRAFT_RULES_FOLLOW_UP. ----
+  if (ctx.followUp) {
+    const offerWords = ctx.offers.flatMap((o) => [o.name, o.headline, o.description, o.cta]);
+    const strip = (t: string, quoted: readonly string[]): string => withoutQuotedRuns(removePhrase(t, ctx.companyName), [...quoted, ...offerWords]);
+    proposal.segments.forEach((seg, i) => {
+      const quoted = [...new Set(seg.fact_ids)].map((id) => byId.get(id)).filter((f): f is DraftValidatorFact => !!f).flatMap((f) => [quoteOf(f), f.claim]);
+      for (const g of findFalseFamiliarity(strip(seg.text, quoted))) fail("V7", i, `${at(i)} ${FAMILIARITY_MESSAGE[g]}.`);
+    });
+    for (const g of findFalseFamiliarity(strip(subject, []))) fail("V7", null, `The subject ${FAMILIARITY_MESSAGE[g]}.`);
+  }
 
   return { passed: failures.length === 0, failures };
 }

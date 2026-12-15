@@ -1,21 +1,27 @@
 /**
  * CR-012 notifications (the bell): the data port, its Supabase implementation and its in-memory fake. Kickoff decisions 3 and 4, AC68.
  *
- * - The events are read from the business tables (research_runs, discovery_runs, import_jobs, holds, offer_selections), never from the
- *   audit log (admins only, FR-LOG-4). Users can read those tables, but every method here uses the SERVICE role and filters by the
- *   verified organization id, so the bell works the same for every role.
+ * - The events are read from the business tables (research_runs, discovery_runs, import_jobs, holds, offer_selections, and outreach_messages
+ *   for the follow-up reminders of CR-015 phase B), never from the audit log (admins only, FR-LOG-4). Users can read most of those tables
+ *   (not outreach_messages: no user privilege at all), but every method here uses the SERVICE role and filters by the verified
+ *   organization id, so the bell works the same for every role.
  * - The read state lives in `notification_cursors` and `notification_reads` (migration `20261208010100_be_cr012_notifications.sql`).
  *   Users have no privilege on either table (WS-SEC grants); the server reaches them with the service role, ALWAYS filtered by the
  *   signed-in user id and organization id from the session, never from the request.
  * - The Supabase methods receive the client factory and helpers of supabase-store.ts, so nothing server-only is imported here.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { HoldReason, ImportSummary, OfferKind } from "@/lib/contracts";
-import { laterCursor, type NotificationSourceTable, type NotificationSources, type ReadState } from "@/lib/domain/notifications";
+import { OUTREACH_CHANNELS, type HoldReason, type ImportSummary, type OfferKind, type OutreachChannel, type OutreachOutcome } from "@/lib/contracts";
+import { dayOfInstant, laterCursor, type NotificationSourceTable, type NotificationSources, type OutreachSourceRow, type ReadState } from "@/lib/domain/notifications";
+import { isFollowUpDue } from "@/lib/domain/outreach";
 
 export interface NotificationsStore {
-  /** Rows of the five business tables that may give an event at or after `sinceIso` (service role, filtered by organization). */
-  loadNotificationSources(orgId: string, sinceIso: string): Promise<NotificationSources>;
+  /**
+   * Rows of the six business tables that may give an event at or after `sinceIso` (service role, filtered by organization). `today` is the server's day
+   * (YYYY-MM-DD, the outreach clock): of the sent messages only the ones whose follow-up date is from the window's first day to `today` and that have no outcome yet
+   * are read (the SQL form of `isFollowUpDue`).
+   */
+  loadNotificationSources(orgId: string, sinceIso: string, today: string): Promise<NotificationSources>;
   /** The person's cursor and their read marks for events at or after `sinceIso` (service role, filtered by organization and user). */
   loadNotificationReadState(orgId: string, userId: string, sinceIso: string): Promise<ReadState>;
   /** Saves read marks for one person (one per key; a newer event time replaces the old mark). */
@@ -69,10 +75,12 @@ const shortlistedOf = (counts: unknown): number => {
   const n = counts && typeof counts === "object" ? (counts as { shortlisted?: unknown }).shortlisted : undefined;
   return typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : 0;
 };
+/** A channel that is not in the list falls back to the safe value (the table's check makes that impossible), as in outreach-store.ts. */
+const channelOf = (c: unknown): OutreachChannel => ((OUTREACH_CHANNELS as readonly unknown[]).includes(c) ? (c as OutreachChannel) : "email");
 
 export function createSupabaseNotificationsMethods({ db, fail, fetchAll }: SupabaseNotificationHelpers): NotificationsStore {
   return {
-    async loadNotificationSources(orgId, sinceIso) {
+    async loadNotificationSources(orgId, sinceIso, today) {
       const research = fetchAll<{ id: string; company_id: string; status: string; ended_at: string | null; companies: unknown }>("notifications.research", (a, b) =>
         db().from("research_runs").select("id, company_id, status, ended_at, companies(name)").eq("org_id", orgId).in("status", OUTCOMES).gte("ended_at", sinceIso).order("id").range(a, b),
       );
@@ -104,13 +112,28 @@ export function createSupabaseNotificationsMethods({ db, fail, fetchAll }: Supab
       const selections = fetchAll<{ id: string; icp_version: number; offer_kind: string; selected_by: string | null; selected_at: string }>("notifications.selections", (a, b) =>
         db().from("offer_selections").select("id, icp_version, offer_kind, selected_by, selected_at").eq("org_id", orgId).gte("selected_at", sinceIso).order("id").range(a, b),
       );
-      const [r, d, i, h, s] = await Promise.all([research, discovery, imports, holds, selections]);
+      // Sent messages with a follow-up date that has arrived and no outcome yet (CR-015 phase B). The business table, never the audit log. The date range is the SQL form of
+      // `isFollowUpDue` (outcome none, date at or before today) from the window's first day; the index outreach_messages_org_follow_up_idx covers it. No user can read this table.
+      const outreach = fetchAll<{ id: string; company_id: string; channel: string; outcome: string | null; follow_up_on: string | null; companies: unknown }>("notifications.outreach", (a, b) =>
+        db()
+          .from("outreach_messages")
+          .select("id, company_id, channel, outcome, follow_up_on, companies(name)")
+          .eq("org_id", orgId)
+          .is("outcome", null)
+          .not("follow_up_on", "is", null)
+          .gte("follow_up_on", dayOfInstant(sinceIso))
+          .lte("follow_up_on", today)
+          .order("id")
+          .range(a, b),
+      );
+      const [r, d, i, h, s, o] = await Promise.all([research, discovery, imports, holds, selections, outreach]);
       return {
         research: r.map((x) => ({ id: x.id, company_id: x.company_id, company_name: nameOf(x.companies), status: x.status, ended_at: x.ended_at })),
         discovery: d.map((x) => ({ id: x.id, status: x.status, shortlisted: shortlistedOf(x.counts), created_by: x.created_by, created_at: x.created_at, finished_at: x.finished_at ?? null, confirmed_at: x.confirmed_at })),
         imports: i,
         holds: h.map((x) => ({ id: x.id, company_id: x.company_id, company_name: nameOf(x.companies), reason: x.reason, placed_by: x.placed_by, placed_at: x.placed_at, released_by: x.released_by, released_at: x.released_at })),
         selections: s,
+        outreach: o.map((x) => ({ id: x.id, company_id: x.company_id, company_name: nameOf(x.companies), channel: channelOf(x.channel), outcome: null, follow_up_on: x.follow_up_on })),
       };
     },
 
@@ -171,6 +194,8 @@ export interface FakeNotificationTables {
   importJobs: (Pick<ImportSummary, "id" | "file_name" | "status" | "counts" | "created_at"> & { org_id: string })[];
   holds: { id: string; org_id: string; company_id: string; reason: HoldReason; placed_by: string | null; released_by: string | null; released_at: string | null }[];
   selections: { id: string; org_id: string; icp_version: number; offer_kind: OfferKind; selected_by: string | null; selected_at: string }[];
+  /** CR-015 phase B: the sent messages (`FakeStore.outreachMessages`, kept by outreach-store.ts). */
+  outreachMessages: { id: string; org_id: string; company_id: string; channel: OutreachChannel; outcome: OutreachOutcome | null; follow_up_on: string | null }[];
   notificationCursors: NotificationCursorRow[];
   notificationReads: NotificationReadRow[];
 }
@@ -180,8 +205,9 @@ const extra = <T>(row: object, column: string): T | null => ((row as Record<stri
 export function createFakeNotificationsMethods(t: FakeNotificationTables): NotificationsStore {
   const nameOfCompany = (orgId: string, id: string) => t.companies.find((c) => c.org_id === orgId && c.id === id)?.name ?? "";
   return {
-    async loadNotificationSources(orgId, sinceIso) {
+    async loadNotificationSources(orgId, sinceIso, today) {
       const since = Date.parse(sinceIso);
+      const firstDay = dayOfInstant(sinceIso);
       return {
         research: t.runs
           .filter((r) => r.org_id === orgId && OUTCOMES.includes(r.status) && after(r.ended_at, since))
@@ -198,6 +224,9 @@ export function createFakeNotificationsMethods(t: FakeNotificationTables): Notif
         selections: t.selections
           .filter((s) => s.org_id === orgId && after(s.selected_at, since))
           .map((s) => ({ id: s.id, icp_version: s.icp_version, offer_kind: s.offer_kind, selected_by: s.selected_by, selected_at: s.selected_at })),
+        outreach: t.outreachMessages
+          .filter((m): m is typeof m & { follow_up_on: string } => m.org_id === orgId && isFollowUpDue(m, today) && m.follow_up_on !== null && m.follow_up_on >= firstDay)
+          .map((m): OutreachSourceRow => ({ id: m.id, company_id: m.company_id, company_name: nameOfCompany(orgId, m.company_id), channel: m.channel, outcome: m.outcome, follow_up_on: m.follow_up_on })),
       };
     },
 
@@ -232,8 +261,15 @@ export function createFakeNotificationsMethods(t: FakeNotificationTables): Notif
     },
 
     async notificationRowsInOtherOrg(table, rowIds, orgId) {
-      const rows: { id: string; org_id: string }[] =
-        table === "research_runs" ? t.runs : table === "discovery_runs" ? t.discoveryRuns : table === "import_jobs" ? t.importJobs : table === "holds" ? t.holds : t.selections;
+      const tables: Record<NotificationSourceTable, { id: string; org_id: string }[]> = {
+        research_runs: t.runs,
+        discovery_runs: t.discoveryRuns,
+        import_jobs: t.importJobs,
+        holds: t.holds,
+        offer_selections: t.selections,
+        outreach_messages: t.outreachMessages,
+      };
+      const rows = tables[table];
       return rowIds.filter((id) => rows.some((r) => r.id === id && r.org_id !== orgId));
     },
   };

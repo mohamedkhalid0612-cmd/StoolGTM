@@ -1,12 +1,14 @@
 /** CR-012 notifications, pure logic (kickoff decisions 3 and 4, AC68): events from the business tables, read state, paging. */
 import { describe, expect, it } from "vitest";
-import { NotificationItem, NOTIFICATION_WINDOW_DAYS } from "@/lib/contracts";
+import { NotificationItem, NOTIFICATION_KINDS, NOTIFICATION_WINDOW_DAYS, OUTREACH_OUTCOMES, addDays } from "@/lib/contracts";
 import {
   buildEvents,
+  dayOfInstant,
   decodeCursor,
   encodeCursor,
   isUnread,
   laterCursor,
+  NOTIFICATION_SOURCE_TABLE,
   newestFirst,
   pageAfter,
   readAllTarget,
@@ -14,7 +16,9 @@ import {
   windowStart,
   withReadFlags,
   type NotificationSources,
+  type OutreachSourceRow,
 } from "./notifications";
+import { isFollowUpDue } from "./outreach";
 
 const NOW = new Date("2026-12-08T12:00:00.000Z");
 const SINCE = windowStart(NOW);
@@ -129,6 +133,113 @@ describe("events from the business tables (never the audit log)", () => {
     src.research.push({ id: "run_1", company_id: "c1", company_name: "x", status: "RESEARCHED", ended_at: ago(1) });
     src.holds.push({ id: id(1).toUpperCase(), company_id: "c1", company_name: "x", reason: "MANUAL", placed_by: ME, placed_at: ago(1), released_by: null, released_at: null });
     expect(buildEvents(src, ME, SINCE)).toEqual([]);
+  });
+});
+
+describe("follow-up reminders (CR-015 phase B): sent messages whose follow-up date has arrived and that have no outcome yet", () => {
+  const TODAY = "2026-12-08"; // the server's day of NOW; SINCE is 2026-11-08T12:00:00Z, so 2026-11-09 is the first date whose midnight is inside the window
+  const msg = (n: number, follow_up_on: string | null, over: Partial<OutreachSourceRow> = {}): OutreachSourceRow => ({
+    id: id(n), company_id: "c1", company_name: "Marigold Dental", channel: "email", outcome: null, follow_up_on, ...over,
+  });
+  const withOutreach = (...rows: OutreachSourceRow[]): NotificationSources => ({ ...empty(), outreach: rows });
+  const due = (src: NotificationSources, today: string = TODAY) => buildEvents(src, ME, SINCE, today).filter((e) => e.kind === "follow_up_due");
+
+  it("gives one item per due message: key on the row id, at the follow-up date as a UTC midnight, actor null, the company, the channel", () => {
+    const events = due(withOutreach(msg(1, TODAY, { channel: "linkedin", company_id: "c9", company_name: "Inchmore Freight" })));
+    expect(events).toEqual([
+      { key: `follow_up_due:${id(1)}`, kind: "follow_up_due", at: "2026-12-08T00:00:00.000Z", actor: null, company: { id: "c9", name: "Inchmore Freight" }, outreach_id: id(1), channel: "linkedin", follow_up_on: TODAY },
+    ]);
+  });
+
+  it("due means today or earlier with no outcome: a future date, a date that is not set and every outcome are no reminder (NO_REPLY included)", () => {
+    const rows = [
+      msg(1, TODAY), // due today
+      msg(2, "2026-12-01"), // due, a week ago
+      msg(3, addDays(TODAY, 1)), // tomorrow
+      msg(4, addDays(TODAY, 90)), // far ahead
+      msg(5, null), // cleared or never set
+      ...OUTREACH_OUTCOMES.map((outcome, i) => msg(10 + i, "2026-12-01", { outcome })), // an outcome ends the reminder; NO_REPLY keeps the date but is not due either
+    ];
+    expect(due(withOutreach(...rows)).map((e) => e.key)).toEqual([`follow_up_due:${id(1)}`, `follow_up_due:${id(2)}`]);
+  });
+
+  it("uses isFollowUpDue itself: over a matrix of dates and outcomes the items are exactly the rows it accepts (inside the window)", () => {
+    const rows: OutreachSourceRow[] = [];
+    let n = 0;
+    for (const follow_up_on of [null, "2026-11-20", "2026-12-07", TODAY, "2026-12-09", "2027-06-01"]) {
+      for (const outcome of [null, ...OUTREACH_OUTCOMES]) rows.push(msg((n += 1), follow_up_on, { outcome }));
+    }
+    const expected = rows.filter((r) => isFollowUpDue(r, TODAY)).map((r) => `follow_up_due:${r.id}`).sort();
+    expect(expected.length).toBe(3);
+    expect(due(withOutreach(...rows)).map((e) => e.key).sort()).toEqual(expected);
+  });
+
+  it("follows the server's day: the same row is no reminder on the day before its date and a reminder on that day", () => {
+    const src = withOutreach(msg(1, "2026-12-09"));
+    expect(due(src, "2026-12-08")).toEqual([]);
+    expect(due(src, "2026-12-09").map((e) => e.at)).toEqual(["2026-12-09T00:00:00.000Z"]);
+    expect(due(src, "2026-12-30")).toHaveLength(1);
+  });
+
+  it("lists only dates inside the window, like every event: the item's own time (its midnight) must not be before the window's start", () => {
+    const src = withOutreach(msg(1, "2026-11-08"), msg(2, "2026-11-09"), msg(3, "2026-10-01"), msg(4, "2026-11-30"));
+    // 2026-11-08 starts at 00:00, before SINCE (12:00 that day): left out, so a read mark of the item always sits inside the window the stores load marks for
+    expect(due(src).map((e) => e.follow_up_on)).toEqual(["2026-11-30", "2026-11-09"]);
+    expect(dayOfInstant(SINCE.toISOString())).toBe("2026-11-08"); // what a store may use to read fewer rows
+    const midnight = new Date("2026-11-08T00:00:00.000Z");
+    expect(buildEvents(src, ME, midnight, TODAY).filter((e) => e.kind === "follow_up_due").map((e) => e.follow_up_on)).toContain("2026-11-08"); // a window that starts at midnight includes its first day
+  });
+
+  it("without the server's day there are no reminders; sources without an outreach list work as before", () => {
+    expect(buildEvents(withOutreach(msg(1, "2026-12-01")), ME, SINCE)).toEqual([]);
+    expect(buildEvents({ ...empty(), outreach: undefined }, ME, SINCE, TODAY)).toEqual([]);
+    expect(buildEvents(empty(), ME, SINCE, TODAY)).toEqual([]);
+  });
+
+  it("a row that cannot be an event gives none: an id that is not a lower-case uuid, a date that is not a calendar date", () => {
+    const rows = [msg(1, "2026-02-30"), msg(2, "not-a-date"), msg(3, "2026-12-01T10:00:00Z"), msg(4, "2026-2-5"), { ...msg(5, "2026-12-01"), id: id(5).toUpperCase() }, { ...msg(6, "2026-12-01"), id: "msg_1" }];
+    expect(due(withOutreach(...rows))).toEqual([]);
+  });
+
+  it("cuts a long company name to the contract's limit, and every item is a valid contract item with its read flag", () => {
+    const items = withReadFlags(due(withOutreach(msg(1, "2026-12-01", { company_name: "N".repeat(400) }))), { readAllAt: null, reads: [] });
+    expect(items).toHaveLength(1);
+    expect(NotificationItem.safeParse(items[0]).success).toBe(true);
+    expect(items[0]).toMatchObject({ read: false, kind: "follow_up_due", company: { name: "N".repeat(300) } });
+  });
+
+  it("is ordered with the other events, newest first: a reminder sits at its date's midnight, ties by key", () => {
+    const src: NotificationSources = {
+      ...empty(),
+      research: [{ id: id(1), company_id: "c1", company_name: "x", status: "RESEARCHED", ended_at: "2026-12-08T09:00:00.000Z" }],
+      imports: [{ id: id(2), file_name: "x.csv", status: "failed", counts: {}, attested_by: ME, created_at: "2026-12-07T09:00:00.000Z" }],
+      outreach: [msg(3, "2026-12-08"), msg(4, "2026-12-08"), msg(5, "2026-12-07")],
+    };
+    expect(buildEvents(src, ME, SINCE, TODAY).map((e) => e.key)).toEqual([
+      `research_finished:${id(1)}`, // 2026-12-08T09:00
+      `follow_up_due:${id(4)}`, // 2026-12-08T00:00, the larger key first
+      `follow_up_due:${id(3)}`,
+      `import_failed:${id(2)}`, // 2026-12-07T09:00
+      `follow_up_due:${id(5)}`, // 2026-12-07T00:00
+    ]);
+  });
+
+  it("a date moved later (still due) gets a new time, so the person's older read mark no longer covers it; the same date stays read", () => {
+    const key = `follow_up_due:${id(1)}`;
+    const before = due(withOutreach(msg(1, "2026-12-01")))[0];
+    const state = { readAllAt: null, reads: [{ event_key: key, event_at: before.at }] };
+    expect(isUnread(before, state)).toBe(false); // read
+    expect(isUnread(due(withOutreach(msg(1, "2026-12-01")))[0], state)).toBe(false); // nothing changed: still read
+    const moved = due(withOutreach(msg(1, "2026-12-05")))[0];
+    expect(moved.key).toBe(key);
+    expect(moved.at).toBe("2026-12-05T00:00:00.000Z");
+    expect(isUnread(moved, state)).toBe(true); // a new date, a new reminder
+    expect(isUnread(moved, { readAllAt: "2026-12-06T00:00:00.000Z", reads: [] })).toBe(false); // but "read all" after that date still covers it
+  });
+
+  it("every kind of the contract has a source table, and follow_up_due points into outreach_messages", () => {
+    expect(Object.keys(NOTIFICATION_SOURCE_TABLE).sort()).toEqual([...NOTIFICATION_KINDS].sort());
+    expect(NOTIFICATION_SOURCE_TABLE.follow_up_due).toBe("outreach_messages");
   });
 });
 

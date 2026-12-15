@@ -1,11 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { setupServer } from "msw/node";
-import { NotificationList, NOTIFICATION_PAGE_MAX, NOTIFICATION_WINDOW_DAYS, parseNotificationKey } from "@/lib/contracts/notifications";
+import { addDays } from "@/lib/contracts/dashboard";
+import { NotificationItem, NotificationList, NOTIFICATION_PAGE_MAX, NOTIFICATION_WINDOW_DAYS, parseNotificationKey } from "@/lib/contracts/notifications";
 import { ApiClientError, setApiBaseUrl } from "../api";
 import { notificationsQuery, shellApi } from "../api-cr012-shell";
-import { buildSeedFeed, notificationsHandlers, NOTIFICATIONS_SEEDS, sampleUuid, viewFor, type StorageLike } from "./notifications";
+import { buildSeedFeed, followUpEvents, notificationsHandlers, NOTIFICATIONS_SEEDS, sampleUuid, viewFor, type StorageLike } from "./notifications";
+import { mockToday } from "./outreach";
 import { createHandlers } from "./handlers";
-import { createMockDb } from "./state";
+import { createMockDb, type MockOutreach } from "./state";
 
 const NOW = Date.parse("2026-12-08T12:00:00.000Z");
 const MIN = 60_000;
@@ -276,6 +278,162 @@ describe("storage: a sample set is applied only on empty storage", () => {
     storage.setItem("stoolgtm.mock.notifications.v1", "{not json");
     useFeed("notifications", storage);
     expect((await shellApi.listNotifications()).unread_count).toBe(3);
+  });
+});
+
+describe("follow-up reminders (CR-015 phase B): worked out from the sent messages, never stored", () => {
+  const today = () => mockToday(new Date(NOW));
+  const FU_ID = (n: number) => `00000000-0000-4000-9000-${n.toString(16).padStart(12, "0")}`;
+
+  /** A sent message of the mock organization, with its company. `followUpIn` counts days from the viewer's today (negative: already passed). */
+  function sent(n: number, over: Partial<MockOutreach> & { followUpIn?: number | null; name?: string } = {}): MockOutreach {
+    const { followUpIn = -1, name = `Sent Company ${n}`, ...rest } = over;
+    const company = { ...buildCompany(`co_fu_${n}`, name) };
+    db.companies.push(company);
+    const row: MockOutreach = {
+      id: FU_ID(n),
+      draft_id: `d_fu_${n}`,
+      company_id: company.id,
+      channel: "email",
+      sent_on: addDays(today(), -9),
+      sent_by: "u_1",
+      outcome: null,
+      outcome_at: null,
+      follow_up_on: followUpIn === null ? null : addDays(today(), followUpIn),
+      created_at: new Date(NOW - 9 * 24 * 60 * MIN).toISOString(),
+      ...rest,
+    };
+    (db.outreach ??= []).push(row);
+    return row;
+  }
+
+  const kinds = async () => (await shellApi.listNotifications()).notifications.filter((n) => n.kind === "follow_up_due");
+
+  it("a message whose follow-up date has arrived and that has no outcome is one unread item, in the shape of the contract", async () => {
+    sent(1, { followUpIn: -1, name: "Harbour Cold Chain", channel: "linkedin" });
+    useFeed(null);
+    const list = await shellApi.listNotifications();
+    expect(NotificationList.safeParse(list).success).toBe(true);
+    expect(list.unread_count).toBe(1);
+    const [item] = list.notifications;
+    expect(item).toMatchObject({
+      kind: "follow_up_due",
+      key: `follow_up_due:${FU_ID(1)}`,
+      read: false,
+      actor: null,
+      company: { id: "co_fu_1", name: "Harbour Cold Chain" },
+      outreach_id: FU_ID(1),
+      channel: "linkedin",
+      follow_up_on: addDays(today(), -1),
+    });
+    // At the follow-up date as a UTC midnight, as the contract says.
+    expect(item.at).toBe(`${addDays(today(), -1)}T00:00:00.000Z`);
+    expect(NotificationItem.safeParse(item).success).toBe(true);
+  });
+
+  it("a date of today is due; a later date, no date and a date that does not exist yet are not", async () => {
+    sent(1, { followUpIn: 0 });
+    sent(2, { followUpIn: 1 });
+    sent(3, { followUpIn: null });
+    useFeed(null);
+    expect((await kinds()).map((n) => n.key)).toEqual([`follow_up_due:${FU_ID(1)}`]);
+  });
+
+  it("an outcome takes it away, whatever the outcome: only 'no outcome yet' is due", async () => {
+    sent(1, { outcome: "NO_REPLY", outcome_at: new Date(NOW).toISOString() });
+    sent(2, { outcome: "REPLIED", outcome_at: new Date(NOW).toISOString() });
+    sent(3, {});
+    useFeed(null);
+    expect((await kinds()).map((n) => n.key)).toEqual([`follow_up_due:${FU_ID(3)}`]);
+  });
+
+  it("follows the sent message: a new outcome, a cleared date or a later date takes the item away at once", async () => {
+    const a = sent(1);
+    const b = sent(2);
+    const c = sent(3);
+    useFeed(null);
+    expect((await kinds())).toHaveLength(3);
+    a.outcome = "MEETING";
+    b.follow_up_on = null;
+    c.follow_up_on = addDays(today(), 4);
+    expect(await kinds()).toHaveLength(0);
+    expect((await shellApi.listNotifications()).unread_count).toBe(0);
+    b.follow_up_on = addDays(today(), -2); // a date set again, in the past of the mock's day: due again
+    expect((await kinds()).map((n) => n.key)).toEqual([`follow_up_due:${FU_ID(2)}`]);
+  });
+
+  it("only dates inside the 30-day window are listed; an older due date stays on the Outreach page", async () => {
+    sent(1, { followUpIn: -(NOTIFICATION_WINDOW_DAYS - 2) });
+    sent(2, { followUpIn: -(NOTIFICATION_WINDOW_DAYS + 5) });
+    useFeed(null);
+    expect((await kinds()).map((n) => n.key)).toEqual([`follow_up_due:${FU_ID(1)}`]);
+  });
+
+  it("is listed with the other events, newest first, and counts in the badge", async () => {
+    sent(1, { followUpIn: -1 });
+    useFeed("notifications-empty"); // nobody has read anything yet
+    const list = await shellApi.listNotifications();
+    expect(list.notifications.map((n) => n.kind)).toEqual(["follow_up_due"]);
+    expect(list.unread_count).toBe(1);
+
+    // Among the board's events (the person has read everything up to 90 minutes ago): a reminder dated before that is already read, like any older event.
+    server.resetHandlers();
+    useFeed("notifications");
+    const mixed = await shellApi.listNotifications();
+    expect(mixed.notifications).toHaveLength(11);
+    expect(mixed.unread_count).toBe(3);
+    const times = mixed.notifications.map((n) => Date.parse(n.at));
+    expect([...times].sort((a, b) => b - a)).toEqual(times);
+    expect(mixed.notifications.find((n) => n.kind === "follow_up_due")?.read).toBe(true);
+  });
+
+  it("every role sees it, and a company that is gone leaves no item", async () => {
+    sent(1);
+    const orphan = sent(2);
+    db.companies = db.companies.filter((c) => c.id !== orphan.company_id);
+    useFeed(null);
+    for (const role of ["admin", "reviewer", "researcher"] as const) {
+      db.roles = [role];
+      expect((await kinds()).map((n) => n.key)).toEqual([`follow_up_due:${FU_ID(1)}`]);
+    }
+  });
+
+  it("can be marked read: the number drops, and it stays read until the date moves", async () => {
+    const row = sent(1);
+    useFeed(null);
+    const key = `follow_up_due:${FU_ID(1)}`;
+    expect((await shellApi.markNotificationsRead([key])).unread_count).toBe(0);
+    expect((await kinds())[0].read).toBe(true);
+    // The date is moved to another day that has also arrived: a new `at`, so it is unread again.
+    row.follow_up_on = addDays(today(), -2);
+    const again = await kinds();
+    expect(again[0]).toMatchObject({ key, read: false, follow_up_on: addDays(today(), -2) });
+  });
+
+  it("'Mark all as read' reads it; a reminder for a later date arrives unread", async () => {
+    const row = sent(1);
+    useFeed(null);
+    await shellApi.markAllNotificationsRead();
+    expect((await shellApi.listNotifications()).unread_count).toBe(0);
+    expect((await kinds())[0].read).toBe(true);
+    row.follow_up_on = addDays(today(), 3);
+    clock = NOW + 4 * 24 * 60 * MIN; // three days pass
+    const later = await kinds();
+    expect(later).toHaveLength(1);
+    expect(later[0].read).toBe(false);
+  });
+
+  it("an unknown follow-up key is a 404 like any other, and a key of a message that is no longer due is unknown", async () => {
+    const row = sent(1);
+    useFeed(null);
+    const key = `follow_up_due:${FU_ID(1)}`;
+    row.outcome = "BOUNCED";
+    await expect(shellApi.markNotificationsRead([key])).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("the sample feeds of the bell do not carry any: only the sent messages make them", () => {
+    for (const seed of NOTIFICATIONS_SEEDS) expect(buildSeedFeed(seed, "u_1", NOW).events.some((e) => e.kind === "follow_up_due")).toBe(false);
+    expect(followUpEvents(createMockDb({ signedIn: true }), NOW)).toEqual([]);
   });
 });
 

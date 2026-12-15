@@ -155,9 +155,9 @@ Database rules proved by direct tests (live, as the server): `unique (org_id, do
 | `notification_cursors` (`org_id`, `user_id`, `read_all_at`) | SELECT / INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | SELECT, INSERT, UPDATE. No DELETE: the cursor only moves forward (the store's update is conditional on `read_all_at` < the new time); rows go with the organization or the person (cascade). |
 | `notification_reads` (`org_id`, `user_id`, `event_key`, `event_at`, `read_at`) | SELECT / INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | SELECT, INSERT, UPDATE, DELETE (mark all as read prunes the reads it covers). |
 
-**Guard trigger** `private.cr012_check_notification_owner()` (SECURITY DEFINER, empty `search_path`, not executable by API roles, `before insert or update` on both tables), so even a server bug cannot store read state for the wrong person: the person must hold an **active** membership of the row's organization (a member of another organization, an invited or removed member, or no person is refused); `org_id` and `user_id` never change on update; on `notification_reads` the key is `kind:uuid` with one of the nine kinds of `NOTIFICATION_KINDS` and a lower-case uuid (the contract's `NotificationKey`; the offline test compares the two lists). It reads the row through `to_jsonb(new)`.
+**Guard trigger** `private.cr012_check_notification_owner()` (SECURITY DEFINER, empty `search_path`, not executable by API roles, `before insert or update` on both tables), so even a server bug cannot store read state for the wrong person: the person must hold an **active** membership of the row's organization (a member of another organization, an invited or removed member, or no person is refused); `org_id` and `user_id` never change on update; on `notification_reads` the key is `kind:uuid` with one of the ten kinds of `NOTIFICATION_KINDS` (the tenth, `follow_up_due`, was added by `20261215050000_sec_cr015_bell_follow_up_guard.sql`, which replaced the function; the original file lists nine) and a lower-case uuid (the contract's `NotificationKey`; the offline test compares the two lists). It reads the row through `to_jsonb(new)`.
 
-**Cross-organization:** `POST /api/notifications/read` with a key that names another organization's row (any of the nine kinds; the kind names the table) answers 404 with the same body as an unknown key, writes nothing (not even the batch's good keys) and audits `CROSS_ORG_ACCESS_DENIED` with target type `notification` and the key only (no name). The list reads only the caller's organization; a body naming `org_id` or `user_id` is refused (400), a query naming them is ignored. The bell never reads the audit log (admins only, FR-LOG-4).
+**Cross-organization:** `POST /api/notifications/read` with a key that names another organization's row (any of the ten kinds; the kind names the table, `follow_up_due` names `outreach_messages`) answers 404 with the same body as an unknown key, writes nothing (not even the batch's good keys) and audits `CROSS_ORG_ACCESS_DENIED` with target type `notification` and the key only (no name). The list reads only the caller's organization; a body naming `org_id` or `user_id` is refused (400), a query naming them is ignored. The bell never reads the audit log (admins only, FR-LOG-4).
 
 **Both migrations are safe if the tables do not exist** (each statement sits behind `to_regclass`) and idempotent; re-run them after the BE migration if they ran first.
 
@@ -208,6 +208,31 @@ Not in SQL (code only): the wording rules V1 to V6, that cited facts exist, that
 | No hand delete | A DELETE while the draft and the organization exist and it is not part of a cascade (a hand delete would reset the three-scorings-per-version limit, which is counted from the rows). |
 
 Not in SQL (code only): that the numbers were computed by `computePersonaResult` (SQL checks shape and ranges, not arithmetic or the band thresholds), the caller's role, the rate limit beyond the hard cap, the wording of the failure text and of the persona comments. Tests: `tests/security/cr014-sql-guard.test.ts` (offline), `tests/security/rls-cr014.test.ts` (live, needs credentials and the applied migrations).
+
+## CR-015: outreach_messages, campaigns and campaign_companies (WS-BE and WS-SEC)
+
+> Migrations (all applied to the development project on the owner's yes, 2026-12-15): `20261215010000_be_cr015_outreach_messages.sql`, `20261215030000_sec_cr015_outreach_guard.sql`, `20261215050000_sec_cr015_bell_follow_up_guard.sql` (replaces the bell guard function: ten kinds), `20261215070000_be_cr015_campaigns.sql`, `20261215090000_sec_cr015_campaigns_guard.sql` (replaces the outreach guard function with one added campaign rule). Principle: **server only.** Row level security is on, there is no policy, and no table privilege goes to `anon`, `authenticated` or `public`; every read and write is made by the server with the service role and the organization id from the verified session (as for `drafts`, ERR-CO-025).
+
+| Table | Operation | Admin | Researcher | Reviewer | Anon | Service role (server only) |
+|-------|-----------|:-----:|:----------:|:--------:|:----:|-------|
+| `outreach_messages` | SELECT / INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | SELECT, INSERT, UPDATE, DELETE. Guard: an EXPORTED draft of the same organization and company; identity columns never change; a campaign of the same organization, set only at insert, afterwards only to null (the foreign key's ON DELETE SET NULL) |
+| `campaigns` | SELECT / INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | SELECT, INSERT, UPDATE, DELETE. Guard: channel and status lists, a new campaign is ACTIVE, ARCHIVED is final, an archived campaign keeps its channel, identity columns never change; name 1 to 80 trimmed characters without control characters, unique per organization ignoring case |
+| `campaign_companies` | SELECT / INSERT / UPDATE / DELETE | ⛔ | ⛔ | ⛔ | ⛔ | SELECT, INSERT, UPDATE, DELETE. Guard: campaign and company of the row's organization, a new member only into an ACTIVE campaign (the campaign row is locked FOR SHARE), a removal is final and never from an archived campaign, `active` only goes true to false; a partial unique index keeps a company in at most ONE active campaign; an AFTER trigger frees the members in the same transaction when a campaign is archived |
+
+**Routes** (checked live, `tests/security/rls-cr015.test.ts`, `rls-cr015-campaigns.test.ts`, `rls-cr012.test.ts`): reads open to every role of the organization, writes to Reviewer and Admin (a Researcher gets 403 and exactly one ROLE_DENIED audit row); a cross-organization id on any of these routes answers 404 with the body of an unknown id and is audited CROSS_ORG_ACCESS_DENIED in the caller's log only; a bulk add with one foreign company id writes nothing. Audit rows carry ids, counts and what changed, never a message, a campaign name or a company name.
+
+### CR-015 phase D: `drafts` follow-up columns (WS-BE and WS-SEC)
+
+> Migrations applied to the development project on the owner's yes, 2026-12-15: `20261215110000_be_cr015_followup_drafts.sql` (columns `sequence smallint not null default 1` and `parent_draft_id uuid` referencing `drafts(id)` with no cascade; checks `drafts_sequence_chk` and `drafts_follow_up_chk`; partial index `drafts_parent_draft_idx`; unique key `drafts_company_sequence_version_key (company_id, sequence, version)` replacing `drafts_company_id_version_key`; `edit_draft_version` re-created so the newest-version check and the copy are per sequence) and `20261215130000_sec_cr015_followup_guard.sql` (a new `create or replace` of `private.m5_check_drafts()`, the applied M5 body plus one block between `-- >>> CR-015 phase D` markers; trigger `drafts_m5_guard` restated identically). The table keeps its M5 posture: row security on, no policy, service role only (see the M5 section). Read back on 2026-12-15: both functions have an empty search path, no execute grant to PUBLIC, anon or authenticated; the 11 existing drafts are all sequence 1.
+
+| Rule (guard, INSERT) | Effect |
+|------|--------|
+| `sequence` is 1 or 2 | any other value refused |
+| A first message (sequence 1) has no parent | refused otherwise |
+| A follow-up (sequence 2) has a parent of the same organization and company, sequence 1, state EXPORTED, with an outreach record (marked sent) whose outcome is empty or NO_REPLY | each missing part refused |
+| UPDATE | `sequence` and `parent_draft_id` never change |
+
+Checked live in `tests/security/rls-cr015-followup.test.ts` (18 cases: the Data API cannot write, every guard refusal, the catalog read-back, two simultaneous follow-up requests give 201 and 409 with no duplicate version).
 
 ## Remaining tables
 

@@ -41,6 +41,8 @@ const row = (over: Partial<DraftRow> = {}): DraftRow => ({
   id: "d1",
   company_id: "c1",
   version: 1,
+  sequence: 1,
+  parent_draft_id: null,
   subject: "Your new clinic",
   segments: [
     { type: "statement", text: "You opened a clinic in Leeds.", fact_ids: ["a"] },
@@ -199,8 +201,9 @@ describe("the approval view (FR-APR-3)", () => {
     expect(toDraftView(row({ state: "APPROVED", approved_at: "2026-12-10T09:00:00Z" }), ctx()).approved_at).toBe("2026-12-10T09:00:00.000Z");
   });
 
-  it("the history item has the version, state and time only", () => {
-    expect(toHistoryItem(row({ version: 3, state: "REJECTED" }))).toEqual({ id: "d1", version: 3, state: "REJECTED", created_at: "2026-12-10T08:00:00.000Z" });
+  it("the history item has the version, state, time and sequence only (CR-015 phase D: 1 first message, 2 follow-up)", () => {
+    expect(toHistoryItem(row({ version: 3, state: "REJECTED" }))).toEqual({ id: "d1", version: 3, sequence: 1, state: "REJECTED", created_at: "2026-12-10T08:00:00.000Z" });
+    expect(toHistoryItem(row({ version: 1, sequence: 2, parent_draft_id: "d0" })).sequence).toBe(2);
   });
 });
 

@@ -11,8 +11,9 @@
  *  - nothing is sent by the product: there is no send route, and `SENT` is never a target of a transition in M5 (F1 stays off).
  */
 import { z } from "zod";
-import { DraftState, PersonaBand, PersonaScoreState, ProvenanceLabel } from "./status";
+import { DraftSequence, DraftState, PersonaBand, PersonaScoreState, ProvenanceLabel } from "./status";
 import { SNIPPET_MAX_CHARS } from "./research";
+import { DraftOutreach, FollowUpOf } from "./outreach";
 
 const Id = z.string().min(1);
 const IsoDateTime = z.iso.datetime({ offset: true });
@@ -146,11 +147,17 @@ export type DraftJobInput = z.infer<typeof DraftJobInput>;
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * The six draft validator rules (PRD §13.3 and FR-DRF-3). Named V1 to V6 so they are never mixed up with the PRD's business rules R1 to R15
- * (rule R6 there is "fewer than 2 usable verified facts").
+ * The draft validator rules (PRD §13.3 and FR-DRF-3). Named V1 to V7 so they are never mixed up with the PRD's business rules R1 to R15
+ * (rule R6 there is "fewer than 2 usable verified facts"). V1 to V6 check every draft. V7 (CR-015 phase D, kickoff decision 12) checks the FOLLOW-UP only:
+ * a first message is never checked against V7 and its stored results never contain it.
  */
-export const DraftRule = z.enum(["V1", "V2", "V3", "V4", "V5", "V6"]);
+export const DraftRule = z.enum(["V1", "V2", "V3", "V4", "V5", "V6", "V7"]);
 export type DraftRule = z.infer<typeof DraftRule>;
+
+/** The rules that run on a first message (sequence 1), in order. */
+export const DRAFT_RULES_FIRST_MESSAGE: readonly DraftRule[] = ["V1", "V2", "V3", "V4", "V5", "V6"];
+/** The rules that run on a follow-up (sequence 2), in order: the six plus V7. */
+export const DRAFT_RULES_FOLLOW_UP: readonly DraftRule[] = ["V1", "V2", "V3", "V4", "V5", "V6", "V7"];
 
 export const DRAFT_RULE_TEXT: Record<DraftRule, string> = {
   V1: "Every sentence about the company cites at least one verified fact.",
@@ -159,6 +166,7 @@ export const DRAFT_RULE_TEXT: Record<DraftRule, string> = {
   V4: "A guess appears only as a question, never as a statement.",
   V5: "No email address is called verified.",
   V6: "No unproven claim about the sender's own results.",
+  V7: "A follow-up never claims a reply, a call, a meeting or an agreement that did not happen.",
 };
 
 export const DraftRuleFailure = z.object({
@@ -265,6 +273,7 @@ export const DraftWarning = z.enum([
   "DE_CONSENT_REQUIRED", // the company is in Germany: the consent box must be ticked (F5)
   "SELF_APPROVAL", // the viewer requested this draft and holds the Reviewer role: approving is allowed and logged (F8)
   "RESEARCH_UPDATED", // the company was researched again after this draft was written: the quotes shown are the ones it was checked against
+  "FOLLOW_UP_NOT_NEEDED", // CR-015 phase D: a reply, a meeting or a bounce was recorded for the first message this follow-up follows; approve, edit, copy and export are refused, reject works
 ]);
 export type DraftWarning = z.infer<typeof DraftWarning>;
 
@@ -315,6 +324,12 @@ export const DraftView = z.object({
   can: DraftPermissions,
   /** CR-014, optional: absent in answers written before persona scoring existed. */
   persona: DraftPersonaSummary.nullable().optional(),
+  /** CR-015, optional: Mark as sent state of this draft (absent in answers written before the outreach workspace; see outreach.ts). */
+  outreach: DraftOutreach.optional(),
+  /** CR-015 phase D, optional: 1 for a first message, 2 for the follow-up (absent in answers written before phase D: means 1). */
+  sequence: DraftSequence.optional(),
+  /** CR-015 phase D, optional: for a follow-up, the first message it follows (dates, channel and the outcome; no text); null or absent for a first message. */
+  follow_up_to: FollowUpOf.nullable().optional(),
   created_at: IsoDateTime,
 });
 export type DraftView = z.infer<typeof DraftView>;
@@ -336,6 +351,8 @@ export const DraftQueueItem = z.object({
   flags: z.array(DraftFlag),
   /** CR-014, optional: the persona-score summary of this version (see DraftPersonaSummary). */
   persona: DraftPersonaSummary.nullable().optional(),
+  /** CR-015 phase D, optional: 1 first message, 2 follow-up (absent means 1). The queue shows a follow-up with a "Follow-up" tag. */
+  sequence: DraftSequence.optional(),
   waiting_since: IsoDateTime,
 });
 export type DraftQueueItem = z.infer<typeof DraftQueueItem>;
@@ -356,11 +373,13 @@ export const DraftHistoryItem = z.object({
   id: Id,
   version: z.number().int().min(1),
   state: DraftState,
+  /** CR-015 phase D, optional: 1 first message, 2 follow-up (absent means 1). Versions count per sequence. */
+  sequence: DraftSequence.optional(),
   created_at: IsoDateTime,
 });
 export type DraftHistoryItem = z.infer<typeof DraftHistoryItem>;
 
-/** GET /api/companies/[id]/drafts: newest version first. */
+/** GET /api/companies/[id]/drafts: first messages first (sequence 1), then the follow-up (sequence 2); inside each, newest version first. */
 export const CompanyDrafts = z.object({ company_id: Id, drafts: z.array(DraftHistoryItem) });
 export type CompanyDrafts = z.infer<typeof CompanyDrafts>;
 

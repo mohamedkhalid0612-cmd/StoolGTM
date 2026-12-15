@@ -7,6 +7,7 @@
  * All draft text is shown as text by the components (React escaping), never as HTML.
  */
 import { DRAFT_RULE_TEXT, type DraftEvidence, type DraftFlag, type DraftQueueItem, type DraftSegmentView, type DraftValidation, type DraftView, type DraftWarning } from "@/lib/contracts/draft";
+import { FOLLOW_UP_NOT_NEEDED_MESSAGE } from "@/lib/contracts/followup";
 import type { DraftState } from "@/lib/contracts/status";
 import { can } from "./permissions";
 
@@ -181,9 +182,11 @@ export const VIEW_ONLY_TEXT = "You can read drafts here. Only a reviewer or admi
  * The plain reason a button is off, in this order: the role, a hold on the company, a newer version, then the draft's own state. The server
  * decides `can`; this only explains it. `newestVersion` is the company's newest version when known.
  */
-export function whyOff(action: DraftAction, view: Pick<DraftView, "state" | "version" | "warnings">, roles: readonly string[], newestVersion: number | null): string {
+export function whyOff(action: DraftAction, view: Pick<DraftView, "state" | "version" | "warnings" | "sequence">, roles: readonly string[], newestVersion: number | null): string {
   if (!can(roles, "review")) return `Only a reviewer or admin can ${ROLE_VERB[action]}. You can read this draft, but not decide on it.`;
   if (newestVersion !== null && view.version < newestVersion) return "A newer version of this draft exists. Open the newest version to work on it.";
+  // CR-015 phase D: a reply, a meeting or a bounce was recorded for the first message. Approve, edit, copy and export are off; reject (and revoke) still work.
+  if (view.warnings.includes("FOLLOW_UP_NOT_NEEDED") && (action === "approve" || action === "edit" || action === "copy" || action === "export")) return FOLLOW_UP_NOT_NEEDED_MESSAGE;
   if (action === "approve" && view.warnings.includes("COMPANY_ON_HOLD") && view.state === "DRAFT_READY") {
     return "This company is on hold, so the draft can't be approved. Release the hold on the company page first.";
   }
@@ -193,7 +196,7 @@ export function whyOff(action: DraftAction, view: Pick<DraftView, "state" | "ver
     case "VOIDED":
       return "This draft is voided because the company was suppressed. It can't be used.";
     case "REJECTED":
-      return "This version was rejected. Write a new draft from the company page if you still want one.";
+      return view.sequence === 2 ? "This version was rejected. Write the follow-up again from the Outreach page if you still want one." : "This version was rejected. Write a new draft from the company page if you still want one.";
     case "EXPORTED":
       return action === "copy" || action === "export" ? "You can't do this with the draft right now." : "This draft was already copied or exported, so it can't be changed.";
     case "APPROVED":
@@ -314,7 +317,7 @@ export interface StateNote {
 }
 
 /** The strip under the header for states other than "ready for review". A draft that needs a person is never described as ready. */
-export function stateNote(view: Pick<DraftView, "state" | "approved_at" | "rejection_reason">, newestVersion: number | null, version: number): StateNote | null {
+export function stateNote(view: Pick<DraftView, "state" | "approved_at" | "rejection_reason" | "sequence">, newestVersion: number | null, version: number): StateNote | null {
   if (newestVersion !== null && version < newestVersion) {
     return { tone: "info", title: "This is an older version", text: `Version ${newestVersion} is the newest. Only the newest version can be approved, edited or copied. This one stays here as history.` };
   }
@@ -323,7 +326,10 @@ export function stateNote(view: Pick<DraftView, "state" | "approved_at" | "rejec
       return {
         tone: "warn",
         title: "Needs a person: not ready for review",
-        text: "This draft failed our checks twice, so it can't be approved or copied. The reasons are below. Write a new draft from the company page if you still want one.",
+        text:
+          view.sequence === 2
+            ? "This follow-up failed our checks twice, so it can't be approved or copied. The reasons are below. Write it again from the Outreach page if you still want one."
+            : "This draft failed our checks twice, so it can't be approved or copied. The reasons are below. Write a new draft from the company page if you still want one.",
       };
     case "APPROVED":
       return { tone: "ok", title: "Approved", text: "This exact version was approved. You can revoke the approval until you copy or export it. Nothing is sent by this product." };
@@ -353,10 +359,13 @@ export interface WarningNote {
   text: string;
 }
 
-const WARNING_ORDER: readonly DraftWarning[] = ["COMPANY_ON_HOLD", "INJECTION_TEXT_DETECTED", "DE_CONSENT_REQUIRED", "SELF_APPROVAL", "RESEARCH_UPDATED"];
+const WARNING_ORDER: readonly DraftWarning[] = ["FOLLOW_UP_NOT_NEEDED", "COMPANY_ON_HOLD", "INJECTION_TEXT_DETECTED", "DE_CONSENT_REQUIRED", "SELF_APPROVAL", "RESEARCH_UPDATED"];
 
 /** Warnings about the decision itself: once the draft is approved, rejected or exported there is no decision left, so they would only be stale. */
 const DECISION_WARNINGS: readonly DraftWarning[] = ["COMPANY_ON_HOLD", "DE_CONSENT_REQUIRED", "SELF_APPROVAL"];
+
+/** The states in which "this follow-up is no longer needed" would only be stale: the version is rejected, voided or replaced, so nothing is left to decide. */
+const NOT_NEEDED_DONE_STATES: readonly DraftState[] = ["REJECTED", "VOIDED", "EDITED"];
 
 /**
  * The warnings the reviewer must see (PRD FR-APR-3), most important first, each in plain words. Pass the draft's `state` to leave out the warnings that only
@@ -389,9 +398,16 @@ export function warningNotes(warnings: readonly DraftWarning[], state?: DraftSta
       title: "The company was researched again after this draft was written",
       text: "The quotes shown are the ones this draft was checked against. If you want the newest facts, write a new draft from the company page.",
     },
+    // CR-015 phase D: the first message has a reply, a meeting or a bounce recorded. Approve, edit, copy and export are off; only Reject is left.
+    FOLLOW_UP_NOT_NEEDED: {
+      tone: "warn",
+      title: "This follow-up is no longer needed",
+      text: FOLLOW_UP_NOT_NEEDED_MESSAGE,
+    },
   };
   const decided = state !== undefined && decisionSet(state) !== "decide";
-  return WARNING_ORDER.filter((w) => warnings.includes(w) && !(decided && DECISION_WARNINGS.includes(w))).map((w) => ({ warning: w, ...text[w] }));
+  const done = state !== undefined && NOT_NEEDED_DONE_STATES.includes(state);
+  return WARNING_ORDER.filter((w) => warnings.includes(w) && !(decided && DECISION_WARNINGS.includes(w)) && !(done && w === "FOLLOW_UP_NOT_NEEDED")).map((w) => ({ warning: w, ...text[w] }));
 }
 
 export interface FailureLine {
@@ -432,8 +448,8 @@ export function reasonsFromError(message: string, fields: Readonly<Record<string
   for (const [key, value] of Object.entries(fields)) {
     const seg = /^segments\.(\d+)(?:\.|$)/.exec(key);
     const where = seg ? `Sentence ${Number(seg[1]) + 1}` : key === "subject" ? "Subject" : null;
-    for (const line of value.split(/\s+(?=V[1-6]: )/)) {
-      const text = line.replace(/^V[1-6]:\s*/, "").trim();
+    for (const line of value.split(/\s+(?=V[1-7]: )/)) {
+      const text = line.replace(/^V[1-7]:\s*/, "").trim();
       if (text) out.push({ where, text });
     }
   }

@@ -12,12 +12,16 @@
 import { randomUUID } from "node:crypto";
 import { AiTaskPending } from "@/lib/ai/icp";
 import type { DraftJobInput, DraftProposal, DraftRuleFailure } from "@/lib/contracts";
+import type { FollowUpJobInput } from "@/lib/contracts/followup";
 import { createTask, DevQueueDisabledError, queueRoot } from "./dev-ai-queue";
 import { ApiError } from "./errors";
-import { buildDraftTaskFields, generateDraft, generators, type DraftGenerator } from "./draft-seam";
+import { buildDraftTaskFields, generateDraft, generateFollowUp, generators, isFollowUpJob, type DraftGenerator } from "./draft-seam";
 
 export interface DraftAi {
-  /** Asks for one proposal. Throws AiTaskPending when the development queue took the task. Does not check the six rules. */
+  /**
+   * Asks for one proposal. Throws AiTaskPending when the development queue took the task. Does not check the rules. A job that carries `follow_up` (CR-015 phase D, a
+   * `FollowUpJobInput`) is written with the follow-up prompt (`followup-v1`); every other job with the first-message prompt, exactly as before.
+   */
   generate(job: DraftJobInput, previous?: DraftRuleFailure[]): Promise<DraftProposal>;
 }
 
@@ -37,9 +41,13 @@ export interface DraftRequestContext {
   icpVersion: number;
   runId: string | null;
   today: string;
+  /** CR-015 phase D: set when the task is the follow-up note. The development queue stores it with the task (ids only, never text). */
+  followUp?: { parentDraftId: string; outreachId: string };
 }
 
-const around = (generator: DraftGenerator): DraftAi => ({ generate: (job, previous) => generateDraft(job, generator, previous) });
+const around = (generator: DraftGenerator): DraftAi => ({
+  generate: (job, previous) => (isFollowUpJob(job) ? generateFollowUp(job as FollowUpJobInput, generator, previous) : generateDraft(job, generator, previous)),
+});
 
 /** A generator that never answers directly: it writes a task for Claude Code and reports "pending" (CR-004). */
 function queueGenerator(ctx: DraftRequestContext, root: string): DraftGenerator {
@@ -56,7 +64,12 @@ function queueGenerator(ctx: DraftRequestContext, root: string): DraftGenerator 
         ...buildDraftTaskFields(request),
         // The queue keeps only what it needs to finish the task: the answer is checked later against the facts read again from the database.
         input: { siteDomain: ctx.companyDomain, pages: [], today: ctx.today },
-        draft: { company_id: ctx.companyId, icp_version: ctx.icpVersion, run_id: ctx.runId },
+        draft: {
+          company_id: ctx.companyId,
+          icp_version: ctx.icpVersion,
+          run_id: ctx.runId,
+          ...(ctx.followUp ? { sequence: 2 as const, parent_draft_id: ctx.followUp.parentDraftId, outreach_id: ctx.followUp.outreachId } : {}),
+        },
       });
       throw new AiTaskPending(id);
     },

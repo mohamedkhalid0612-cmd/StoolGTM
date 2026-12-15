@@ -111,15 +111,15 @@
 | FR-BAT-1 | P1 | Large imports (>200 companies) use the Claude Batch API | P1+ | — | — | Milestone tests | NOT RUN |
 | FR-DUP-6 | P1 | Review screen for `POSSIBLE_DUPLICATE` pairs (merge or keep) | P1+ | — | — | Milestone tests | NOT RUN |
 | FR-IMP-3 | P1 | UK Companies House lookup by number or name; company data only | P1+ | — | — | Milestone tests | NOT RUN |
-| FR-OUT-1 | P0 (CR-015) | Optional outcome per exported or sent message: replied / meeting / no reply / bounced | M5b | — | — | Milestone tests | NOT BUILT |
+| FR-OUT-1 | P0 (CR-015) | Optional outcome per exported or sent message: replied / meeting / no reply / bounced | M5b | WS-BE + WS-FE | `lib/server/outreach-service.ts`, `components/outreach` | C15-A04 | BUILT (phase A), offline and live PASS |
 | FR-OUT-2 | P1 | Signal type per finding: expansion, hiring, funding, website, other | P1+ | — | — | Milestone tests | NOT RUN |
-| FR-OUT-3 | P0 | A person marks an EXPORTED draft as sent (email or LinkedIn); the product sends nothing; blocked, suppressed and held companies refuse (CR-015) | M5b | WS-BE + WS-FE | — | C15-A01 to A05 | NOT BUILT |
-| FR-OUT-4 | P0 | Follow-up date per sent message, a reminder in the bell and a Due list; reminders only (CR-015) | M5b | WS-BE + WS-FE | — | C15-B01 | NOT BUILT |
-| FR-CMP-1 | P0 | Named campaigns; a company is in one active campaign at a time (CR-015) | M5b | WS-BE + WS-FE | — | C15-C01 | NOT BUILT |
-| FR-CMP-2 | P0 | Campaign funnel numbers read from business tables (CR-015) | M5b | WS-BE + WS-FE | — | C15-C02 | NOT BUILT |
-| FR-CMP-3 | P0 | Adding to a campaign never starts research or a draft (CR-015) | M5b | WS-BE | — | C15-C03 | NOT BUILT |
-| FR-DRF-7 | P0 | One AI follow-up per first message from its checked facts, six rules plus V7, one-by-one approval, counted in the draft cap (CR-015) | M5b | WS-AI + WS-BE + WS-FE | — | C15-D01 to D04 | NOT BUILT |
-| FR-DSH-1 | P0 | Home shows leads, contacted, replied, meetings, reply rate and follow-ups due (CR-015) | M5b | WS-BE + WS-FE | — | C15-A06 | NOT BUILT |
+| FR-OUT-3 | P0 | A person marks an EXPORTED draft as sent (email or LinkedIn); the product sends nothing; blocked, suppressed and held companies refuse (CR-015) | M5b | WS-BE + WS-FE | `lib/server/outreach-service.ts`, `app/api/drafts/[id]/sent`, `components/outreach` | C15-A01 to A05 | BUILT (phase A), offline and live PASS |
+| FR-OUT-4 | P0 | Follow-up date per sent message, a reminder in the bell and a Due list; reminders only (CR-015) | M5b | WS-BE + WS-FE | `lib/domain/notifications.ts`, `components/outreach/FollowUp.tsx`, `components/shell/NotificationsBell.tsx` | C15-B01 | BUILT (phase B), offline and live PASS |
+| FR-CMP-1 | P0 | Named campaigns; a company is in one active campaign at a time (CR-015) | M5b | WS-BE + WS-FE | `lib/server/campaign-service.ts`, `components/campaigns` | C15-C01 | BUILT (phase C), offline and live PASS |
+| FR-CMP-2 | P0 | Campaign funnel numbers read from business tables (CR-015) | M5b | WS-BE + WS-FE | `lib/domain/campaign.ts`, `components/campaigns/FunnelBars.tsx` | C15-C02 | BUILT (phase C), offline and live PASS |
+| FR-CMP-3 | P0 | Adding to a campaign never starts research or a draft (CR-015) | M5b | WS-BE | `lib/server/campaign-service.ts` | C15-C03 | BUILT (phase C), offline and live PASS |
+| FR-DRF-7 | P0 | One AI follow-up per first message from its checked facts, six rules plus V7, one-by-one approval, counted in the draft cap (CR-015) | M5b | WS-AI + WS-BE + WS-FE | — | C15-D01 to D04 | BUILT (phase D), offline and live PASS; the monthly draft cap is not enforced yet (M6) |
+| FR-DSH-1 | P0 | Home shows leads, contacted, replied, meetings, reply rate and follow-ups due (CR-015) | M5b | WS-BE + WS-FE | `lib/server/dashboard-service.ts`, `components/dashboard/OutreachCards.tsx` | C15-A06 | BUILT (phase A), offline and live PASS |
 | FR-SND-1 | P1 | Controlled by an organization setting `send_after_approval`, which only exists when the platform-level founder switch F1 is on. Default: **off** | P1+ | — | — | Milestone tests | NOT RUN |
 | FR-SND-2 | P1 | Only drafts in state `APPROVED` can be sent. The exact approved version is sent; any edit returns the draft to `DRAFT_READY` and needs re-approval | P1+ | — | — | AC36, AC37 | NOT RUN |
 | FR-SND-3 | P1 | Approving and sending are **two actions**: the reviewer approves, then clicks **Send** (or schedules it). No auto-approve, no bulk approve-and-send | P1+ | — | — | AC36, AC37 | NOT RUN |

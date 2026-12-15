@@ -6,7 +6,7 @@ import { FilePenLine } from "lucide-react";
 import type { DraftReaderFeedback } from "@/lib/contracts/draft";
 import type { DraftState } from "@/lib/contracts/status";
 import { rewriteNeedsConfirm, stashNotice } from "@/lib/ui/approvals";
-import { generateDraftAndWait, pendingDraftTask, resumeDraftTask } from "@/lib/ui/drafts-generate";
+import { generateDraftAndWait, pendingDraftTask, pendingFollowUpTask, requestFollowUpAndWait, resumeDraftTask, resumeFollowUpTask } from "@/lib/ui/drafts-generate";
 import type { WaitingInfo } from "@/lib/ui/icp-generate";
 import { Banner } from "@/components/companies/Banner";
 import { Btn } from "@/components/companies/Btn";
@@ -22,8 +22,27 @@ import { REWRITE_BUTTON, REWRITE_TITLE, rewriteText, type ScoreGate } from "./pe
  *
  * Advice only: it never switches Approve, Edit or Reject off, and the version on screen stays in the list as history. `gate` says whether this person may
  * write from here; the server checks every rule again (a refusal is a plain 403 or 409 and nothing is written).
+ *
+ * CR-015 phase D: on a follow-up the same button writes a new version of the FOLLOW-UP (`followUpOutreachId` is the sent first message it follows), never a
+ * version of the first message.
  */
-export function PersonaRewrite({ companyId, company, version, draftState, feedback, gate }: { companyId: string; company: string; version: number; draftState: DraftState; feedback: DraftReaderFeedback; gate: ScoreGate }) {
+export function PersonaRewrite({
+  companyId,
+  company,
+  version,
+  draftState,
+  feedback,
+  gate,
+  followUpOutreachId,
+}: {
+  companyId: string;
+  company: string;
+  version: number;
+  draftState: DraftState;
+  feedback: DraftReaderFeedback;
+  gate: ScoreGate;
+  followUpOutreachId?: string;
+}) {
   const router = useRouter();
   const whyId = useId();
   const [busy, setBusy] = useState<{ waiting: WaitingInfo | null } | null>(null);
@@ -38,12 +57,13 @@ export function PersonaRewrite({ companyId, company, version, draftState, feedba
 
   // A reload while the AI step was writing: pick the task up again instead of offering to start a second draft.
   useEffect(() => {
-    if (!pendingDraftTask(companyId)) return;
+    if (!(followUpOutreachId ? pendingFollowUpTask(followUpOutreachId) : pendingDraftTask(companyId))) return;
     let cancelled = false;
     (async () => {
       setBusy({ waiting: null });
       try {
-        const res = await resumeDraftTask(companyId, (w) => !cancelled && setBusy({ waiting: w }));
+        const onWaiting = (w: WaitingInfo | null) => !cancelled && setBusy({ waiting: w });
+        const res = await (followUpOutreachId ? resumeFollowUpTask(followUpOutreachId, onWaiting) : resumeDraftTask(companyId, onWaiting));
         if (res && !cancelled) open(res);
       } catch (e) {
         if (!cancelled) setError(failureText(e));
@@ -56,13 +76,14 @@ export function PersonaRewrite({ companyId, company, version, draftState, feedba
     };
     // Runs once per company on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId]);
+  }, [companyId, followUpOutreachId]);
 
   async function write() {
     setError(null);
     setBusy({ waiting: null });
     try {
-      open(await generateDraftAndWait(companyId, (w) => setBusy({ waiting: w })));
+      const onWaiting = (w: WaitingInfo | null) => setBusy({ waiting: w });
+      open(await (followUpOutreachId ? requestFollowUpAndWait(followUpOutreachId, onWaiting) : generateDraftAndWait(companyId, onWaiting)));
     } catch (e) {
       setError(failureText(e));
     } finally {

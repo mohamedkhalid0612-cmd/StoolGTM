@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
  * and nothing is sent. Built on the native <dialog> like ConfirmDialog (focus is trapped, Escape cancels, focus returns to the control that opened it), but
  * the cursor starts in the reason box, so pressing R and typing works.
  */
-export function RejectDialog({ open, busy, onConfirm, onCancel }: { open: boolean; busy: boolean; onConfirm: (reason: string) => void; onCancel: () => void }) {
+export function RejectDialog({ open, busy, onConfirm, onCancel, followUp = false }: { open: boolean; busy: boolean; onConfirm: (reason: string) => void; onCancel: () => void; /** CR-015 phase D: the draft is a follow-up, written again from the Outreach page. */ followUp?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +53,7 @@ export function RejectDialog({ open, busy, onConfirm, onCancel }: { open: boolea
       <h2 id={titleId} className="text-lg">
         Reject this draft?
       </h2>
-      <p className="mt-2 mb-0 text-sm text-muted-aa">The reason is saved with your name. The draft can&apos;t be approved after this. Write a new one from the company page if you still want a message.</p>
+      <p className="mt-2 mb-0 text-sm text-muted-aa">The reason is saved with your name. The draft can&apos;t be approved after this. {followUp ? "Write the follow-up again from the Outreach page if you still want one." : "Write a new one from the company page if you still want a message."}</p>
       <div className="mt-4 flex flex-col gap-1.5">
         <label htmlFor={boxId} className="text-sm font-semibold text-ink">
           Why are you rejecting it?

@@ -1,6 +1,6 @@
 # M5b: Outreach Workspace (CR-015)
 
-> Status: **NOT STARTED** (documents written 2026-12-14) · Gate: waits for M5 🟢/🟡 and the owner's approval. Kickoff pack: `../cr015-kickoff.md` (binding design decisions). Change request: `../change-requests.md` (CR-015, with CR-016 as the record of the LinkedIn cookie request).
+> Status: **PHASE A IN PROGRESS** (started 2026-12-15 on the owner's instruction, before the M5 gate is decided; nothing merged or committed, migrations written but not applied) · Gate: the CR-015 Green Gate needs the owner's approval; the M5 gate is still open. Kickoff pack: `../cr015-kickoff.md` (binding design decisions). Change request: `../change-requests.md` (CR-015, with CR-016 as the record of the LinkedIn cookie request).
 
 ## Goal
 

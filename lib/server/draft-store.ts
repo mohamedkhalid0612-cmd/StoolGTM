@@ -8,7 +8,7 @@
  * No method reads or writes anything about a person except the user ids the table already stores (they never leave the server).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DraftValidation, DRAFT_TRANSITIONS, type DraftSegment, type DraftState } from "@/lib/contracts";
+import { DraftValidation, DRAFT_TRANSITIONS, type DraftSegment, type DraftSequence, type DraftState } from "@/lib/contracts";
 import type { DraftCompanyInfo, DraftResearchSignal, DraftRow, NewDraft, StoredDraftEvidence } from "@/lib/domain/draft-facts";
 import type { FakeStore } from "./fake-store";
 
@@ -44,19 +44,39 @@ export interface EditedVersion {
   requested_by: string;
 }
 
+/**
+ * The narrow columns of a draft that the Outreach list needs (CR-015 phase D): which sequence it is, which first message it follows, its version and state. No text, no evidence, no
+ * person. Read for many companies at once so the list never reads a message text.
+ */
+export interface DraftHead {
+  id: string;
+  company_id: string;
+  version: number;
+  sequence: DraftSequence;
+  parent_draft_id: string | null;
+  state: DraftState;
+}
+
 export interface DraftStore {
-  /** A new draft version. `version_taken`: the unique index (company, version) refused it, because another request wrote that version first. */
+  /** A new draft version. `version_taken`: the unique index (company, sequence, version) refused it, because another request wrote that version first. */
   insertDraft(orgId: string, d: NewDraft): Promise<InsertDraftResult>;
   getDraft(orgId: string, id: string): Promise<DraftRow | null>;
-  /** Every version of the company's draft, newest first. */
-  listCompanyDrafts(orgId: string, companyId: string): Promise<DraftRow[]>;
+  /**
+   * Every version of the company's draft of ONE sequence (1 first message, 2 follow-up), newest first. The sequence is required on purpose: "the newest version" is per company AND
+   * sequence everywhere (CR-015 phase D, D2), so a caller that forgets it does not compile.
+   */
+  listCompanyDrafts(orgId: string, companyId: string, sequence: DraftSequence): Promise<DraftRow[]>;
+  /** Both chains of the company's drafts for the company page: sequence 1 first, then sequence 2, the newest version first inside each. */
+  listCompanyDraftChains(orgId: string, companyId: string): Promise<DraftRow[]>;
+  /** Every draft (any sequence, version and state) of these companies as `DraftHead`s: id, company, version, sequence, parent and state only. */
+  listDraftHeads(orgId: string, companyIds: readonly string[]): Promise<DraftHead[]>;
   /** Drafts in one state, oldest first (the approval queue). */
   listDraftsInState(orgId: string, state: DraftState, limit: number): Promise<DraftRow[]>;
   /** Drafts of these companies in these states (suppression voids them). */
   listDraftsOfCompanies(orgId: string, companyIds: readonly string[], states: readonly DraftState[]): Promise<DraftRow[]>;
   /** Compare-and-set: moves the draft to `to` (and sets the patch) only when it is still in one of the `from` states. Null when it is not (it changed meanwhile). */
   transitionDraft(orgId: string, id: string, from: readonly DraftState[], to: DraftState, patch?: DraftPatch): Promise<DraftRow | null>;
-  /** Atomic edit: the draft (still DRAFT_READY and the newest version) becomes EDITED and version n+1 is saved as DRAFT_READY. `state_changed` saves nothing. */
+  /** Atomic edit: the draft (still DRAFT_READY and the newest version of its company and sequence) becomes EDITED and version n+1 (same sequence and parent) is saved as DRAFT_READY. `state_changed` saves nothing. */
   createEditedVersion(orgId: string, fromId: string, next: EditedVersion): Promise<EditedVersionResult>;
   /** Atomic export: every APPROVED draft in the list becomes EXPORTED, EXPORTED ones stay. Null (nothing changed) when an id is missing or in another state. */
   exportDrafts(orgId: string, ids: readonly string[], at: string): Promise<DraftRow[] | null>;
@@ -71,7 +91,7 @@ export interface DraftStore {
 const REPLACING_RUN_STATUSES = ["RESEARCHED", "NO_EVIDENCE", "NEEDS_RESOLUTION"] as const;
 
 const DRAFT_COLUMNS =
-  "id, company_id, version, subject, segments, validator_result, evidence, state, requested_by, approved_by, approved_at, consent_confirmed_by, consent_confirmed_at, rejection_reason, rejected_by, rejected_at, revoked_at, exported_at, created_at";
+  "id, company_id, version, sequence, parent_draft_id, subject, segments, validator_result, evidence, state, requested_by, approved_by, approved_at, consent_confirmed_by, consent_confirmed_at, rejection_reason, rejected_by, rejected_at, revoked_at, exported_at, created_at";
 
 const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
@@ -82,6 +102,8 @@ export function draftRowOf(r: Record<string, unknown>): DraftRow {
     id: r.id as string,
     company_id: r.company_id as string,
     version: r.version as number,
+    sequence: r.sequence === 2 ? 2 : 1, // a row written before phase D has no sequence: it is a first message
+    parent_draft_id: text(r.parent_draft_id),
     subject: text(r.subject),
     segments: Array.isArray(r.segments) ? (r.segments as DraftSegment[]) : [],
     validator_result: validation.success ? validation.data : null,
@@ -119,6 +141,8 @@ export function createDraftMethods({ db, fail }: SupabaseDeps): DraftStore {
           org_id: orgId,
           company_id: d.company_id,
           version: d.version,
+          sequence: d.sequence,
+          parent_draft_id: d.parent_draft_id,
           subject: d.subject,
           segments: d.segments,
           validator_result: d.validator_result,
@@ -141,10 +165,35 @@ export function createDraftMethods({ db, fail }: SupabaseDeps): DraftStore {
       return data ? draftRowOf(data) : null;
     },
 
-    async listCompanyDrafts(orgId, companyId) {
-      const { data, error } = await db().from("drafts").select(DRAFT_COLUMNS).eq("org_id", orgId).eq("company_id", companyId).order("version", { ascending: false }).limit(200);
+    async listCompanyDrafts(orgId, companyId, sequence) {
+      const { data, error } = await db().from("drafts").select(DRAFT_COLUMNS).eq("org_id", orgId).eq("company_id", companyId).eq("sequence", sequence).order("version", { ascending: false }).limit(200);
       if (error) fail("listCompanyDrafts", error);
       return (data ?? []).map(draftRowOf);
+    },
+
+    async listCompanyDraftChains(orgId, companyId) {
+      const { data, error } = await db().from("drafts").select(DRAFT_COLUMNS).eq("org_id", orgId).eq("company_id", companyId).order("sequence", { ascending: true }).order("version", { ascending: false }).limit(400);
+      if (error) fail("listCompanyDraftChains", error);
+      return (data ?? []).map(draftRowOf);
+    },
+
+    async listDraftHeads(orgId, companyIds) {
+      const out: DraftHead[] = [];
+      for (let i = 0; i < companyIds.length; i += 100) {
+        const { data, error } = await db()
+          .from("drafts")
+          .select("id, company_id, version, sequence, parent_draft_id, state")
+          .eq("org_id", orgId)
+          .in("company_id", companyIds.slice(i, i + 100))
+          .order("id", { ascending: true })
+          .limit(2000);
+        if (error) fail("listDraftHeads", error);
+        for (const r of data ?? []) {
+          const x = r as Record<string, unknown>;
+          out.push({ id: x.id as string, company_id: x.company_id as string, version: x.version as number, sequence: x.sequence === 2 ? 2 : 1, parent_draft_id: text(x.parent_draft_id), state: x.state as DraftState });
+        }
+      }
+      return out;
     },
 
     async listDraftsInState(orgId, state, limit) {
@@ -248,12 +297,14 @@ const strip = (r: StoredRow): DraftRow => {
 export function createFakeDraftMethods(store: FakeStore): DraftStore {
   return {
     async insertDraft(orgId, d) {
-      if (store.drafts.some((r) => r.company_id === d.company_id && r.version === d.version)) return { ok: false, reason: "version_taken" };
+      if (store.drafts.some((r) => r.company_id === d.company_id && r.sequence === d.sequence && r.version === d.version)) return { ok: false, reason: "version_taken" };
       const row: StoredRow = {
         org_id: orgId,
         id: d.id,
         company_id: d.company_id,
         version: d.version,
+        sequence: d.sequence,
+        parent_draft_id: d.parent_draft_id,
         subject: d.subject,
         segments: structuredClone(d.segments),
         validator_result: structuredClone(d.validator_result),
@@ -278,8 +329,16 @@ export function createFakeDraftMethods(store: FakeStore): DraftStore {
       const r = store.drafts.find((x) => x.org_id === orgId && x.id === id);
       return r ? strip(r) : null;
     },
-    async listCompanyDrafts(orgId, companyId) {
-      return store.drafts.filter((x) => x.org_id === orgId && x.company_id === companyId).sort((a, b) => b.version - a.version).map(strip);
+    async listCompanyDrafts(orgId, companyId, sequence) {
+      return store.drafts.filter((x) => x.org_id === orgId && x.company_id === companyId && x.sequence === sequence).sort((a, b) => b.version - a.version).map(strip);
+    },
+    async listCompanyDraftChains(orgId, companyId) {
+      return store.drafts.filter((x) => x.org_id === orgId && x.company_id === companyId).sort((a, b) => a.sequence - b.sequence || b.version - a.version).map(strip);
+    },
+    async listDraftHeads(orgId, companyIds) {
+      return store.drafts
+        .filter((x) => x.org_id === orgId && companyIds.includes(x.company_id))
+        .map((x) => ({ id: x.id, company_id: x.company_id, version: x.version, sequence: x.sequence, parent_draft_id: x.parent_draft_id, state: x.state }));
     },
     async listDraftsInState(orgId, state, limit) {
       return store.drafts.filter((x) => x.org_id === orgId && x.state === state).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)).slice(0, limit).map(strip);
@@ -296,13 +355,15 @@ export function createFakeDraftMethods(store: FakeStore): DraftStore {
     async createEditedVersion(orgId, fromId, next) {
       const old = store.drafts.find((x) => x.org_id === orgId && x.id === fromId);
       if (!old || old.state !== "DRAFT_READY") return { ok: false, reason: "state_changed" };
-      if (store.drafts.some((x) => x.company_id === old.company_id && x.version > old.version)) return { ok: false, reason: "state_changed" };
+      if (store.drafts.some((x) => x.company_id === old.company_id && x.sequence === old.sequence && x.version > old.version)) return { ok: false, reason: "state_changed" };
       old.state = "EDITED";
       const row: StoredRow = {
         ...old,
         org_id: orgId,
         id: next.id,
         version: old.version + 1,
+        sequence: old.sequence,
+        parent_draft_id: old.parent_draft_id,
         subject: next.subject,
         segments: structuredClone(next.segments),
         validator_result: structuredClone(next.validator_result),

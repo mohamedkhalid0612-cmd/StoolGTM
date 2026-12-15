@@ -20,3 +20,7 @@ export * from "./evidence";
 export * from "./dashboard";
 export * from "./notifications";
 export * from "./insights";
+export * from "./outreach";
+export * from "./campaign";
+export * from "./followup";
+export * from "./linkedin";

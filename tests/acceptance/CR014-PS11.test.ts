@@ -100,7 +100,8 @@ describe.skipIf(!!skip)("CR014-PS11 layer 2: another organization's draft is a 4
         }
       }
     }
-  });
+    // 64 requests to the app and the cloud database: it took 25 s alone and timed out at the default 30 s in the phase D regression (a latency margin, the same kind as ERR-QA-026)
+  }, 180_000);
 
   it("CR014-PS11 layer 2: a scored draft and a draft never scored give B the same answer (the score state does not show through)", async () => {
     const x = await getPersonaScoresRaw(b.admin, scored.draftId!);

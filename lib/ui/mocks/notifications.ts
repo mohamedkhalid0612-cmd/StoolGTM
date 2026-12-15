@@ -12,6 +12,9 @@
  *   notifications-arriving   the board's events, and one more that appears 70 seconds later (to watch the 60 s check work)
  *   notifications-slow       the board's events, but every list answer takes 2.5 s (the loading state)
  *   notifications-error      the list never loads (the "We could not load your notifications." state with Try again)
+ * Follow-up reminders (CR-015 phase B, kind `follow_up_due`) are not stored in the feed. They are worked out on every request from the mock's own
+ * sent messages (see `followUpEvents`), as the real server reads them from `outreach_messages`: a message whose follow-up date has arrived and that has
+ * no outcome is one item, so marking an outcome, clearing the date or moving it to a later day takes it away at once. `?mock-seed=outreach` has one.
  * Each set also adds the board's sample companies (Fernhollow Foods, Holtby Cold Chain, Larchmere Logistics …) when the
  * mock has no companies yet, so search and the links in the rows have something to open. Mock builds only.
  */
@@ -27,6 +30,7 @@ import {
   type NotificationReadResult,
 } from "@/lib/contracts/notifications";
 import type { ActorKind, CompanyStatus } from "@/lib/contracts/status";
+import { isDue, mockToday, outreachRows } from "./outreach";
 import { saveMockDb, type MockDb } from "./state";
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -191,18 +195,44 @@ function isUnread(e: MockEvent, p: Person | undefined): boolean {
   return !p?.reads.some((r) => r.key === e.key && r.at === e.at);
 }
 
-/** Events inside the 30-day window that have already happened, newest first. */
-export function eventsInWindow(feed: MockFeed, now: number): MockEvent[] {
+/**
+ * The follow-up reminders of the mock's sent messages (CR-015 phase B): one per message whose follow-up date has arrived (the viewer's today or earlier) and
+ * that has no outcome yet, keyed by the message id, at the follow-up date as a UTC midnight, nobody as the actor. Only dates inside the 30-day window are
+ * listed. They are never stored in the feed, so they follow the sent messages: a new outcome, a cleared date or a later date takes the item away, and a
+ * later date makes it unread again (a new `at`).
+ */
+export function followUpEvents(db: MockDb, now: number): MockEvent[] {
+  const today = mockToday(new Date(now));
   const from = now - NOTIFICATION_WINDOW_DAYS * DAY;
-  return feed.events.filter((e) => {
-    const t = Date.parse(e.at);
-    return t >= from && t <= now;
-  }).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const events: MockEvent[] = [];
+  for (const row of outreachRows(db)) {
+    if (!isDue(row, today) || row.follow_up_on === null) continue;
+    const at = `${row.follow_up_on}T00:00:00.000Z`;
+    const company = db.companies.find((c) => c.id === row.company_id);
+    if (!company || Date.parse(at) < from) continue;
+    events.push({ kind: "follow_up_due", key: `follow_up_due:${row.id}`, at, by: null, company: { id: company.id, name: company.name }, outreach_id: row.id, channel: row.channel, follow_up_on: row.follow_up_on });
+  }
+  return events;
 }
 
-export function viewFor(feed: MockFeed, userId: string, now: number): { items: NotificationItem[]; unread: number } {
+/**
+ * Events inside the 30-day window that have already happened, newest first. `derived` are events worked out from other tables (the follow-up reminders):
+ * they are already known to have happened (their own date test passed), so only the sorting applies to them.
+ */
+export function eventsInWindow(feed: MockFeed, now: number, derived: readonly MockEvent[] = []): MockEvent[] {
+  const from = now - NOTIFICATION_WINDOW_DAYS * DAY;
+  return [
+    ...feed.events.filter((e) => {
+      const t = Date.parse(e.at);
+      return t >= from && t <= now;
+    }),
+    ...derived,
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
+export function viewFor(feed: MockFeed, userId: string, now: number, derived: readonly MockEvent[] = []): { items: NotificationItem[]; unread: number } {
   const person = feed.people[userId];
-  const items = eventsInWindow(feed, now).map((e): NotificationItem => {
+  const items = eventsInWindow(feed, now, derived).map((e): NotificationItem => {
     const { by, ...facts } = e;
     return { ...facts, read: !isUnread(e, person), actor: actorFor(by, userId) } as NotificationItem;
   });
@@ -288,7 +318,7 @@ export function notificationsHandlers(db: MockDb, options: NotificationsMockOpti
     return null;
   };
   const person = (f: MockFeed): Person => (f.people[db.user.id] ??= { read_all_at: null, reads: [] });
-  const result = (f: MockFeed): NotificationReadResult => ({ unread_count: viewFor(f, db.user.id, now()).unread, read_all_at: f.people[db.user.id]?.read_all_at ?? null });
+  const result = (f: MockFeed): NotificationReadResult => ({ unread_count: viewFor(f, db.user.id, now(), followUpEvents(db, now())).unread, read_all_at: f.people[db.user.id]?.read_all_at ?? null });
 
   return [
     http.get("*/api/notifications", async ({ request }) => {
@@ -301,7 +331,7 @@ export function notificationsHandlers(db: MockDb, options: NotificationsMockOpti
       if (!parsed.success) return fail(400, "VALIDATION_FAILED", "Check the highlighted fields.");
       const { limit, cursor, unread_only } = parsed.data;
       const t = now();
-      const { items, unread } = viewFor(f, db.user.id, t);
+      const { items, unread } = viewFor(f, db.user.id, t, followUpEvents(db, t));
       const pool = unread_only ? items.filter((i) => !i.read) : items;
       const from = cursor ? Math.max(0, Number.parseInt(cursor, 10) || 0) : 0;
       const page = pool.slice(from, from + limit);
@@ -321,7 +351,7 @@ export function notificationsHandlers(db: MockDb, options: NotificationsMockOpti
       const parsed = MarkNotificationsReadInput.safeParse(await request.json().catch(() => ({})));
       if (!parsed.success) return fail(400, "VALIDATION_FAILED", "Choose at least one notification.", { keys: parsed.error.issues[0]?.message ?? "Invalid keys" });
       const f = load();
-      const known = eventsInWindow(f, now());
+      const known = eventsInWindow(f, now(), followUpEvents(db, now()));
       const events = parsed.data.keys.map((k) => known.find((e) => e.key === k));
       // One unknown key refuses the whole call and writes nothing (the same 404 as the real route).
       if (events.some((e) => !e)) return fail(404, "NOT_FOUND", "We could not find that.");

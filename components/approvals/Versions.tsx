@@ -6,11 +6,12 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 
 /**
  * The versions of this company's draft, newest first. Only the newest version can be approved, edited or copied; the others stay as history (m5-kickoff
- * decision 8). The one you are reading is marked, the others open it.
+ * decision 8). The one you are reading is marked, the others open it. CR-015 phase D: the list is the versions of ONE chain (the first message or its
+ * follow-up, `chainOf`), and a follow-up says so in the description.
  */
-export function Versions({ versions, currentId }: { versions: readonly DraftHistoryItem[] | null; currentId: string }) {
+export function Versions({ versions, currentId, followUp = false }: { versions: readonly DraftHistoryItem[] | null; currentId: string; followUp?: boolean }) {
   return (
-    <BentoCard title="Versions" description="Every version of this company's draft. Only the newest can be acted on." bodyClassName="gap-2">
+    <BentoCard title="Versions" description={followUp ? "Every version of this follow-up. Only the newest can be acted on." : "Every version of this company's draft. Only the newest can be acted on."} bodyClassName="gap-2">
       {versions === null ? (
         <p role="status" className="m-0 text-sm text-ink-muted">
           Reading the versions…

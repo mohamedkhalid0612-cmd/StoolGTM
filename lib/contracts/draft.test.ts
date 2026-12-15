@@ -8,6 +8,8 @@ import {
   DRAFT_MAX_ATTEMPTS,
   DRAFT_MAX_SEGMENTS,
   DRAFT_MIN_FACTS,
+  DRAFT_RULES_FIRST_MESSAGE,
+  DRAFT_RULES_FOLLOW_UP,
   DRAFT_RULE_TEXT,
   DRAFT_SEGMENT_MAX_CHARS,
   DRAFT_TRANSITIONS,
@@ -103,8 +105,10 @@ describe("draft state machine (PRD §6.3 and §7.7)", () => {
 });
 
 describe("draft validator rules (PRD §13.3)", () => {
-  it("has exactly the six rules V1 to V6, each with a plain sentence", () => {
-    expect(DraftRule.options).toEqual(["V1", "V2", "V3", "V4", "V5", "V6"]);
+  it("has the six rules V1 to V6 for a first message plus V7 for a follow-up (CR-015 phase D), each with a plain sentence", () => {
+    expect(DraftRule.options).toEqual(["V1", "V2", "V3", "V4", "V5", "V6", "V7"]);
+    expect(DRAFT_RULES_FIRST_MESSAGE).toEqual(["V1", "V2", "V3", "V4", "V5", "V6"]);
+    expect(DRAFT_RULES_FOLLOW_UP).toEqual(["V1", "V2", "V3", "V4", "V5", "V6", "V7"]);
     for (const r of DraftRule.options) expect(DRAFT_RULE_TEXT[r].length).toBeGreaterThan(10);
   });
 

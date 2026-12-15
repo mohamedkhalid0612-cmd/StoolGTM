@@ -1,6 +1,8 @@
-import { Building2 } from "lucide-react";
+import { Building2, FolderPlus } from "lucide-react";
+import { CAMPAIGN_NOTHING_STARTED_NOTE } from "@/lib/contracts/campaign";
 import type { ImportRowResult } from "@/lib/contracts/status";
 import { researchStartedText, type ConfirmOutcome } from "@/lib/ui/discovery";
+import { ADD_NEW_COMPANIES_LABEL } from "@/lib/ui/campaign";
 import { removedLine } from "@/lib/ui/discover-cr012";
 import { IMPORT_SWATCH, type Swatch } from "@/lib/ui/chart-palette";
 import { cx } from "@/lib/ui/cx";
@@ -19,8 +21,11 @@ const swatchFor = (result: string): Swatch => IMPORT_SWATCH[result as ImportRowR
  * the companies. The key lines say "Added: 22", "Already on your list, not added again: 2" and so on; "Removed: n" counts the companies you removed and the ones the
  * contact check removed (choice X1). Everything is counted from the candidates, so it is right again after a reload.
  * The heading takes focus after the confirmation (`headingRef`), so screen readers start here.
+ *
+ * `onAddToCampaign` (CR-015 phase C; given to a Reviewer or Admin when the run created companies) draws "Add the new companies to a campaign". It is a button of its
+ * own, apart from the confirmation: confirming started research and nothing else, and adding a company to a campaign starts none.
  */
-export function ConfirmedCard({ outcome, headingRef }: { outcome: ConfirmOutcome; headingRef: React.Ref<HTMLHeadingElement> }) {
+export function ConfirmedCard({ outcome, headingRef, onAddToCampaign }: { outcome: ConfirmOutcome; headingRef: React.Ref<HTMLHeadingElement>; onAddToCampaign?: () => void }) {
   const parts = outcome.results.map((r) => ({ key: r.result, label: r.label, count: r.count, swatch: swatchFor(r.result) }));
   return (
     <DCard labelledBy="done-h" className="gap-3">
@@ -52,10 +57,18 @@ export function ConfirmedCard({ outcome, headingRef }: { outcome: ConfirmOutcome
           </li>
         ) : null}
       </ul>
-      <div className="mt-auto pt-1">
-        <ActionButton href="/companies" icon={Building2}>
-          See your companies
-        </ActionButton>
+      <div className="mt-auto flex flex-col gap-2 pt-1">
+        <div className="flex flex-wrap gap-2">
+          <ActionButton href="/companies" icon={Building2}>
+            See your companies
+          </ActionButton>
+          {onAddToCampaign ? (
+            <ActionButton variant="secondary" icon={FolderPlus} onClick={onAddToCampaign}>
+              {ADD_NEW_COMPANIES_LABEL}
+            </ActionButton>
+          ) : null}
+        </div>
+        {onAddToCampaign ? <p className="m-0 text-[13px] leading-snug text-ink-muted">{CAMPAIGN_NOTHING_STARTED_NOTE}</p> : null}
       </div>
     </DCard>
   );

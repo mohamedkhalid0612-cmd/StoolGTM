@@ -5,6 +5,7 @@ import { Check, ClipboardCopy, Download, MessageSquare, Pencil, Undo2, X } from 
 import type { DraftView } from "@/lib/contracts/draft";
 import { actionGate, approveGate, COPY_LABEL, decisionSet, type DraftAction, type Gate } from "@/lib/ui/approvals";
 import { Btn } from "@/components/companies/Btn";
+import { OpenOnLinkedIn } from "@/components/outreach/OpenOnLinkedIn";
 import { ConsentBox } from "./ConsentBox";
 
 export type Busy = null | "approve" | "reject" | "revoke" | "copy-email" | "copy-linkedin" | "export";
@@ -125,6 +126,8 @@ export function DecisionPanel({
             <MessageSquare aria-hidden className="size-4" />
             {COPY_LABEL.linkedin}
           </Btn>
+          {/* CR-015: a plain link to a LinkedIn company search, for any draft that can be copied. No request of ours, nothing stored. */}
+          {view.can.copy ? <OpenOnLinkedIn companyName={view.company_name} /> : null}
           <Btn variant="sec" loading={busy === "export"} {...props("export", onExport)}>
             <Download aria-hidden className="size-4" />
             {COPY_LABEL.export}
@@ -138,6 +141,9 @@ export function DecisionPanel({
         </p>
       ) : null}
       {set === "copy" ? <p className="m-0 text-[13px] leading-snug text-ink-muted">Copying again is allowed and is logged. Nothing is sent by this product.</p> : null}
+      {(set === "after" || set === "copy") && view.can.copy ? (
+        <p className="m-0 text-[13px] leading-snug text-ink-muted">Open on LinkedIn opens a search for this company in a new tab. This product sends nothing and does not record the click.</p>
+      ) : null}
 
       {shown.length > 0 ? (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">

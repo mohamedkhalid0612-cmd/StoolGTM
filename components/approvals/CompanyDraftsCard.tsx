@@ -10,6 +10,7 @@ import { draftsApi } from "@/lib/ui/api-m5";
 import { generateDraftAndWait, pendingDraftTask, resumeDraftTask } from "@/lib/ui/drafts-generate";
 import type { WaitingInfo } from "@/lib/ui/icp-generate";
 import { rewriteNeedsConfirm, shortDate, writeBlockedReason, writeRoleReason } from "@/lib/ui/approvals";
+import { chainOf } from "@/lib/ui/followup";
 import { can } from "@/lib/ui/permissions";
 import { BentoCard } from "@/components/ui/bento/BentoCard";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -19,6 +20,7 @@ import { useSession } from "@/components/shell/SessionProvider";
 import { Banner } from "@/components/companies/Banner";
 import { Btn } from "@/components/companies/Btn";
 import { DraftWaiting } from "./DraftWaiting";
+import { FollowUpChain } from "./FollowUpChain";
 
 const NOT_WRITTEN = "The draft could not be written. Nothing was saved. Please try again.";
 
@@ -137,7 +139,11 @@ export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "i
     }
   }
 
-  const newest = list && list.length > 0 ? list[0] : null;
+  // CR-015 phase D: the list holds two chains, the first message (sequence 1) and its follow-up (sequence 2); versions count inside each. This card writes and
+  // decides only the first message; the follow-up chain is listed below it and is written from the Outreach page.
+  const first = chainOf(list, 1);
+  const followUps = chainOf(list, 2) ?? [];
+  const newest = first && first.length > 0 ? first[0] : null;
   // Writing a draft is for a researcher or admin (PRD 5.2): the role reason comes first, then the company's and the draft's own state.
   const roleBlock = me ? writeRoleReason(me.roles) : null;
   const blocked = list === null ? null : (roleBlock ?? writeBlockedReason(company.status, newest?.state ?? null));
@@ -165,6 +171,7 @@ export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "i
         </div>
       ) : (
         <>
+          {followUps.length > 0 ? <h3 className="m-0 text-[13px] font-semibold text-ink-muted">First message</h3> : null}
           {newest ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <b className="text-sm font-semibold text-ink">Version {newest.version}</b>
@@ -215,9 +222,9 @@ export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "i
 
       {list !== null && !loadError && !busy ? <WriteControls label={label} primary={!newest} blocked={blocked} mayWrite={!roleBlock} mayDecide={decides} onWrite={onWrite} /> : null}
 
-      {list !== null && list.length > 1 ? (
+      {first !== null && first.length > 1 ? (
         <ol aria-label="Earlier versions, newest first" className="m-0 flex list-none flex-col gap-1.5 p-0">
-          {list.slice(1).map((v) => (
+          {first.slice(1).map((v) => (
             <li key={v.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl px-3.5 py-1.5 shadow-[inset_0_0_0_1px_var(--p-line)]">
               <Link href={`/approvals/${encodeURIComponent(v.id)}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-link underline underline-offset-[3px]">
                 Version {v.version}
@@ -228,6 +235,8 @@ export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "i
           ))}
         </ol>
       ) : null}
+
+      {followUps.length > 0 ? <FollowUpChain versions={followUps} /> : null}
 
       <ConfirmDialog
         open={confirmOpen}

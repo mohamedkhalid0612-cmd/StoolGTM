@@ -48,6 +48,15 @@ describe("notification items", () => {
     expect(NotificationItem.safeParse({ key: `offer_selected:${RUN}`, kind: "offer_selected", at, read: false, actor: "you", icp_version: 3, offer_kinds: ["REGULAR"] }).success).toBe(true);
   });
 
+  it("a follow-up that is due carries the company, the channel and the date, and its key ends with the message row", () => {
+    const due = { key: `follow_up_due:${RUN}`, kind: "follow_up_due", at: "2026-12-14T00:00:00.000Z", read: false, actor: null, company: { id: "c3", name: "Harbour Cold Chain" }, outreach_id: RUN, channel: "email", follow_up_on: "2026-12-14" };
+    expect(NotificationItem.safeParse(due).success).toBe(true);
+    expect(NotificationItem.safeParse({ ...due, channel: "sms" }).success).toBe(false);
+    expect(NotificationItem.safeParse({ ...due, follow_up_on: "14 Dec" }).success).toBe(false);
+    expect(NotificationItem.safeParse({ ...due, outreach_id: "0f0f0f0f-0000-4000-8000-000000000002" }).success).toBe(false);
+    expect(NotificationItem.safeParse({ ...due, key: `hold_placed:${RUN}` }).success).toBe(false);
+  });
+
   it("one item per offer selection, with its one or two offers", () => {
     const sel = { key: `offer_selected:${RUN}`, kind: "offer_selected", at, read: false, actor: "you", icp_version: 3 };
     expect(NotificationItem.safeParse({ ...sel, offer_kinds: ["NO_BRAINER_A", "REGULAR"] }).success).toBe(true);

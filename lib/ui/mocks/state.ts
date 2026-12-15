@@ -10,7 +10,9 @@ import type { RunDetail } from "@/lib/contracts/run";
 import type { Offer } from "@/lib/contracts/offers";
 import type { Candidate, DiscoveryRun } from "@/lib/contracts/discovery";
 import type { DraftSegmentView, DraftValidation, DraftWarning } from "@/lib/contracts/draft";
-import type { DraftState } from "@/lib/contracts/status";
+import type { DraftSequence, DraftState } from "@/lib/contracts/status";
+import type { CampaignChannel } from "@/lib/contracts/campaign";
+import type { CampaignStatus, OutreachChannel, OutreachOutcome } from "@/lib/contracts/outreach";
 import { Role as RoleSchema } from "@/lib/contracts/status";
 
 export interface MockDb {
@@ -42,6 +44,47 @@ export interface MockDb {
   /** M5: the drafts of every company (every version is a row), and the draft tasks that are waiting for "the AI step" (see mocks/drafts.ts). */
   drafts: MockDraft[];
   draftTasks: MockDraftTask[];
+  /** CR-015: the sent messages, one per exported draft that a person marked as sent (see mocks/outreach.ts). Optional: stored state written before CR-015 has none. */
+  outreach?: MockOutreach[];
+  /** CR-015 phase C: the campaigns and which companies are in them (see mocks/campaigns.ts). Optional: stored state written before phase C has none. */
+  campaigns?: MockCampaign[];
+  campaignMembers?: MockCampaignMember[];
+}
+
+/** A campaign in the mock backend: the stored part of the contract's CampaignView (the view adds the funnel and `can_manage`). */
+export interface MockCampaign {
+  id: string;
+  name: string;
+  channel: CampaignChannel;
+  status: CampaignStatus;
+  created_at: string;
+  /** Null while ACTIVE. */
+  archived_at: string | null;
+}
+
+/** A company that was added to a campaign and not removed. An archived campaign keeps its members; they no longer count as "in a campaign" (see `activeCampaignOf`). */
+export interface MockCampaignMember {
+  campaign_id: string;
+  company_id: string;
+  added_at: string;
+}
+
+/** A sent message in the mock backend: the stored part of the contract's OutreachMessageView (the view adds the company, `can_update`, `follow_up_due` and the note). */
+export interface MockOutreach {
+  id: string;
+  draft_id: string;
+  company_id: string;
+  channel: OutreachChannel;
+  /** A date, `YYYY-MM-DD`. */
+  sent_on: string;
+  /** The mock user id that marked it (the view only says `sent_by_you`). */
+  sent_by: string;
+  outcome: OutreachOutcome | null;
+  outcome_at: string | null;
+  follow_up_on: string | null;
+  /** CR-015 phase C: the company's active campaign when it was marked as sent (copied then, never rewritten). Optional: stored state written before phase C has none. */
+  campaign_id?: string | null;
+  created_at: string;
 }
 
 /** A draft in the mock backend: the stored part of the contract's DraftView (the server adds `can`, the footer and the warnings that depend on who looks). */
@@ -61,6 +104,10 @@ export interface MockDraft {
   approved_at: string | null;
   rejection_reason: string | null;
   created_at: string;
+  /** CR-015 phase D: 1 for a first message, 2 for the follow-up. Optional: stored state written before phase D has none, which means 1. */
+  sequence?: DraftSequence;
+  /** CR-015 phase D: for a follow-up, the id of the first message's draft (a sent, exported draft); null or absent for a first message. */
+  parent_draft_id?: string | null;
 }
 
 /** A "write a draft" request that waits for the AI step: it finishes after a few reads, like a research run advances. */
@@ -70,6 +117,8 @@ export interface MockDraftTask {
   polls: number;
   /** Set once the task is done, so reading it again answers the same draft. */
   draft_id: string | null;
+  /** CR-015 phase D: set when the task is a follow-up for this sent first message (`OutreachMessageView.id`); absent for a first draft. */
+  outreach_id?: string;
 }
 
 export interface MockDiscovery {
@@ -121,6 +170,9 @@ export function createMockDb(overrides: Partial<MockDb> = {}): MockDb {
     discovery: emptyDiscovery(),
     drafts: [],
     draftTasks: [],
+    outreach: [],
+    campaigns: [],
+    campaignMembers: [],
     ...overrides,
   };
 }
@@ -184,6 +236,14 @@ export async function applyMockQuery(): Promise<void> {
   if (new URLSearchParams(window.location.search).get("mock-seed") === "m4" && mockDb.companies.length === 0) {
     const { seedM4 } = await import("./research");
     seedM4(mockDb);
+    saveMockDb();
+    return;
+  }
+  // `?mock-seed=outreach` is the approvals set plus sent messages in every state, so the Outreach page, Mark as sent and the Home numbers can be seen (CR-015;
+  // see mocks/outreach-seed.ts). Combine with `&mock-roles=researcher` for the read-only view.
+  if ((new URLSearchParams(window.location.search).get("mock-seed") ?? "").startsWith("outreach") && mockDb.companies.length === 0) {
+    const { seedOutreach } = await import("./outreach-seed");
+    seedOutreach(mockDb);
     saveMockDb();
     return;
   }

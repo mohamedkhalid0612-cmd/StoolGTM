@@ -50,6 +50,7 @@ import { CompanyStatus, type Role } from "@/lib/contracts/status";
 import type { CompanyDetail } from "@/lib/contracts/company";
 import { localToday, shortDay } from "../date-range";
 import { seedM4b } from "./discovery";
+import { outreachNumbers } from "./outreach";
 import type { MockDb } from "./state";
 
 type Fail = (status: number, code: never, message: string, fields?: Record<string, string>) => Response;
@@ -211,6 +212,7 @@ export function buildSummary(db: MockDb, now: Date = new Date()): DashboardSumma
     companies_total: db.companies.length,
     holds_open: by.ON_HOLD,
     research_active: by.QUEUED + by.RESEARCHING,
+    outreach: outreachNumbers(db), // CR-015: the Home outreach cards (see mocks/outreach.ts)
     as_of: now.toISOString(),
   };
 }

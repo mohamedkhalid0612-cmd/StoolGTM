@@ -18,8 +18,11 @@ import {
   DRAFT_MAX_ATTEMPTS,
   DRAFT_MIN_FACTS,
   DraftJobInput,
+  FOLLOW_UP_BLOCKED_MESSAGE,
+  FOLLOW_UP_NOT_NEEDED_MESSAGE,
   formatDraftFailure,
   type ApproveDraftInput,
+  type CampaignRef,
   type CompanyDrafts,
   type CopyDraftInput,
   type CopyDraftResponse,
@@ -34,6 +37,7 @@ import {
   type DraftView,
   type EditDraftInput,
   type ExportDraftsInput,
+  type FollowUpAuditAction,
   type GenerateDraftInput,
   type GenerateDraftPending,
   type LeadGenContext,
@@ -68,21 +72,26 @@ import {
   type DraftRow,
 } from "@/lib/domain/draft-facts";
 import { validateDraft, type DraftValidationContext } from "@/lib/domain/draft-validator";
+import { followUpOfOutreach, followUpValidatorFacts } from "@/lib/domain/followup";
+import { clearsFollowUp, draftOutreachOf, type OutreachRow } from "@/lib/domain/outreach";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
-import { logEvent, queueRoot, readResult, readTask, rejectResult, updateTask } from "./dev-ai-queue";
-import { resolveDraftAi } from "./draft-ai";
+import { logEvent, queueRoot, readResult, readTask, rejectResult, updateTask, type DraftTaskContext } from "./dev-ai-queue";
+import { resolveDraftAi, type DraftAi } from "./draft-ai";
 import { citableFacts, DraftShapeError, parseDraftAnswer } from "./draft-seam";
 import { ApiError, notFound } from "./errors";
+import { gatherFollowUpMaterial, type FollowUpExtras } from "./followup-core";
 import { plainIcpPhrases } from "./icp-phrases";
 import { requireSelectedOffer } from "./offers-service";
+import { campaignFieldOf, readCampaignRefs } from "./campaign-refs";
+import { readSentMessage } from "./outreach-service";
 import { latestPersonaResult, readPersonaSummaries, scheduleAutomaticPersonaScoring } from "./persona-service";
 import { readerFeedbackOf } from "@/lib/domain/reader-feedback";
 import { loadCompany } from "./research-service";
 import type { Store } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const WAITING = "Waiting for the AI. In development, ask Claude Code to process the pending AI tasks.";
+export const WAITING = "Waiting for the AI. In development, ask Claude Code to process the pending AI tasks.";
 const QUEUE_LIMIT = 500;
 
 let nowOverride: (() => Date) | null = null;
@@ -91,7 +100,8 @@ export function setDraftClock(fn: (() => Date) | null): void {
   nowOverride = fn;
 }
 const now = (): Date => (nowOverride ? nowOverride() : new Date());
-const today = (): string => now().toISOString().slice(0, 10);
+/** The server's day (UTC), as YYYY-MM-DD, from the same clock (`setDraftClock`): the follow-up service (followup-service.ts) uses it too. */
+export const today = (): string => now().toISOString().slice(0, 10);
 
 const conflict = (message: string): ApiError => new ApiError("CONFLICT", message);
 
@@ -99,11 +109,17 @@ const conflict = (message: string): ApiError => new ApiError("CONFLICT", message
 // Audit (ids, version, format and rule numbers only: never draft text)
 // ---------------------------------------------------------------------------------------------------------------------
 
-async function audit(ctx: SessionContext, store: Store, action: M5AuditAction, target: { type: "draft" | "company"; id: string }, details: Record<string, unknown> = {}): Promise<void> {
+export async function audit(ctx: SessionContext, store: Store, action: M5AuditAction | FollowUpAuditAction, target: { type: "draft" | "company"; id: string }, details: Record<string, unknown> = {}): Promise<void> {
   await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action, targetType: target.type, targetId: target.id, details });
 }
 
-const draftDetails = (row: Pick<DraftRow, "company_id" | "version">, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ company_id: row.company_id, version: row.version, ...extra });
+/** Ids and numbers only. A follow-up's rows say so (`sequence: 2`); a first message's details are exactly as before. */
+const draftDetails = (row: Pick<DraftRow, "company_id" | "version" | "sequence">, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  company_id: row.company_id,
+  version: row.version,
+  ...(row.sequence === 2 ? { sequence: 2 } : {}),
+  ...extra,
+});
 
 /** The failed rules as numbers and segment positions: the only thing about a failed check that is written to the audit log. */
 const failedRulesOf = (v: DraftValidation): { rule: string; segment: number | null }[] => v.failures.map((f) => ({ rule: f.rule, segment: f.segment }));
@@ -132,22 +148,46 @@ interface Loaded {
   isNewest: boolean;
   /** CR-014: the persona-score summary of this version. Advisory: never read for a decision, and never able to fail a read (`readPersonaSummaries` does not throw). */
   persona: DraftPersonaSummary | null;
+  /** CR-015: the message when this (EXPORTED) draft was marked as sent; null when it was not; undefined when it could not be read (the view then leaves `outreach` out). Never read for a decision here. */
+  sent: OutreachRow | null | undefined;
+  /** CR-015 phase C: the campaign that message was sent in (`null`: none; `undefined`: not read or not available, the field is left out). Never able to fail a read. */
+  sentCampaign: CampaignRef | null | undefined;
+  /**
+   * CR-015 phase D: for a follow-up (sequence 2) the sent first message it follows: the row; `null` when there is none; `undefined` for a first message or when it could not be read
+   * (the view then leaves `follow_up_to` out). Advisory: an action re-reads it strictly (`requireFollowUpNeeded`).
+   */
+  parent: OutreachRow | null | undefined;
 }
 
 async function loadAround(ctx: SessionContext, store: Store, row: DraftRow): Promise<Loaded> {
   const [company] = await store.getDraftCompanies(ctx.org.id, [row.company_id]);
   if (!company) throw notFound();
   const research = (await store.getDraftResearchSignals(ctx.org.id, [row.company_id])).get(row.company_id) ?? NO_RESEARCH;
-  const history = await store.listCompanyDrafts(ctx.org.id, row.company_id);
+  const history = await store.listCompanyDrafts(ctx.org.id, row.company_id, row.sequence); // "newest" is per company AND sequence (phase D, D2)
   const newest = history[0];
   const persona = (await readPersonaSummaries(store, ctx.org.id, [row.id])).get(row.id) ?? null;
-  return { row, company, research, isNewest: !newest || newest.version <= row.version, persona };
+  const sent = row.state === "EXPORTED" ? await readSentMessage(store, ctx.org.id, row.id) : null; // only an exported draft can have been marked as sent
+  const sentCampaign = sent ? campaignFieldOf(await readCampaignRefs(store, ctx.org.id, [sent.campaign_id]), sent.campaign_id) : undefined;
+  const parent = row.sequence === 2 && row.parent_draft_id ? await readSentMessage(store, ctx.org.id, row.parent_draft_id) : undefined;
+  return { row, company, research, isNewest: !newest || newest.version <= row.version, persona, sent, sentCampaign, parent };
 }
 
-const viewOf = (ctx: SessionContext, l: Loaded): DraftView =>
-  toDraftView(l.row, { roles: ctx.roles, requestedByYou: l.row.requested_by !== null && l.row.requested_by === ctx.user.id, isNewest: l.isNewest, company: l.company, research: l.research, persona: l.persona });
+const viewOf = (ctx: SessionContext, l: Loaded): DraftView => {
+  const followUpTo = l.row.sequence === 2 && l.parent !== undefined ? (l.parent === null ? null : followUpOfOutreach(l.parent)) : undefined;
+  const view = toDraftView(l.row, {
+    roles: ctx.roles,
+    requestedByYou: l.row.requested_by !== null && l.row.requested_by === ctx.user.id,
+    isNewest: l.isNewest,
+    company: l.company,
+    research: l.research,
+    persona: l.persona,
+    ...(followUpTo !== undefined ? { followUpTo } : {}),
+  });
+  // CR-015: Mark as sent state for the approval view (computed from the row the view shows, so a copy that has just exported the draft is already markable).
+  return l.sent === undefined ? view : { ...view, outreach: draftOutreachOf({ row: l.row, company: l.company, sent: l.sent, roles: ctx.roles, userId: ctx.user.id, today: today(), campaign: l.sentCampaign }) };
+};
 
-async function viewOfRow(ctx: SessionContext, store: Store, row: DraftRow): Promise<DraftView> {
+export async function viewOfRow(ctx: SessionContext, store: Store, row: DraftRow): Promise<DraftView> {
   return viewOf(ctx, await loadAround(ctx, store, row));
 }
 
@@ -155,6 +195,17 @@ async function viewOfRow(ctx: SessionContext, store: Store, row: DraftRow): Prom
 function requireActionable(action: DraftAction, l: Loaded): void {
   if (!l.isNewest) throw conflict(NEWER_VERSION_MESSAGE); // an older version is history, whatever state it is in
   if (!startStatesOf(action).includes(l.row.state)) throw conflict(wrongStateMessage(action, l.row.state));
+}
+
+/**
+ * CR-015 phase D: a follow-up whose first message now has a reply, a meeting or a bounce is no longer needed (decision 11): nothing about it can be edited, approved, copied or
+ * exported (409 with FOLLOW_UP_NOT_NEEDED_MESSAGE); reject and reading still work. The first message's outcome is read again here, strictly (a read that fails fails the request),
+ * so the answer never depends on a view that could not be read. A first message is never affected.
+ */
+async function requireFollowUpNeeded(ctx: SessionContext, store: Store, l: Loaded): Promise<void> {
+  if (l.row.sequence !== 2 || !l.row.parent_draft_id) return;
+  const parent = await store.getOutreachByDraft(ctx.org.id, l.row.parent_draft_id);
+  if (parent && clearsFollowUp(parent.outcome)) throw conflict(FOLLOW_UP_NOT_NEEDED_MESSAGE);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -166,11 +217,19 @@ export async function getDraftQueue(ctx: SessionContext): Promise<DraftQueue> {
   const { store } = await getDeps();
   const org = ctx.org.id;
   const waiting = await store.listDraftsInState(org, "DRAFT_READY", QUEUE_LIMIT);
-  // one live draft per company: if two versions are waiting (a race), only the newest counts
+  // one live draft per company AND sequence (a first message and its follow-up may both wait): if two versions of one chain are waiting (a race), only the newest counts
   const newestOf = new Map<string, DraftRow>();
-  for (const r of waiting) if (!newestOf.has(r.company_id) || (newestOf.get(r.company_id)?.version ?? 0) < r.version) newestOf.set(r.company_id, r);
+  const chainKey = (r: DraftRow): string => `${r.company_id}:${r.sequence}`;
+  for (const r of waiting) if (!newestOf.has(chainKey(r)) || (newestOf.get(chainKey(r))?.version ?? 0) < r.version) newestOf.set(chainKey(r), r);
   const rows = [...newestOf.values()].sort((a, b) => (a.revoked_at ?? a.created_at).localeCompare(b.revoked_at ?? b.created_at) || a.id.localeCompare(b.id));
-  const ids = [...newestOf.keys()];
+  const ids = [...new Set(rows.map((r) => r.company_id))];
+  // a follow-up whose first message has since had a reply, a meeting or a bounce is not needed any more: the queue flags it (advisory: an unreadable first message flags nothing)
+  const notNeeded = new Set<string>();
+  for (const r of rows) {
+    if (r.sequence !== 2 || !r.parent_draft_id) continue;
+    const parent = await readSentMessage(store, org, r.parent_draft_id);
+    if (parent && clearsFollowUp(parent.outcome)) notNeeded.add(r.id);
+  }
   const companies = new Map((await store.getDraftCompanies(org, ids)).map((c) => [c.id, c]));
   const signals = await store.getDraftResearchSignals(org, ids);
   const scores = await store.getDraftScoreSummaries(org, ids);
@@ -178,7 +237,9 @@ export async function getDraftQueue(ctx: SessionContext): Promise<DraftQueue> {
   const items = rows
     .map((r) => {
       const company = companies.get(r.company_id);
-      return company ? toQueueItem(r, { company, research: signals.get(r.company_id) ?? NO_RESEARCH, score: scores.get(r.company_id) ?? null, persona: personas.get(r.id) ?? null }) : null;
+      return company
+        ? toQueueItem(r, { company, research: signals.get(r.company_id) ?? NO_RESEARCH, score: scores.get(r.company_id) ?? null, persona: personas.get(r.id) ?? null, ...(notNeeded.has(r.id) ? { followUpNotNeeded: true } : {}) })
+        : null;
     })
     .filter((i): i is NonNullable<typeof i> => i !== null);
   return { items, counts: { all: items.length, warnings: items.filter((i) => i.flags.includes("WARNINGS")).length, de: items.filter((i) => i.flags.includes("DE_CONSENT")).length } };
@@ -195,11 +256,11 @@ export async function getDraft(ctx: SessionContext, id: string): Promise<DraftVi
   return viewOf(ctx, l);
 }
 
-/** GET /api/companies/[id]/drafts: every version of the company's draft, newest first. */
+/** GET /api/companies/[id]/drafts: every version of the company's drafts: the first-message chain, then the follow-up chain (CR-015 phase D), the newest version first inside each. */
 export async function getCompanyDrafts(ctx: SessionContext, companyId: string): Promise<CompanyDrafts> {
   const { store } = await getDeps();
   const company = await loadCompany(ctx, store, companyId);
-  const rows = await store.listCompanyDrafts(ctx.org.id, company.id);
+  const rows = await store.listCompanyDraftChains(ctx.org.id, company.id);
   return { company_id: company.id, drafts: rows.map(toHistoryItem) };
 }
 
@@ -210,15 +271,21 @@ export async function getCompanyDrafts(ctx: SessionContext, companyId: string): 
 type CompanyForDraft = NonNullable<Awaited<ReturnType<Store["getRunCompany"]>>>;
 
 /** Everything a draft is written and checked from, read fresh from the database. */
-interface Material {
+export interface Material {
   selected: LeadGenContext;
   runId: string | null;
   findings: ReturnType<typeof labelledFindings>;
   /** Findings whose quote the injection scan flagged: not in the job, not citable (decision 18b). */
   leftOut: ReadonlySet<string>;
+  /** A first message's job, or (with `followUp`) a follow-up job: `FollowUpJobInput` is a `DraftJobInput` with one more field. */
   job: DraftJobInput;
   vctx: DraftValidationContext;
+  /** CR-015 phase D: set only for the follow-up note (sequence 2): its parent, the snapshot it may cite and what it is checked against. Absent for a first message. */
+  followUp?: FollowUpExtras;
 }
+
+/** What the validator checks a draft against: a first message against the findings, a follow-up against its first message's snapshot (phase D, D5). */
+const validatorFactsOfMaterial = (m: Material) => (m.followUp ? m.followUp.validatorFacts : validatorFactsOf(m.findings, m.leftOut));
 
 /** Eligibility that needs the evidence (decision 2): a selected offer, and at least DRAFT_MIN_FACTS citable facts. Throws a plain 409 otherwise. */
 async function gatherMaterial(ctx: SessionContext, store: Store, company: CompanyForDraft, readerFeedback: DraftReaderFeedback | null = null): Promise<Material> {
@@ -252,17 +319,22 @@ function requireWritable(company: CompanyForDraft, newest: DraftRow | null): voi
   if (newest && !canWriteAgain(newest.state)) throw conflict(WRITE_AGAIN_REFUSAL[newest.state] ?? "A draft for this company cannot be written again right now.");
 }
 
-/** Saves a settled draft (DRAFT_READY or NEEDS_RESOLUTION) as the next version. An older DRAFT_READY version is superseded: only the newest version is live. */
-async function saveWritten(ctx: SessionContext, store: Store, m: Material, newest: DraftRow | null, proposal: DraftProposal, validation: DraftValidation, attempts: number): Promise<DraftRow> {
+/**
+ * Saves a settled draft (DRAFT_READY or NEEDS_RESOLUTION) as the next version of its chain (`newest` is the newest version of THE SAME company and sequence). An older DRAFT_READY
+ * version is superseded: only the newest version is live. A follow-up (`m.followUp`) is saved as sequence 2 with its parent; its evidence is a subset of the parent's snapshot.
+ */
+export async function saveWritten(ctx: SessionContext, store: Store, m: Material, newest: DraftRow | null, proposal: DraftProposal, validation: DraftValidation, attempts: number): Promise<DraftRow> {
   const state: DraftState = validation.passed ? "DRAFT_READY" : "NEEDS_RESOLUTION";
   const saved = await store.insertDraft(ctx.org.id, {
     id: randomUUID(),
     company_id: m.job.company.id,
     version: (newest?.version ?? 0) + 1,
+    sequence: m.followUp ? 2 : 1,
+    parent_draft_id: m.followUp ? m.followUp.parentDraftId : null,
     subject: proposal.subject,
     segments: proposal.segments,
     validator_result: validation,
-    evidence: evidenceOf(proposal, m.findings),
+    evidence: m.followUp ? evidenceSubset(proposal, m.followUp.snapshot) : evidenceOf(proposal, m.findings),
     state,
     requested_by: ctx.user.id,
   });
@@ -277,11 +349,42 @@ async function saveWritten(ctx: SessionContext, store: Store, m: Material, newes
   return saved.row;
 }
 
+/** What `writeAndCheck` gives back: the development queue took the task, or a checked proposal and the number of attempts it took. */
+export type Written = { pending: GenerateDraftPending } | { proposal: DraftProposal; validation: DraftValidation; attempts: number };
+
+/**
+ * The write-and-check loop of a first message AND of a follow-up (the same code, so the one regeneration and the audit rows are the same): ask the AI, check the answer with the
+ * rules (V1 to V6, and V7 for a follow-up through `m.vctx.followUp`), and on a failure ask once more with the plain reasons. At most DRAFT_MAX_ATTEMPTS asks. Nothing is saved here.
+ */
+export async function writeAndCheck(ctx: SessionContext, store: Store, m: Material, ai: DraftAi, companyId: string): Promise<Written> {
+  const facts = validatorFactsOfMaterial(m);
+  const extra = m.followUp ? { sequence: 2 } : {};
+  let previous: DraftRuleFailure[] | undefined;
+  let proposal: DraftProposal | null = null;
+  let validation: DraftValidation | null = null;
+  for (let attempt = 1; attempt <= DRAFT_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      proposal = await ai.generate(m.job, previous);
+    } catch (e) {
+      if (e instanceof AiTaskPending) return { pending: { status: "waiting_for_ai", task_id: e.taskId, message: WAITING } }; // development queue: nothing is saved yet
+      // No log line of my own. Anything else goes to the shared handler (`handle` in http.ts), which logs the error KIND only and answers 500 with a fixed sentence:
+      // an error message from the AI box may hold text it was asked about, so it never reaches a log or a response.
+      throw e;
+    }
+    validation = validateDraft(proposal, facts, m.vctx);
+    if (validation.passed) break;
+    await audit(ctx, store, "DRAFT_INVALID", { type: "company", id: companyId }, { company_id: companyId, ...extra, attempt, rules: failedRulesOf(validation) });
+    previous = validation.failures;
+  }
+  if (!proposal || !validation) throw new ApiError("INTERNAL", "Something went wrong. Please try again.");
+  return { proposal, validation, attempts: validation.passed ? 1 + (previous ? 1 : 0) : DRAFT_MAX_ATTEMPTS };
+}
+
 /** POST /api/drafts/generate. 201 with the draft (READY, or NEEDS_RESOLUTION after two failed checks), or 202 "waiting_for_ai" through the development queue (CR-004). */
 export async function requestDraft(ctx: SessionContext, input: GenerateDraftInput): Promise<DraftView | GenerateDraftPending> {
   const { store } = await getDeps();
   const company = await loadCompany(ctx, store, input.company_id);
-  const newest = (await store.listCompanyDrafts(ctx.org.id, company.id))[0] ?? null;
+  const newest = (await store.listCompanyDrafts(ctx.org.id, company.id, 1))[0] ?? null;
   requireWritable(company, newest);
   // P-44: a new version learns which of the four reader questions the version it replaces scored lowest. Advisory: no score, no feedback, same draft.
   const readerFeedback = newest ? readerFeedbackOf(await latestPersonaResult(store, ctx.org.id, newest.id), newest.version) : null;
@@ -297,26 +400,9 @@ export async function requestDraft(ctx: SessionContext, input: GenerateDraftInpu
     ...(readerFeedback ? { reader_feedback: readerFeedback.weak.map((w) => w.criterion) } : {}),
   });
 
-  const facts = validatorFactsOf(m.findings, m.leftOut);
-  let previous: DraftRuleFailure[] | undefined;
-  let proposal: DraftProposal | null = null;
-  let validation: DraftValidation | null = null;
-  for (let attempt = 1; attempt <= DRAFT_MAX_ATTEMPTS; attempt += 1) {
-    try {
-      proposal = await ai.generate(m.job, previous);
-    } catch (e) {
-      if (e instanceof AiTaskPending) return { status: "waiting_for_ai", task_id: e.taskId, message: WAITING }; // development queue: nothing is saved yet
-      // No log line of my own. Anything else goes to the shared handler (`handle` in http.ts), which logs the error KIND only and answers 500 with a fixed sentence:
-      // an error message from the AI box may hold text it was asked about, so it never reaches a log or a response.
-      throw e;
-    }
-    validation = validateDraft(proposal, facts, m.vctx);
-    if (validation.passed) break;
-    await audit(ctx, store, "DRAFT_INVALID", { type: "company", id: company.id }, { company_id: company.id, attempt, rules: failedRulesOf(validation) });
-    previous = validation.failures;
-  }
-  if (!proposal || !validation) throw new ApiError("INTERNAL", "Something went wrong. Please try again.");
-  const row = await saveWritten(ctx, store, m, newest, proposal, validation, validation.passed ? 1 + (previous ? 1 : 0) : DRAFT_MAX_ATTEMPTS);
+  const written = await writeAndCheck(ctx, store, m, ai, company.id);
+  if ("pending" in written) return written.pending;
+  const row = await saveWritten(ctx, store, m, newest, written.proposal, written.validation, written.attempts);
   return viewOfRow(ctx, store, row);
 }
 
@@ -325,6 +411,17 @@ export async function requestDraft(ctx: SessionContext, input: GenerateDraftInpu
 // ---------------------------------------------------------------------------------------------------------------------
 
 const finalizing = new Set<string>();
+
+/**
+ * The material of a development-queue follow-up task, built again from the database like a first message's (the answer is checked against what is true NOW): the sent first message
+ * and its draft must still exist for this company and still be eligible (an outcome that now ends the conversation is a plain CONFLICT), then the snapshot facts as at request time.
+ */
+async function followUpMaterialOfTask(ctx: SessionContext, store: Store, company: CompanyForDraft, context: DraftTaskContext): Promise<Material> {
+  const outreach = context.outreach_id ? await store.getOutreach(ctx.org.id, context.outreach_id) : null;
+  const parent = outreach ? await store.getDraft(ctx.org.id, outreach.draft_id) : null;
+  if (!outreach || !parent || parent.sequence !== 1 || parent.id !== context.parent_draft_id || outreach.company_id !== company.id) throw conflict("The first message of this follow-up no longer exists.");
+  return gatherFollowUpMaterial(ctx, store, { company, parent, outreach, today: today() });
+}
 
 const reasonsText = (failures: readonly DraftRuleFailure[]): string => `The draft broke these rules. Write the message again and fix every one: ${failures.map(formatDraftFailure).join(" ")}`;
 
@@ -348,6 +445,7 @@ export async function getDraftTask(ctx: SessionContext, taskId: string): Promise
     throw notFound();
   }
   const context = task.draft;
+  const isFollowUp = context.sequence === 2; // CR-015 phase D: the follow-up note's task (kind stays "draft")
   const pending = (): DraftTaskStatus => {
     const fresh = readTask(root, task.id) ?? task; // re-read: a rejected answer has just updated the task
     return { status: "waiting_for_ai", task_id: task.id, message: WAITING, ...(fresh.last_error ? { last_error: fresh.last_error } : {}) };
@@ -375,8 +473,8 @@ export async function getDraftTask(ctx: SessionContext, taskId: string): Promise
   // The world may have moved while the task waited. A draft is never saved for a company that is blocked now, was researched again, or has a newer draft.
   const company = await store.getRunCompany(ctx.org.id, context.company_id);
   if (!company) return fail("NOT_FOUND", "This company no longer exists.");
-  const newest = (await store.listCompanyDrafts(ctx.org.id, company.id))[0] ?? null;
-  const refusal = companyRefusal(company.status);
+  const newest = (await store.listCompanyDrafts(ctx.org.id, company.id, isFollowUp ? 2 : 1))[0] ?? null;
+  const refusal = isFollowUp ? (isCompanyBlocked(company.status) ? FOLLOW_UP_BLOCKED_MESSAGE : null) : companyRefusal(company.status);
   if (refusal) return fail("CONFLICT", refusal);
   if (newest && (newest.created_at > task.created_at || !canWriteAgain(newest.state))) return fail("CONFLICT", "This company's draft changed while the new one was being written, so this answer was not used. Write the draft again if you still want one.");
   if (finalizing.has(task.id)) return pending();
@@ -384,13 +482,14 @@ export async function getDraftTask(ctx: SessionContext, taskId: string): Promise
   try {
     let m: Material;
     try {
-      m = await gatherMaterial(ctx, store, company);
+      m = isFollowUp ? await followUpMaterialOfTask(ctx, store, company, context) : await gatherMaterial(ctx, store, company);
     } catch (e) {
       if (e instanceof ApiError && e.code === "CONFLICT") return fail("CONFLICT", e.message);
       throw e;
     }
     if (m.selected.icp_version !== context.icp_version) return fail("CONFLICT", "Your ICP or offer changed while the draft was being written. Write the draft again.");
-    if (m.runId !== context.run_id) return fail("CONFLICT", "The company was researched again while the draft was being written. Write the draft again.");
+    // A follow-up's facts are its first message's snapshot, so research run it started from does not matter (a newer run is read only to check the snapshot again).
+    if (!isFollowUp && m.runId !== context.run_id) return fail("CONFLICT", "The company was researched again while the draft was being written. Write the draft again.");
 
     let proposal: DraftProposal;
     try {
@@ -400,10 +499,10 @@ export async function getDraftTask(ctx: SessionContext, taskId: string): Promise
       return pending();
     }
     const started = Date.now();
-    const validation = validateDraft(proposal, validatorFactsOf(m.findings, m.leftOut), m.vctx);
+    const validation = validateDraft(proposal, validatorFactsOfMaterial(m), m.vctx);
     const invalid = (task.draft_invalid ?? 0) + (validation.passed ? 0 : 1);
     if (!validation.passed) {
-      await audit(ctx, store, "DRAFT_INVALID", { type: "company", id: company.id }, { company_id: company.id, attempt: invalid, rules: failedRulesOf(validation) });
+      await audit(ctx, store, "DRAFT_INVALID", { type: "company", id: company.id }, { company_id: company.id, ...(isFollowUp ? { sequence: 2 } : {}), attempt: invalid, rules: failedRulesOf(validation) });
       if (invalid < DRAFT_MAX_ATTEMPTS) {
         updateTask(root, task.id, { draft_invalid: invalid });
         rejectResult(root, task.id, reasonsText(validation.failures)); // the one regeneration: the reasons go back to whoever writes the answer file
@@ -441,6 +540,7 @@ export async function editDraft(ctx: SessionContext, id: string, input: EditDraf
   const { store } = await getDeps();
   const l = await loadAround(ctx, store, await findDraft(ctx, store, id));
   requireActionable("edit", l);
+  await requireFollowUpNeeded(ctx, store, l);
 
   const segments = input.segments.map((s) => ({ ...s, text: s.text.trim() }));
   const blank = segments.findIndex((s) => s.text === "");
@@ -449,13 +549,16 @@ export async function editDraft(ctx: SessionContext, id: string, input: EditDraf
 
   const selected = await requireSelectedOffer(ctx); // the sender may only say what the selected offer says
   const evidence = await store.loadEvidence(ctx.org.id, l.row.company_id);
-  const facts = validatorFactsForEdit(l.row.evidence, labelledFindings(evidence.rows));
+  const isFollowUp = l.row.sequence === 2; // phase D: a follow-up is edited against its own snapshot and also needs V7
+  const current = labelledFindings(evidence.rows);
+  const facts = isFollowUp ? followUpValidatorFacts(l.row.evidence, current) : validatorFactsForEdit(l.row.evidence, current);
   const validation = validateDraft(proposal, facts, {
     companyName: l.company.name,
     offers: offerContextsOf(selected.offers ?? [selected.offer]),
     today: today(),
     freshnessMonths: selected.criteria.freshness_months,
     guesses: plainIcpPhrases(selected.profile?.pain_points),
+    ...(isFollowUp ? { followUp: true } : {}),
   });
   if (!validation.passed) {
     await audit(ctx, store, "DRAFT_INVALID", { type: "draft", id: l.row.id }, draftDetails(l.row, { source: "edit", rules: failedRulesOf(validation) }));
@@ -491,6 +594,7 @@ export async function approveDraft(ctx: SessionContext, id: string, input: Appro
   const { store } = await getDeps();
   const l = await loadAround(ctx, store, await findDraft(ctx, store, id));
   requireActionable("approve", l);
+  await requireFollowUpNeeded(ctx, store, l);
   if (isCompanyBlocked(l.company.status)) throw conflict(APPROVE_BLOCKED_MESSAGE);
   const needsConsent = isConsentRequired(l.company.country);
   if (needsConsent && input.consent_confirmed !== true) {
@@ -546,6 +650,7 @@ export async function copyDraft(ctx: SessionContext, id: string, input: CopyDraf
   const { store } = await getDeps();
   const l = await loadAround(ctx, store, await findDraft(ctx, store, id));
   requireActionable("copy", l);
+  await requireFollowUpNeeded(ctx, store, l);
   if (isCompanyBlocked(l.company.status)) throw conflict(BLOCKED_COPY_MESSAGE);
   let row = l.row;
   const first = row.state === "APPROVED";
@@ -581,6 +686,7 @@ export async function exportDrafts(ctx: SessionContext, input: ExportDraftsInput
   for (const id of ids) loaded.push(await loadAround(ctx, store, await findDraft(ctx, store, id)));
   for (const l of loaded) {
     requireActionable("export", l);
+    await requireFollowUpNeeded(ctx, store, l);
     if (isCompanyBlocked(l.company.status)) throw conflict(BLOCKED_COPY_MESSAGE);
   }
   const wasApproved = new Set(loaded.filter((l) => l.row.state === "APPROVED").map((l) => l.row.id));

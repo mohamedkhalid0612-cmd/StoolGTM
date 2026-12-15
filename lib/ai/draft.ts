@@ -174,7 +174,7 @@ export function parseDraftAnswer(raw: unknown): DraftProposal {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** Characters a fact id may have. The ids are listed in plain text outside the data blocks, so nothing else is let through. */
-const SAFE_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+export const SAFE_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 
 /**
  * The job as the contract defines it. This re-checks what the backend promised (decision 3, AC62): only VERIFIED_SOURCE and REGISTRY facts (the
@@ -202,19 +202,19 @@ const PLUS_PHONE_RE = /\+\d[\d\s().-]{7,}\d/g;
 export const CONTACT_REDACTED = "[contact detail removed]";
 
 const redact = (t: string): string => t.replace(EMAIL_RE, CONTACT_REDACTED).replace(PLUS_PHONE_RE, CONTACT_REDACTED);
-const clean = (t: string): string => escapeDataBlock(redact(t).replace(/\s+/g, " ").trim());
+export const clean = (t: string): string => escapeDataBlock(redact(t).replace(/\s+/g, " ").trim());
 /** The url goes into an attribute of the block tag: no quote, angle bracket or line break can leave the attribute or close the block (ERR-AI-021). */
 const urlAttr = (u: string): string => u.replace(/"/g, "%22").replace(/</g, "%3C").replace(/>/g, "%3E").replace(/[\u0000-\u001f\u007f]/g, " ");
 const attrText = (t: string): string => clean(t).replace(/"/g, "'");
 const day = (iso: string): string => iso.slice(0, 10);
-const NOT_SHOWN = "(not shown)";
-const hasInstructionText = (t: string): boolean => detectInjection(t).length > 0;
+export const NOT_SHOWN = "(not shown)";
+export const hasInstructionText = (t: string): boolean => detectInjection(t).length > 0;
 /** A name, a domain or an offer line that looks like an instruction is not shown at all (the same rule as the ICP and offers prompts). */
-const safe = (t: string, max = 400): string => (hasInstructionText(t) ? NOT_SHOWN : clean(t).slice(0, max));
+export const safe = (t: string, max = 400): string => (hasInstructionText(t) ? NOT_SHOWN : clean(t).slice(0, max));
 
-const block = (url: string, origin: string, body: string[]): string => `<${DATA_BLOCK_TAG} url="${urlAttr(url)}" origin="${origin}">\n${body.join("\n")}\n</${DATA_BLOCK_TAG}>`;
+export const block = (url: string, origin: string, body: string[]): string => `<${DATA_BLOCK_TAG} url="${urlAttr(url)}" origin="${origin}">\n${body.join("\n")}\n</${DATA_BLOCK_TAG}>`;
 
-function factBlock(f: DraftFact): string {
+export function factBlock(f: DraftFact): string {
   const flagged = hasInstructionText(`${f.claim}\n${f.snippet}`);
   const origin = [
     `fact ${f.id}`,
@@ -226,7 +226,7 @@ function factBlock(f: DraftFact): string {
   return block(f.source_url, attrText(origin), [`FACT_ID: ${f.id}`, `CLAIM: ${clean(f.claim)}`, `QUOTE: ${clean(f.snippet)}`]);
 }
 
-function offerBlock(o: DraftOfferContext): string {
+export function offerBlock(o: DraftOfferContext): string {
   return block(`offer:${clean(o.kind).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 40)}`, "the sender's selected offer: what the sender may say about itself", [
     `NAME: ${safe(o.name, 120)}`,
     `HEADLINE: ${safe(o.headline, 200)}`,
@@ -239,7 +239,7 @@ function offerBlock(o: DraftOfferContext): string {
  * The ICP's pain points (draft-v2) as one data block, or nothing when none is left to show. A phrase that looks like an instruction is left out
  * altogether (the same rule as the persona prompt), and so is every contact detail.
  */
-function painPointBlock(items: readonly string[] | undefined): string[] {
+export function painPointBlock(items: readonly string[] | undefined): string[] {
   const shown = (items ?? []).filter((t) => !hasInstructionText(t)).map((t) => clean(t).slice(0, 300)).filter((t) => t !== "" && !t.includes(CONTACT_REDACTED));
   if (shown.length === 0) return [];
   return [block("icp:pain_points", "the ICP's pain points: what the sender's ideal customers usually struggle with, NOT facts about this company", shown.map((t) => `PAIN_POINT: ${t}`))];
@@ -275,14 +275,14 @@ const READER_QUESTION: Record<DraftReaderFeedback["weak"][number]["criterion"], 
  * draft-v3 (P-44): the reader questions the replaced version scored lowest on, as plain lines. Written by code from criterion names and numbers only, so
  * it is not a data block: nothing in it came from a website or from text an AI wrote.
  */
-function readerFeedbackSection(feedback: DraftReaderFeedback | undefined): string {
+export function readerFeedbackSection(feedback: DraftReaderFeedback | undefined): string {
   if (!feedback) return "";
   const lines = feedback.weak.map((w) => `- ${READER_QUESTION[w.criterion]}: ${w.average.toFixed(1)} of 5`);
   const band = feedback.band === "LOW" ? "low" : "medium";
   return `\n\nReaders of the earlier version (version ${feedback.from_version}, ${band} confidence) rated these questions lowest. Improve them first:\n${lines.join("\n")}`;
 }
 
-function feedbackBlock(previous: readonly DraftRuleFailure[] | undefined): string {
+export function feedbackBlock(previous: readonly DraftRuleFailure[] | undefined): string {
   if (!previous || previous.length === 0) return "";
   const lines = describeDraftFailures(previous);
   const rules = [...new Set(previous.map((f) => f.rule))].map((r) => `${r}: ${DRAFT_RULE_TEXT[r]}`);

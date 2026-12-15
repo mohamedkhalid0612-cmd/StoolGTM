@@ -17,6 +17,8 @@ import type { HeldListStore } from "./held-list-store";
 import type { InsightsStore } from "./insights-store";
 import type { DraftStore } from "./draft-store";
 import type { PersonaStore } from "./persona-store";
+import type { OutreachStore } from "./outreach-store";
+import type { CampaignStore } from "./campaign-store";
 
 export interface AuthUser {
   id: string;
@@ -139,7 +141,7 @@ export interface M2Store {
   listCompanies(orgId: string, filter: CompanyListFilter): Promise<{ rows: CompanyRow[]; total: number }>;
   getCompany(orgId: string, companyId: string): Promise<{ company: CompanyRow; contacts: ContactRow[] } | null>;
   /** Service role: does this resource exist in a DIFFERENT organization? Only used to audit cross-organization attempts. */
-  existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer" | "discovery_run" | "draft", id: string, orgId: string): Promise<boolean>;
+  existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer" | "discovery_run" | "draft" | "outreach" | "campaign", id: string, orgId: string): Promise<boolean>;
   listEntries(orgId: string, kind: ListKind): Promise<ListEntry[]>;
   /** Adds entries that do not exist yet; returns the entries actually added. */
   addEntries(orgId: string, kind: ListKind, entries: NewListEntry[], reason: string | null, addedBy: string): Promise<NewListEntry[]>;
@@ -310,7 +312,7 @@ export interface MentionsStore {
   loadMentions(orgId: string, companyId: string): Promise<MentionsSnapshot>;
 }
 
-export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore, MentionsStore, DashboardStore, NotificationsStore, HeldListStore, InsightsStore, DraftStore, PersonaStore {
+export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore, MentionsStore, DashboardStore, NotificationsStore, HeldListStore, InsightsStore, DraftStore, PersonaStore, OutreachStore, CampaignStore {
   /** The user's OWN membership that is not removed, including `invited` (service role scoped to the verified user id: RLS hides invited rows). Null: no organization. */
   findOwnMembership(userId: string): Promise<MembershipInfo | null>;
   /** Invited -> active on first sign-in (service role: the user cannot yet pass RLS). */

@@ -48,6 +48,12 @@ export interface DraftTaskContext {
   icp_version: number;
   /** The research run the facts came from (null when the company has no findings run). */
   run_id: string | null;
+  /** CR-015 phase D: present only on the follow-up note's task (sequence 2). Ids only. The first message's tasks never have these. */
+  sequence?: 2;
+  /** The first-message draft (sequence 1) this follow-up belongs to. */
+  parent_draft_id?: string;
+  /** The sent first message (outreach row) the follow-up is for. */
+  outreach_id?: string;
 }
 
 /**

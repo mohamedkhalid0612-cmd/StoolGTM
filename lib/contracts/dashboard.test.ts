@@ -232,6 +232,6 @@ describe("dashboard summary (decision 6)", () => {
   });
 
   it("holds no usage or cap numbers", () => {
-    expect(Object.keys(DashboardSummary.shape).sort()).toEqual(["as_of", "companies_by_status", "companies_total", "holds_open", "research_active"]);
+    expect(Object.keys(DashboardSummary.shape).sort()).toEqual(["as_of", "companies_by_status", "companies_total", "holds_open", "outreach", "research_active"]);
   });
 });

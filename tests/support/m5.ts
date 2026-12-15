@@ -806,9 +806,16 @@ const SEND_SEGMENT = /(^|[-_/])(send|sends|sender|mail|email|emails|smtp|deliver
 /** A route (or path segment) that approves, rejects or exports more than one draft, or by itself. */
 const BULK_SEGMENT = /(^|[-_/])(bulk|batch|all|many|multiple|mass|auto|automatic|autopilot|schedule|scheduled|cron)([-_/]|$)/i;
 
+/**
+ * CR-015 outreach workspace: the routes and the page that RECORD what a person did (a sent mark, an outcome, a follow-up date, a list) and send nothing. Their path carries the
+ * word "outreach", which the pattern above flags, so each one is named here EXACTLY (reviewed 2026-12-15 by the coordinator, with the route code). Any other route or page with
+ * the word still fails, for example `/api/outreach/run` or `/api/outreach/send`. A route added in a later phase needs its own review and its own line.
+ */
+export const OUTREACH_RECORD_PATHS: ReadonlySet<string> = new Set(["/api/outreach", "/api/outreach/[id]/outcome", "/api/outreach/[id]/follow-up", "/api/companies/[id]/outreach", "/outreach"]);
+
 /** Routes that could send. `/api/members/invite` and the like are not drafts: only a send-like segment counts. */
 export function sendRouteProblems(routes: readonly string[]): string[] {
-  return routes.filter((r) => SEND_SEGMENT.test(r.replace(/\[[^\]]+\]/g, "x"))).map((r) => `${r}: a route that could send`);
+  return routes.filter((r) => !OUTREACH_RECORD_PATHS.has(r) && SEND_SEGMENT.test(r.replace(/\[[^\]]+\]/g, "x"))).map((r) => `${r}: a route that could send`);
 }
 /** Draft routes that approve in bulk or automatically, and any second route that approves. */
 export function bulkRouteProblems(routes: readonly string[]): string[] {
@@ -864,6 +871,10 @@ export const DRAFT_ROUTE_METHODS: Record<string, readonly string[]> = {
   "/api/drafts/[id]/revoke": ["POST"],
   "/api/drafts/[id]/copy": ["POST"],
   "/api/drafts/export": ["POST"],
+  // CR-015 phase D: asks for ONE AI-written follow-up note for a first message that was sent (a draft with sequence 2); Researcher or Admin; it writes a draft, never approves or sends
+  "/api/drafts/follow-up": ["POST"],
+  // CR-015: records that a person sent an EXPORTED draft (a row in outreach_messages); the draft itself never changes and never becomes SENT
+  "/api/drafts/[id]/sent": ["POST"],
   // CR-014 persona scoring (advisory: reads or computes a score, never changes a draft)
   "/api/drafts/[id]/persona-scores": ["GET", "POST"],
   "/api/drafts/persona-scores/[taskId]": ["GET"],

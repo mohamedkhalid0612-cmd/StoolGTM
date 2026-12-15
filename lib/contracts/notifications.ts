@@ -16,6 +16,7 @@
 import { z } from "zod";
 import { ImportCounts } from "./company";
 import { MAX_SELECTED_OFFERS, OfferKind } from "./offers";
+import { OutreachChannel } from "./outreach";
 import { ResearchOutcome } from "./run";
 import { ActorKind, HoldReason } from "./status";
 
@@ -40,6 +41,12 @@ export const NOTIFICATION_PAGE_MAX = 50;
  * - `hold_released`: a person released a hold placed by a person (reason MANUAL, `released_at`). Automatic holds stay out here too.
  * - `offer_selected`: offers were chosen: one item per selection (the one or two `offer_selections` rows that share a `selected_at`),
  *   keyed by the lowest row id of that selection.
+ * - `follow_up_due` (CR-015 phase B): a message a person marked as sent has a follow-up date that has arrived and no outcome yet
+ *   (`outreach_messages.follow_up_on` at or before the server's day, `outcome` null: the same test as the Due filter and the Home card,
+ *   `isFollowUpDue` in lib/domain/outreach.ts). One item per message, keyed by the message row id, at `follow_up_on` as a UTC midnight,
+ *   so a date that is moved later makes the item unread again and a message that gets an outcome, or whose date is cleared or moved
+ *   to the future, leaves the bell. Only dates inside the bell's window are listed (an older due date stays on the Outreach page).
+ *   Reminders only: nothing is sent. Actor null (the date arriving is nobody's action).
  */
 export const NOTIFICATION_KINDS = [
   "research_finished",
@@ -51,6 +58,7 @@ export const NOTIFICATION_KINDS = [
   "hold_placed",
   "hold_released",
   "offer_selected",
+  "follow_up_due",
 ] as const;
 export const NotificationKind = z.enum(NOTIFICATION_KINDS);
 export type NotificationKind = z.infer<typeof NotificationKind>;
@@ -101,11 +109,12 @@ export const NotificationItem = z.discriminatedUnion("kind", [
   z.object({ ...base, kind: z.literal("hold_placed"), company: CompanyRef, reason: HoldReason }),
   z.object({ ...base, kind: z.literal("hold_released"), company: CompanyRef, reason: HoldReason }),
   z.object({ ...base, kind: z.literal("offer_selected"), icp_version: z.number().int().min(1), offer_kinds: z.array(OfferKind).min(1).max(MAX_SELECTED_OFFERS) }),
+  z.object({ ...base, kind: z.literal("follow_up_due"), company: CompanyRef, outreach_id: z.string().min(1), channel: OutreachChannel, follow_up_on: z.iso.date() }),
 ]).superRefine((item, ctx) => {
   const key = parseNotificationKey(item.key);
   if (!key) return; // reported by NotificationKey
   if (key.kind !== item.kind) ctx.addIssue({ code: "custom", message: "The key must start with the item's kind", path: ["key"] });
-  const rowId = "run_id" in item ? item.run_id : "import_id" in item ? item.import_id : null;
+  const rowId = "run_id" in item ? item.run_id : "import_id" in item ? item.import_id : "outreach_id" in item ? item.outreach_id : null;
   if (rowId !== null && rowId !== key.rowId) ctx.addIssue({ code: "custom", message: "The key must end with the id of the row the event comes from", path: ["key"] });
 });
 export type NotificationItem = z.infer<typeof NotificationItem>;

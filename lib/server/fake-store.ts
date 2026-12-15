@@ -15,6 +15,8 @@ import type { OpenHoldRow } from "./held-list-store";
 import { fakeInsightCounts, type InsightWindows } from "./insights-store";
 import { createFakeDraftMethods } from "./draft-store";
 import { createFakePersonaMethods, type PersonaScoreRow } from "./persona-store";
+import { createFakeOutreachMethods, type StoredOutreachRow } from "./outreach-store";
+import { createFakeCampaignMethods, type StoredCampaign, type StoredCampaignCompany } from "./campaign-store";
 import type { DraftRow } from "@/lib/domain/draft-facts";
 
 interface Mem extends MemberRow {
@@ -212,8 +214,10 @@ export class FakeStore implements Store {
     if (!c) return null;
     return { company: stripCompany(c), contacts: this.contacts.filter((k) => k.org_id === orgId && k.company_id === companyId).map(({ id, role, email, email_status }) => ({ id, role, email, email_status })) };
   }
-  async existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer" | "discovery_run" | "draft", id: string, orgId: string) {
+  async existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer" | "discovery_run" | "draft" | "outreach" | "campaign", id: string, orgId: string) {
     if (kind === "draft") return this.drafts.some((d) => d.id === id && d.org_id !== orgId);
+    if (kind === "outreach") return this.outreachMessages.some((m) => m.id === id && m.org_id !== orgId);
+    if (kind === "campaign") return this.campaigns.some((c) => c.id === id && c.org_id !== orgId);
     if (kind === "discovery_run") return this.discoveryRuns.some((r) => r.id === id && r.org_id !== orgId);
     if (kind === "offer") return this.offers.some((o) => o.id === id && o.org_id !== orgId);
     if (kind === "company") return this.companies.some((c) => c.id === id && c.org_id !== orgId);
@@ -584,6 +588,8 @@ export class FakeStore implements Store {
   insertDraft: Store["insertDraft"] = (...a) => this.draftMethods.insertDraft(...a);
   getDraft: Store["getDraft"] = (...a) => this.draftMethods.getDraft(...a);
   listCompanyDrafts: Store["listCompanyDrafts"] = (...a) => this.draftMethods.listCompanyDrafts(...a);
+  listCompanyDraftChains: Store["listCompanyDraftChains"] = (...a) => this.draftMethods.listCompanyDraftChains(...a);
+  listDraftHeads: Store["listDraftHeads"] = (...a) => this.draftMethods.listDraftHeads(...a);
   listDraftsInState: Store["listDraftsInState"] = (...a) => this.draftMethods.listDraftsInState(...a);
   listDraftsOfCompanies: Store["listDraftsOfCompanies"] = (...a) => this.draftMethods.listDraftsOfCompanies(...a);
   transitionDraft: Store["transitionDraft"] = (...a) => this.draftMethods.transitionDraft(...a);
@@ -606,6 +612,49 @@ export class FakeStore implements Store {
   getPersonaAttempt: Store["getPersonaAttempt"] = (...a) => this.personaMethods.getPersonaAttempt(...a);
   setPersonaAttemptTask: Store["setPersonaAttemptTask"] = (...a) => this.personaMethods.setPersonaAttemptTask(...a);
   finishPersonaAttempt: Store["finishPersonaAttempt"] = (...a) => this.personaMethods.finishPersonaAttempt(...a);
+
+  // ---------- CR-015 outreach messages (outreach-store.ts) ----------
+  outreachMessages: StoredOutreachRow[] = [];
+  /** Test clock for `created_at` of outreach messages: strictly increasing, so "newest first" within a day is deterministic. */
+  private outreachTick = 0;
+  outreachClock(): string {
+    this.outreachTick += 1;
+    return new Date(Date.UTC(2026, 11, 15, 8, 0, 0) + this.outreachTick * 1000).toISOString();
+  }
+  private outreachMethods = createFakeOutreachMethods(this);
+  insertOutreach: Store["insertOutreach"] = (...a) => this.outreachMethods.insertOutreach(...a);
+  getOutreach: Store["getOutreach"] = (...a) => this.outreachMethods.getOutreach(...a);
+  getOutreachByDraft: Store["getOutreachByDraft"] = (...a) => this.outreachMethods.getOutreachByDraft(...a);
+  listOutreach: Store["listOutreach"] = (...a) => this.outreachMethods.listOutreach(...a);
+  listCompanyOutreach: Store["listCompanyOutreach"] = (...a) => this.outreachMethods.listCompanyOutreach(...a);
+  countOutreach: Store["countOutreach"] = (...a) => this.outreachMethods.countOutreach(...a);
+  updateOutreach: Store["updateOutreach"] = (...a) => this.outreachMethods.updateOutreach(...a);
+  outreachCounters: Store["outreachCounters"] = (...a) => this.outreachMethods.outreachCounters(...a);
+
+  // ---------- CR-015 phase C campaigns (campaign-store.ts) ----------
+  campaigns: StoredCampaign[] = [];
+  campaignCompanies: StoredCampaignCompany[] = [];
+  /** Test clock for `created_at`, `added_at` and `archived_at` of campaigns: strictly increasing, so "newest first" is deterministic. */
+  private campaignTick = 0;
+  campaignClock(): string {
+    this.campaignTick += 1;
+    return new Date(Date.UTC(2026, 11, 15, 9, 0, 0) + this.campaignTick * 1000).toISOString();
+  }
+  private campaignMethods = createFakeCampaignMethods(this);
+  insertCampaign: Store["insertCampaign"] = (...a) => this.campaignMethods.insertCampaign(...a);
+  getCampaign: Store["getCampaign"] = (...a) => this.campaignMethods.getCampaign(...a);
+  getCampaigns: Store["getCampaigns"] = (...a) => this.campaignMethods.getCampaigns(...a);
+  listCampaigns: Store["listCampaigns"] = (...a) => this.campaignMethods.listCampaigns(...a);
+  countCampaigns: Store["countCampaigns"] = (...a) => this.campaignMethods.countCampaigns(...a);
+  updateCampaign: Store["updateCampaign"] = (...a) => this.campaignMethods.updateCampaign(...a);
+  listCampaignMembers: Store["listCampaignMembers"] = (...a) => this.campaignMethods.listCampaignMembers(...a);
+  getCampaignMemberIds: Store["getCampaignMemberIds"] = (...a) => this.campaignMethods.getCampaignMemberIds(...a);
+  getActiveCampaignIds: Store["getActiveCampaignIds"] = (...a) => this.campaignMethods.getActiveCampaignIds(...a);
+  addCampaignCompanies: Store["addCampaignCompanies"] = (...a) => this.campaignMethods.addCampaignCompanies(...a);
+  removeCampaignCompany: Store["removeCampaignCompany"] = (...a) => this.campaignMethods.removeCampaignCompany(...a);
+  listCampaignMessages: Store["listCampaignMessages"] = (...a) => this.campaignMethods.listCampaignMessages(...a);
+  listCompanyDraftStates: Store["listCompanyDraftStates"] = (...a) => this.campaignMethods.listCompanyDraftStates(...a);
+  getCampaignCompanyInfos: Store["getCampaignCompanyInfos"] = (...a) => this.campaignMethods.getCampaignCompanyInfos(...a);
 }
 
 function countsZero(): ImportCounts {

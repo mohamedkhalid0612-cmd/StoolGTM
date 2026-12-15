@@ -15,10 +15,13 @@ import {
 import { FINAL_BLOCKING_STATUSES, type Role } from "@/lib/contracts/status";
 import { manualRow, normalizeDomain, processRow, runImport } from "./intake";
 import { companiesCr012Handlers } from "./companies-cr012";
+import { campaignsHandlers } from "./campaigns";
 import { draftsHandlers } from "./drafts";
 import { evidenceHandlers } from "./evidence";
 import { mentionsHandlers } from "./mentions";
 import { notificationsHandlers } from "./notifications";
+import { outreachHandlers } from "./outreach";
+import { personaHandlers } from "./persona";
 import { icpHandlers } from "./icp";
 import { dashboardHandlers } from "./dashboard";
 import { icpCr012Handlers } from "./icp-cr012";
@@ -97,6 +100,9 @@ export function createHandlers(db: MockDb = mockDb) {
     ...dashboardHandlers(db, guard, fail as never),
     ...companiesCr012Handlers(db),
     ...discoverCr012Handlers(db, guard, fail as never),
+    ...outreachHandlers(db), // CR-015: Mark as sent, outcomes and the Outreach list
+    ...campaignsHandlers(db), // CR-015 phase C: campaigns, their companies and their funnel
+    ...personaHandlers(db), // the approval view asks for the reader score: the practice set answers "not scored" (see mocks/persona.ts)
     ...draftsHandlers(db), // M5: the drafts routes (`/api/companies/:id/drafts` is matched before the company routes below)
     ...m2Handlers(db),
     ...researchHandlers(db),

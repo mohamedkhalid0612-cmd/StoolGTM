@@ -129,6 +129,50 @@ describe("each event becomes a sentence, a grey line and a link (the API sends f
     expect(describeNotification(base(6, "offer_selected", ago(HOUR), { icp_version: 4, offer_kinds: ["REGULAR"] }), NOW).sentence).toBe("Offer selected for ICP version 4");
   });
 
+  describe("follow-up due (CR-015 phase B)", () => {
+    const due = (extra: Record<string, unknown> = {}, at = "2026-12-07T00:00:00.000Z") =>
+      base(12, "follow_up_due", at, { company: { id: "c12", name: "Harbour Cold Chain" }, outreach_id: uuid(12), channel: "email", follow_up_on: "2026-12-07", ...extra });
+
+    it("names the company in bold, says where the message went and the date, and opens the Due list of the Outreach page", () => {
+      const v = describeNotification(due(), NOW);
+      expect(v.sentence).toBe("Follow-up due: Harbour Cold Chain");
+      expect(v.parts).toEqual([{ text: "Follow-up due: " }, { text: "Harbour Cold Chain", strong: true }]);
+      expect(v.detail).toBe("Email message, follow-up date 7 Dec 2026 · Yesterday");
+      expect(v.href).toBe("/outreach?filter=due");
+      expect(v.icon).toBe("follow_up");
+      expect(v.key).toBe(`follow_up_due:${uuid(12)}`);
+      expect(v.unread).toBe(true);
+    });
+
+    it("says LinkedIn for a LinkedIn message, and the time since the date arrived like every other row", () => {
+      expect(describeNotification(due({ channel: "linkedin" }), NOW).detail).toBe("LinkedIn message, follow-up date 7 Dec 2026 · Yesterday");
+      expect(describeNotification(due({ channel: "email", follow_up_on: "2026-12-08" }, "2026-12-08T00:00:00.000Z"), NOW).detail).toBe("Email message, follow-up date 8 Dec 2026 · 12 h ago");
+      expect(describeNotification(due({ follow_up_on: "2026-11-30" }, "2026-11-30T00:00:00.000Z"), NOW).detail).toBe("Email message, follow-up date 30 Nov 2026 · 8 days ago");
+    });
+
+    it("the company name is plain text: a name that looks like markup stays in the text", () => {
+      const v = describeNotification(due({ company: { id: "c12", name: "<img src=x onerror=alert(1)>" } }), NOW);
+      expect(v.parts[1]).toEqual({ text: "<img src=x onerror=alert(1)>", strong: true });
+      expect(v.href).toBe("/outreach?filter=due"); // the link never contains the name
+    });
+
+    it("a read item reads as read", () => {
+      expect(describeNotification({ ...due(), read: true } as NotificationItem, NOW).unread).toBe(false);
+    });
+
+    it("is a valid contract item, and the key must end with the message id", () => {
+      expect(NotificationItem.safeParse(due()).success).toBe(true);
+      expect(NotificationItem.safeParse(due({ outreach_id: uuid(99) })).success).toBe(false);
+    });
+
+    it("the new words have no em dash or en dash", () => {
+      for (const channel of ["email", "linkedin"]) {
+        const v = describeNotification(due({ channel }), NOW);
+        expect(`${v.sentence} ${v.detail}`).not.toMatch(/[\u2014\u2013]/);
+      }
+    });
+  });
+
   it("failed and confirmed searches follow the same pattern", () => {
     expect(describeNotification(base(7, "discovery_failed", ago(HOUR), { run_id: uuid(7) }), NOW).sentence).toBe("Discover search failed");
     expect(describeNotification(base(8, "discovery_confirmed", ago(HOUR), { run_id: uuid(8), shortlisted: 18 }), NOW).sentence).toBe("Discover shortlist confirmed: 18 companies");

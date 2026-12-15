@@ -7,7 +7,7 @@
  *   - The organization and the person always come from the session: a body naming org_id or user_id is refused, a query naming them is ignored,
  *     and one person's marks never change another person's bell.
  *   - Source scans: the bell never reads the audit log (admins only, FR-LOG-4); every read-state query filters by organization AND person;
- *     every source-table query filters by organization.
+ *     every source-table query filters by organization (the six tables, outreach_messages for the follow-up reminders of CR-015 phase B included).
  * The database half (no user privilege, guard trigger) is proved offline by sql-policies-cr012.test.ts and live by rls-cr012.test.ts.
  */
 import { readFileSync } from "node:fs";
@@ -31,6 +31,8 @@ const SECRET_NAME = "ORG-B-SECRET-COMPANY";
 let store: FakeStore;
 const as = (id: string | null) => setDeps(fakeDeps(store, id ? { id, email: `${id}@example.test` } : null));
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+/** A plain date (YYYY-MM-DD) `days` from the server's day: the follow-up dates of the outreach rows. */
+const dayOffset = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 const read = (body: unknown, url = "http://x/api/notifications/read") => readRoute(new Request(url, { method: "POST", body: JSON.stringify(body) }));
 const readAll = (body: unknown, url = "http://x/api/notifications/read-all") => readAllRoute(new Request(url, { method: "POST", body: JSON.stringify(body) }));
 const bell = async (url = "http://x/api/notifications") => {
@@ -41,7 +43,7 @@ const bell = async (url = "http://x/api/notifications") => {
 const written = () => JSON.stringify([store.notificationCursors, store.notificationReads]);
 const denied = () => store.audits.filter((a) => a.action === "CROSS_ORG_ACCESS_DENIED");
 
-/** One row per source table in `org`, each giving events (the row id is what a key names). */
+/** One row per source table in `org` (six tables, ten kinds), each giving events (the row id is what a key names). */
 function seedOrg(org: string, by: string, name: string) {
   const company = store.id("cccccccc");
   store.companies.push({ org_id: org, id: company, name, domain: `${company}.example`, company_number: null, country: "GB", employees: 10, status: "IMPORTED", hold_reason: null, possible_duplicate_of: null, created_at: ago(60), source_of_record: "test", collected_on: "2026-11-01", notes: null });
@@ -55,9 +57,12 @@ function seedOrg(org: string, by: string, name: string) {
   store.holds.push({ id: hold, org_id: org, company_id: company, reason: "MANUAL", note: null, placed_by: by, prior_status: "IMPORTED", released_at: ago(10), released_by: by, placed_at: ago(15) } as FakeStore["holds"][number]);
   const sel = store.id("0e0e0e0e");
   store.selections.push({ org_id: org, id: sel, icp_version: 1, offer_id: UNKNOWN, offer_kind: "REGULAR", selected_by: by, selected_at: ago(25) });
+  // A message that a person marked as sent, with a follow-up date that has arrived and no outcome yet (CR-015 phase B).
+  const msg = store.id("0a0a0a0a");
+  store.outreachMessages.push({ org_id: org, id: msg, draft_id: store.id("0d0d0d0d"), company_id: company, channel: "email", sent_on: dayOffset(-4), sent_by: by, outcome: null, outcome_at: null, outcome_by: null, follow_up_on: dayOffset(-1), campaign_id: null, created_at: ago(60) });
   const row: Record<NotificationKind, string> = {
     research_finished: run, discovery_finished: search, discovery_failed: search, discovery_confirmed: search, import_finished: imp, import_failed: imp,
-    hold_placed: hold, hold_released: hold, offer_selected: sel,
+    hold_placed: hold, hold_released: hold, offer_selected: sel, follow_up_due: msg,
   };
   return row;
 }
@@ -118,7 +123,7 @@ describe("cross-organization keys (AC68, NFR-SEC-2)", () => {
     await readAll({});
     expect((await bell()).unread_count).toBe(0);
     as(ADMIN_A);
-    expect((await bell()).unread_count).toBe(7);
+    expect((await bell()).unread_count).toBe(8);
   });
 });
 
@@ -144,12 +149,12 @@ describe("the organization and the person come from the session only", () => {
     await read({ keys: [`research_finished:${rowsA.research_finished}`] });
     as(REVIEWER_A);
     const before = await bell();
-    expect(before.unread_count).toBe(7);
+    expect(before.unread_count).toBe(8);
     expect(before.notifications.every((i) => !i.read)).toBe(true);
     as(ADMIN_A);
     await readAll({});
     as(REVIEWER_A);
-    expect((await bell()).unread_count).toBe(7);
+    expect((await bell()).unread_count).toBe(8);
     expect(store.notificationReads.every((r) => r.user_id === ADMIN_A) && store.notificationCursors.every((c) => c.user_id === ADMIN_A)).toBe(true);
   });
 });
@@ -199,12 +204,14 @@ describe("source scans", () => {
   });
 
   it("every source-table query filters by organization; the cross-organization check only looks at other organizations", () => {
-    for (const t of ["research_runs", "discovery_runs", "import_jobs", "holds", "offer_selections"]) {
+    for (const t of ["research_runs", "discovery_runs", "import_jobs", "holds", "offer_selections", "outreach_messages"]) {
       const cs = chains(t);
       expect(cs.length, t).toBe(1);
       expect(cs[0]).toMatch(/\.eq\("org_id", orgId\)/);
     }
     expect(supabase).toMatch(/db\(\)\.from\(table\)\.select\("id"\)\.in\("id", rowIds\)\.neq\("org_id", orgId\)/);
     expect(supabase).toMatch(/\.eq\("reason", "MANUAL"\)/); // automatic import holds never reach the bell
+    // the follow-up reminders: the SQL form of isFollowUpDue (no outcome yet, a date from the window's first day to the server's day), never more than that
+    expect(chains("outreach_messages")[0]).toMatch(/\.is\("outcome", null\)\.not\("follow_up_on", "is", null\)\.gte\("follow_up_on", dayOfInstant\(sinceIso\)\)\.lte\("follow_up_on", today\)/);
   });
 });

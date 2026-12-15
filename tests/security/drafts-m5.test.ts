@@ -291,6 +291,10 @@ const REVIEWED_DRAFT_ROUTES: Record<string, string[]> = {
   "app/api/drafts/[id]/reject/route.ts": ["POST"],
   "app/api/drafts/[id]/revoke/route.ts": ["POST"],
   "app/api/drafts/[id]/copy/route.ts": ["POST"],
+  // CR-015 phase D: asks for ONE AI-written follow-up note for a sent first message; reviewed 2026-12-15 (WS-BE, to be confirmed by the coordinator): Researcher or Admin like generate, one outreach id, writes a DRAFT_READY or NEEDS_RESOLUTION draft only, never approves, never sends
+  "app/api/drafts/follow-up/route.ts": ["POST"],
+  // CR-015: records that a person sent an EXPORTED draft; reviewed 2026-12-15 (coordinator): Reviewer or Admin, one draft by its id, calls nothing outside the database, never changes the draft
+  "app/api/drafts/[id]/sent/route.ts": ["POST"],
   // CR-014 persona scoring (advisory: reads or computes a score, never changes a draft; reviewed in tests/security/cr014-threats.test.ts)
   "app/api/drafts/[id]/persona-scores/route.ts": ["GET", "POST"],
   "app/api/drafts/persona-scores/[taskId]/route.ts": ["GET"],

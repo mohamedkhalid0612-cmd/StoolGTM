@@ -11,9 +11,13 @@
  * Run after the be and sec CR-012 migrations are applied (20261208010100, 20261208030000, 20261208030100; the route part also needs
  * 20261208010200 discovery_runs.finished_at, which the bell reads); tests skip cleanly when a probe finds the tables missing, and the guard
  * tests skip (with a warning) when the guard is not applied yet.
+ * CR-015 phase B: the guard function was replaced by 20261215050000_sec_cr015_bell_follow_up_guard.sql, which adds the tenth kind `follow_up_due`. The guard tests below
+ * list ALL TEN kinds (compared with NOTIFICATION_KINDS, so a kind added to the contract without a guard change fails here), refuse the near misses of the new kind, and fail
+ * (not skip) with the name of that migration when the old nine-kind pattern is still in force.
  * ASSUMPTIONS: columns as in 20261208010100_be_cr012_notifications.sql; research_runs (org_id, company_id, status, ended_at) for the route seed.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { NOTIFICATION_KINDS } from "../../lib/contracts/notifications";
 import { expectCrossOrgDenied } from "../support/assertions";
 import { announceSkip, appBase, live, skipReason } from "../support/env";
 import { createHarness, type Harness, type TestClient, type TestUser } from "../support/supabase";
@@ -23,6 +27,11 @@ announceSkip("rls-cr012", skip);
 
 const ZERO = "00000000-0000-4000-8000-0000000000ff";
 const TABLES = ["notification_cursors", "notification_reads"] as const;
+/** The kinds the guard must accept: the nine of CR-012 and `follow_up_due` (CR-015 phase B, migration 20261215050000). Written out here and compared with the contract below. */
+const GUARD_KINDS = [
+  "research_finished", "discovery_finished", "discovery_failed", "discovery_confirmed", "import_finished", "import_failed", "hold_placed", "hold_released", "offer_selected",
+  "follow_up_due",
+] as const;
 
 describe.skipIf(!!skip)("CR-012 bell read state: server only, one person in one organization (live)", () => {
   let h: Harness;
@@ -117,10 +126,32 @@ describe.skipIf(!!skip)("CR-012 bell read state: server only, one person in one 
     it("the server writes read state for an active member of the organization", async (ctx) => {
       if (!tables || !guard) return ctx.skip();
       expect((await insC(cursor(orgA, researcherA.user.id))).status).toBe(201);
-      for (const kind of ["research_finished", "discovery_finished", "discovery_failed", "discovery_confirmed", "import_finished", "import_failed", "hold_placed", "hold_released", "offer_selected"]) {
+      expect([...GUARD_KINDS], "the live list is the contract's list (a kind added to NOTIFICATION_KINDS needs a guard migration and a line here)").toEqual([...NOTIFICATION_KINDS]);
+      for (const kind of GUARD_KINDS) {
         const r = await insR(readRow(orgA, researcherA.user.id, { event_key: key(kind) }));
-        expect(r.status, `${kind}: ${r.text.slice(0, 120)}`).toBe(201);
+        expect(r.status, `${kind}: ${r.text.slice(0, 120)}${kind === "follow_up_due" ? " (is migration 20261215050000_sec_cr015_bell_follow_up_guard.sql applied? the old nine-kind pattern refuses this key)" : ""}`).toBe(201);
       }
+    });
+
+    it("the nine-kind pattern is gone: a follow_up_due key is accepted on insert and on update for an active member of the organization, and still refused for anyone else", async (ctx) => {
+      if (!tables || !guard) return ctx.skip();
+      const k = key("follow_up_due");
+      const ins = await insR(readRow(orgA, adminA.user.id, { event_key: k }));
+      expect(ins.status, `insert of ${k.slice(0, 20)}...: ${ins.text.slice(0, 160)} (the old pattern lists nine kinds; migration 20261215050000 adds the tenth)`).toBe(201);
+      // the trigger also runs on update: an existing read re-keyed to a follow_up_due key is accepted, and the same re-key to a made-up kind is refused
+      const own = readRow(orgA, adminA.user.id);
+      expect((await insR(own)).status).toBe(201);
+      const at = `org_id=eq.${orgA}&user_id=eq.${adminA.user.id}&event_key=eq.${encodeURIComponent(own.event_key as string)}`;
+      const to = key("follow_up_due");
+      const moved = await h.service("PATCH", `/notification_reads?${at}`, { event_key: to }, "return=representation");
+      expect(moved.status, `update to ${to.slice(0, 20)}...: ${moved.text.slice(0, 160)}`).toBe(200);
+      refused(await h.service("PATCH", `/notification_reads?org_id=eq.${orgA}&user_id=eq.${adminA.user.id}&event_key=eq.${encodeURIComponent(to)}`, { event_key: key("follow_up_due_x") }, "return=representation"), "update to a lookalike kind");
+      // the person rule still applies to the new kind
+      for (const [who, id] of [["a member of another organization", adminB.user.id], ["an invited member", invited.id], ["a removed member", removed.id], ["no such person", ZERO]] as [string, string][]) {
+        refused(await insR(readRow(orgA, id, { event_key: key("follow_up_due") })), `follow_up_due for ${who}`);
+      }
+      refused(await insR(readRow(orgB, adminA.user.id, { event_key: key("follow_up_due") })), "follow_up_due: Org A's admin in Org B");
+      expect(await count("notification_reads", `org_id=eq.${orgA}&user_id=eq.${adminA.user.id}&event_key=eq.${encodeURIComponent(k)}`), "the accepted row is there").toBe(1);
     });
 
     it("refuses read state for a person who is not an active member of that organization", async (ctx) => {
@@ -144,6 +175,12 @@ describe.skipIf(!!skip)("CR-012 bell read state: server only, one person in one 
         ["not a uuid", "research_finished:not-a-uuid"], ["no kind", `:${u}`], ["no id", "research_finished:"], ["leading space", ` research_finished:${u}`],
         ["trailing text", `research_finished:${u}x`], ["two keys", `research_finished:${u},hold_placed:${u}`], ["newline", `research_finished:${u}\n`],
         ["empty", ""], ["over 80 characters", `research_finished:${u}${"a".repeat(40)}`],
+        // the tenth kind (CR-015 phase B) is held to the same rules: close misses of `follow_up_due` are no kind
+        ["upper-case follow_up_due", `FOLLOW_UP_DUE:${u}`], ["mixed-case follow_up_due", `Follow_Up_Due:${u}`], ["follow_up_due with an upper-case uuid", `follow_up_due:${u.toUpperCase()}`],
+        ["follow_up_due without an id", "follow_up_due:"], ["follow_up_due with a text id", "follow_up_due:msg_1"], ["follow_up_due with trailing text", `follow_up_due:${u}x`],
+        ["follow_up_due with a leading space", ` follow_up_due:${u}`], ["follow_up_due, newline after", `follow_up_due:${u}\n`], ["two follow_up_due keys", `follow_up_due:${u},follow_up_due:${u}`],
+        ["a longer kind that starts with follow_up_due", `follow_up_due_soon:${u}`], ["a shorter kind", `follow_up:${u}`], ["a kind that ends with follow_up_due", `x_follow_up_due:${u}`],
+        ["follow_up_due, then another kind's name", `follow_up_due_research_finished:${u}`], ["a dash for the underscores", `follow-up-due:${u}`], ["a space in the kind", `follow up due:${u}`],
       ];
       for (const [name, event_key] of bad) refused(await insR(readRow(orgA, adminA.user.id, { event_key })), name);
       refused(await insR(readRow(orgA, adminA.user.id, { event_key: null })), "null key");

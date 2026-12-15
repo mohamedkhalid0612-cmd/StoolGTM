@@ -52,7 +52,7 @@ export async function voidUnexportedDraftsForCompanies(orgId: string, companyIds
       action: "DRAFT_VOIDED",
       targetType: "draft",
       targetId: row.id,
-      details: { company_id: row.company_id, version: row.version, from_state: row.state, reason: "suppressed_or_blocked" },
+      details: { company_id: row.company_id, version: row.version, ...(row.sequence === 2 ? { sequence: 2 } : {}), from_state: row.state, reason: "suppressed_or_blocked" },
     });
     voided += 1;
   }

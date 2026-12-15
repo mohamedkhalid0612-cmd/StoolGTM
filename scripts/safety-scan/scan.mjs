@@ -121,10 +121,12 @@ for (const f of codeFiles) {
 //   lib/research/discovery/**   the search provider module and the company-only filter lists (M4b, D-15)
 //   lib/research/mentions/**    the classifier and constants of the mentions step (CR-008)
 //   lib/contracts/mentions.ts   PLATFORM_HOSTS (CR-008)
+//   lib/contracts/outreach.ts   linkedinCompanySearchUrl, the link of "Open on LinkedIn" built in the person's own browser (CR-015, reviewed 2026-12-15)
+//   lib/contracts/linkedin.ts   normalizeLinkedInProfileUrl: the pattern that accepts a pasted personal profile link and refuses every other host (CR-016, reviewed 2026-12-15); server code imports the function and never names the host
 // Comments are ignored (a comment may say what is forbidden). Test files may name hosts as fixtures but still fail (a).
 const SOCIAL_HOST = /(?<![A-Za-z0-9-])(?:linkedin\.com|instagram\.com|twitter\.com|facebook\.com|youtube\.com|youtube-nocookie\.com|youtu\.be|lnkd\.in|fb\.com)(?![A-Za-z0-9-])|(?<=["'`/\s@(])(?:www\.)?x\.com(?![A-Za-z0-9-])/i;
 // Reviewed 2026-12-01 (coordinator): lib/domain/mentions.ts holds the defence-in-depth personal-profile path patterns, lib/ui/mocks/mentions.ts and lib/research/__fixtures__/sites.ts are sample data for the mock backend and the fake sites (the fixture site lists social links on purpose). Neither fetches anything.
-const SOCIAL_NAMING_ALLOWED = /^(lib\/research\/discovery\/|lib\/research\/mentions\/|lib\/contracts\/mentions\.ts$|lib\/domain\/mentions\.ts$|lib\/ui\/mocks\/mentions\.ts$|lib\/research\/__fixtures__\/sites\.ts$)/;
+const SOCIAL_NAMING_ALLOWED = /^(lib\/research\/discovery\/|lib\/research\/mentions\/|lib\/contracts\/mentions\.ts$|lib\/contracts\/outreach\.ts$|lib\/contracts\/linkedin\.ts$|lib\/domain\/mentions\.ts$|lib\/ui\/mocks\/mentions\.ts$|lib\/research\/__fixtures__\/sites\.ts$)/;
 const MENTIONS_CODE = /^(lib\/research\/mentions\/|lib\/contracts\/mentions\.ts$)/;
 const NETWORK_CALL = /\b(?:fetch|axios|XMLHttpRequest|WebSocket|EventSource)\b\s*[(.]?|\bnavigator\s*\.\s*sendBeacon\b|\bhttps?\s*\.\s*(?:request|get)\s*\(|from\s+["']node:https?["']|require\(\s*["']node:https?["']\s*\)/;
 const allCodeFiles = files.filter((f) => /\.(ts|tsx|js|mjs)$/.test(f) && !rel(f).startsWith("scripts/safety-scan/"));
@@ -144,7 +146,7 @@ for (const f of allCodeFiles) {
     add("S14 mentions code makes no network call", f, "the mentions step reads search results through the port only; it never calls fetch, axios, a socket or an http client");
   }
   if (!isTest && !SOCIAL_NAMING_ALLOWED.test(r) && SOCIAL_HOST.test(text)) {
-    add("S14 social hosts only in reviewed modules", f, "a social platform host is named outside lib/research/discovery, lib/research/mentions and lib/contracts/mentions.ts");
+    add("S14 social hosts only in reviewed modules", f, "a social platform host is named outside lib/research/discovery, lib/research/mentions, lib/contracts/mentions.ts, lib/contracts/outreach.ts and lib/contracts/linkedin.ts");
   }
 }
 
@@ -328,9 +330,43 @@ for (const f of codeFiles) {
   }
 }
 
+// Rule S21 (CR-015, WS-SEC): no LinkedIn automation. The outreach workspace records what a PERSON did; the product never drives a browser, never handles a LinkedIn session
+// and never reaches LinkedIn from the server (CR-016 is the record of why; prohibited actions P1 and P4). Two checks here, on product code (tests and the scan itself are skipped);
+// the third, no network call that names LinkedIn, is rule S14a above (a `fetch(` naming a social host fails anywhere, and S14c keeps the host out of every other file):
+//   (a) no browser-automation package is imported or listed in package.json (puppeteer, playwright, selenium, webdriver, chromium);
+//   (b) no code writes `document.cookie` (reading a cookie or the framework's own cookie helpers for the app's sign-in are not affected);
+// The "Open on LinkedIn" link is a plain anchor built in the browser from the company name (lib/contracts/outreach.ts) and is not touched by any of these checks.
+const AUTOMATION_PACKAGES = /^(?:puppeteer(?:-[\w-]+)?|playwright(?:-[\w-]+)?|@playwright\/[\w-]+|selenium-webdriver|webdriverio|@wdio\/[\w-]+|chromium|chrome-aws-lambda|@sparticuz\/chromium|nightmare|zombie|jsdom-browser)$/;
+{
+  const pkgFile = files.find((f) => rel(f) === "package.json");
+  if (pkgFile) {
+    try {
+      const pkg = JSON.parse(readFileSync(pkgFile, "utf8"));
+      for (const section of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) {
+        for (const name of Object.keys(pkg[section] ?? {})) {
+          if (AUTOMATION_PACKAGES.test(name)) add("S21 no browser automation", pkgFile, `package.json lists the browser-automation package "${name}" (${section}): the product never drives a browser (CR-016 is not built)`);
+        }
+      }
+    } catch {
+      /* an unreadable package.json is reported by other checks; nothing to add here */
+    }
+  }
+  for (const f of codeFiles) {
+    if (rel(f).startsWith("scripts/")) continue;
+    const text = stripCodeComments(readFileSync(f, "utf8"));
+    const imp = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["']([^"']+)["']/g;
+    let m;
+    while ((m = imp.exec(text))) {
+      const name = m[1].startsWith("@") ? m[1].split("/").slice(0, 2).join("/") : m[1].split("/")[0];
+      if (AUTOMATION_PACKAGES.test(name)) add("S21 no browser automation", f, `imports the browser-automation package "${name}": the product never drives a browser (CR-016 is not built)`);
+    }
+    if (/\bdocument\s*\.\s*cookie\s*=(?!=)/.test(text)) add("S21 no cookie writing", f, "writes document.cookie: the product never stores or replays a session cookie of another site");
+  }
+}
+
 if (violations.length) {
   console.error(`Safety scan FAILED: ${violations.length} violation(s)`);
   for (const v of violations) console.error(`  [${v.rule}] ${v.file}: ${v.detail}`);
   process.exit(1);
 }
-console.log(`Safety scan passed: ${files.length} files checked against rules S1–S14 and S18–S20.`);
+console.log(`Safety scan passed: ${files.length} files checked against rules S1–S14, S18–S20 and S21.`);

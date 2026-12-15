@@ -1,8 +1,8 @@
 /**
  * CR-012 notifications (the bell), kickoff decisions 3 and 4, plan 4.3, AC68. All roles; the organization and the person always come
  * from the session, never from the request.
- *   GET  /api/notifications            the organization's events of the last 30 days (business tables, never the audit log),
- *                                      with the signed-in person's read flags and unread count
+ *   GET  /api/notifications            the organization's events of the last 30 days (business tables, never the audit log; with the follow-up
+ *                                      reminders of sent messages, CR-015 phase B), with the signed-in person's read flags and unread count
  *   POST /api/notifications/read       mark these events as read for the signed-in person
  *   POST /api/notifications/read-all   move the person's "read all" cursor forward (never back) and drop their older read marks
  * A key that is not an event of the caller's organization is 404 and nothing is written; when the key's row belongs to another
@@ -25,15 +25,21 @@ import {
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
+import { outreachToday } from "./outreach-service";
 import type { Store } from "./store";
 
 const iso = (s: string | null) => (s === null ? null : new Date(s).toISOString());
 
-/** The organization's events of the window, and the person's read state. Call only after the session was checked (it reads the clock). */
+/**
+ * The organization's events of the window, and the person's read state. Call only after the session was checked (it reads the clock).
+ * The follow-up reminders (CR-015 phase B) use the server's day from the outreach clock (`outreachToday`, the one the Due filter and the Home card use),
+ * so a test that moves that clock moves the bell too; the other events use `now`.
+ */
 async function load(store: Store, ctx: SessionContext, now: Date) {
   const since = windowStart(now);
-  const [sources, state] = await Promise.all([store.loadNotificationSources(ctx.org.id, since.toISOString()), store.loadNotificationReadState(ctx.org.id, ctx.user.id, since.toISOString())]);
-  return { events: buildEvents(sources, ctx.user.id, since), state };
+  const today = outreachToday();
+  const [sources, state] = await Promise.all([store.loadNotificationSources(ctx.org.id, since.toISOString(), today), store.loadNotificationReadState(ctx.org.id, ctx.user.id, since.toISOString())]);
+  return { events: buildEvents(sources, ctx.user.id, since, today), state };
 }
 
 export async function listNotifications(ctx: SessionContext, q: NotificationListQuery): Promise<NotificationList> {

@@ -7,6 +7,7 @@
  *   "Research finished for <b>Draycott Chilled Foods</b>"            Researched · 1 h ago          -> the company page
  *   "Import <b>trade-show-leads.csv</b> finished"                    14 accepted, 2 on hold, … · 1 h ago -> the import
  *   "Discover search finished: <b>22 companies shortlisted</b>"      Shortlist ready to confirm · 1 h ago -> Discover
+ *   "Follow-up due: <b>Harbour Cold Chain</b>"                       Email message, follow-up date 14 Dec 2026 · Yesterday -> Outreach, Due filter
  *
  * Words the boards do not draw (a failed search, a confirmed shortlist, a failed import, a released hold, a search with
  * nothing shortlisted) follow the same pattern and are listed in the builder's report as open questions.
@@ -16,9 +17,11 @@ import type { NotificationItem, NotificationKind } from "@/lib/contracts/notific
 import { NOTIFICATION_POLL_SECONDS } from "@/lib/contracts/notifications";
 import type { ActorKind } from "@/lib/contracts/status";
 import { STATUS_INFO } from "@/components/ui/StatusBadge";
+import { longDay } from "./date-range";
+import { channelWords, outreachHref } from "./outreach";
 
-/** Which icon a row shows (the shell maps these to lucide icons: research flask, import file, Discover magnifier, hold, offer tag). */
-export type NotificationIconKey = "research" | "import" | "discover" | "hold" | "offer";
+/** Which icon a row shows (the shell maps these to lucide icons: research flask, import file, Discover magnifier, hold, offer tag, follow-up calendar). */
+export type NotificationIconKey = "research" | "import" | "discover" | "hold" | "offer" | "follow_up";
 
 const ICON: Record<NotificationKind, NotificationIconKey> = {
   research_finished: "research",
@@ -30,6 +33,7 @@ const ICON: Record<NotificationKind, NotificationIconKey> = {
   hold_placed: "hold",
   hold_released: "hold",
   offer_selected: "offer",
+  follow_up_due: "follow_up",
 };
 
 /** A piece of the sentence: plain text, or a name shown in bold. */
@@ -152,6 +156,12 @@ export function describeNotification(item: NotificationItem, now: Date): Notific
       parts = [{ text: `${item.offer_kinds.length === 1 ? "Offer" : "Offers"} selected for ICP version ${item.icp_version}` }];
       detail = ago;
       href = "/offers";
+      break;
+    case "follow_up_due":
+      // Facts only: the company, where the message went and the date. Reminders only; nothing is sent. The name is plain text.
+      parts = [{ text: "Follow-up due: " }, { text: item.company.name, strong: true }];
+      detail = joinDetail(`${channelWords(item.channel)} message, follow-up date ${longDay(item.follow_up_on)}`, ago);
+      href = outreachHref("due");
       break;
   }
 

@@ -301,6 +301,7 @@ export function PersonaSection({
   version,
   isNewest,
   roles,
+  followUpOutreachId,
 }: {
   draftId: string;
   company: string;
@@ -309,11 +310,13 @@ export function PersonaSection({
   version: number;
   isNewest: boolean;
   roles: readonly string[];
+  /** CR-015 phase D: set on a follow-up (the sent first message it follows), so "Write again" writes a new follow-up version. */
+  followUpOutreachId?: string;
 }) {
   const { state, score, reload } = usePersonaScores(draftId);
   const feedback = rewriteFeedbackOf(state, version);
   const rewrite = feedback ? (
-    <PersonaRewrite companyId={companyId} company={company} version={version} draftState={draftState} feedback={feedback} gate={rewriteGate({ roles, draftState, isNewest })} />
+    <PersonaRewrite companyId={companyId} company={company} version={version} draftState={draftState} feedback={feedback} gate={rewriteGate({ roles, draftState, isNewest })} followUpOutreachId={followUpOutreachId} />
   ) : null;
   return <PersonaPanel company={company} draftState={draftState} state={state} onScore={() => void score()} onReload={reload} rewrite={rewrite} />;
 }

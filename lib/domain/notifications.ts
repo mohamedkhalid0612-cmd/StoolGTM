@@ -1,13 +1,14 @@
 /**
  * CR-012 notifications (the bell): pure logic. Kickoff decisions 3 and 4, plan 4.3, contract lib/contracts/notifications.ts, AC68.
  *
- * - The events come from rows of the business tables (research runs, company searches, imports, manual holds, offer selections), never
- *   from the audit log. The store reads the rows of the last NOTIFICATION_WINDOW_DAYS days; this file turns them into items.
+ * - The events come from rows of the business tables (research runs, company searches, imports, manual holds, offer selections, and the
+ *   sent messages whose follow-up date has arrived), never from the audit log. The store reads the rows of the last NOTIFICATION_WINDOW_DAYS
+ *   days; this file turns them into items.
  * - Read state is per person: a "read all" cursor and per-event read marks. An item is unread when its `at` is after the cursor and no
  *   read mark has the same key and the same `at` (a run tried again keeps its key but gets a new `at`, so it shows as unread again).
  * - Items carry facts only (names, counts, results). The UI writes the words.
  * Times are compared to the millisecond (`Date.parse`), and every `at` leaves here as `toISOString()`.
- * No database, no network, no clock: the caller passes the times.
+ * No database, no network, no clock: the caller passes the times (and, for the follow-up reminders, the server's day).
  */
 import {
   ImportCounts,
@@ -21,7 +22,10 @@ import {
   type HoldReason,
   type NotificationItem,
   type NotificationKind,
+  type OutreachChannel,
+  type OutreachOutcome,
 } from "@/lib/contracts";
+import { isFollowUpDue } from "./outreach";
 
 // ---------- Source rows (what the store reads, service role, filtered by organization) ----------
 
@@ -77,16 +81,32 @@ export interface SelectionSourceRow {
   selected_at: string;
 }
 
+/**
+ * `outreach_messages` with the company name (CR-015 phase B): the messages a person marked as sent that still wait for an outcome and have a follow-up date.
+ * The store reads only the ones that can be due (outcome none, date from the window to the server's day); `buildEvents` applies `isFollowUpDue` again.
+ */
+export interface OutreachSourceRow {
+  id: string;
+  company_id: string;
+  company_name: string;
+  channel: OutreachChannel;
+  outcome: OutreachOutcome | null;
+  /** A plain date (YYYY-MM-DD). */
+  follow_up_on: string | null;
+}
+
 export interface NotificationSources {
   research: ResearchSourceRow[];
   discovery: DiscoverySourceRow[];
   imports: ImportSourceRow[];
   holds: HoldSourceRow[];
   selections: SelectionSourceRow[];
+  /** Optional so a caller that builds the sources by hand (a test) needs no outreach rows. */
+  outreach?: OutreachSourceRow[];
 }
 
 /** The table each kind's key points into (cross-organization check of an unknown key). */
-export type NotificationSourceTable = "research_runs" | "discovery_runs" | "import_jobs" | "holds" | "offer_selections";
+export type NotificationSourceTable = "research_runs" | "discovery_runs" | "import_jobs" | "holds" | "offer_selections" | "outreach_messages";
 export const NOTIFICATION_SOURCE_TABLE: Record<NotificationKind, NotificationSourceTable> = {
   research_finished: "research_runs",
   discovery_finished: "discovery_runs",
@@ -97,6 +117,7 @@ export const NOTIFICATION_SOURCE_TABLE: Record<NotificationKind, NotificationSou
   hold_placed: "holds",
   hold_released: "holds",
   offer_selected: "offer_selections",
+  follow_up_due: "outreach_messages",
 };
 
 // ---------- Read state (notification_cursors, notification_reads) ----------
@@ -124,6 +145,11 @@ const ms = (iso: string | null | undefined): number | null => {
   return Number.isNaN(t) ? null : t;
 };
 const iso = (t: number) => new Date(t).toISOString();
+
+/** The UTC day (YYYY-MM-DD) of an instant: the first day a follow-up date can have to be inside the bell's window (the stores use it to read fewer rows). */
+export function dayOfInstant(instantIso: string): string {
+  return new Date(instantIso).toISOString().slice(0, 10);
+}
 
 /** "you" when the person who did it is the viewer, "teammate" for anyone else, null when the table records nobody. */
 export function actorFor(personId: string | null, viewerId: string): ActorKind | null {
@@ -154,8 +180,11 @@ const KIND_ORDER = OfferKind.options;
  * - import_finished / import_failed: completed or failed imports at `created_at`; actor from `attested_by`.
  * - hold_placed / hold_released: MANUAL holds only (automatic import holds are left out, G4-2), at `placed_at` / `released_at`.
  * - offer_selected: one item per selection (rows sharing `selected_at`), keyed by the lowest row id; actor from `selected_by`.
+ * - follow_up_due (CR-015 phase B): a sent message that passes `isFollowUpDue(row, today)` (no outcome, follow-up date today or earlier: the same test as the Due
+ *   filter and the Home card), at `follow_up_on` as a UTC midnight, so a date moved later makes the item unread again; actor null. Like every other event it is
+ *   listed only when its `at` is inside the window. `today` is the server's day (YYYY-MM-DD, the outreach clock): without it there are no reminders.
  */
-export function buildEvents(src: NotificationSources, viewerId: string, since: Date): NotificationEvent[] {
+export function buildEvents(src: NotificationSources, viewerId: string, since: Date, today?: string): NotificationEvent[] {
   const from = since.getTime();
   const out: NotificationEvent[] = [];
   const push = (t: number | null, e: NotificationEvent | null) => {
@@ -229,7 +258,23 @@ export function buildEvents(src: NotificationSources, viewerId: string, since: D
     push(Number(t), { key, kind: "offer_selected", at: iso(Number(t)), actor: actorFor(first.selected_by, viewerId), icp_version: first.icp_version, offer_kinds: kinds });
   }
 
+  if (today !== undefined) {
+    for (const m of src.outreach ?? []) {
+      if (!isFollowUpDue(m, today)) continue; // the one definition of "due"
+      const t = followUpInstant(m.follow_up_on);
+      const key = keyOf("follow_up_due", m.id);
+      push(t, key && t !== null && m.follow_up_on !== null ? { key, kind: "follow_up_due", at: iso(t), actor: null, company: companyRef(m.company_id, m.company_name), outreach_id: m.id, channel: m.channel, follow_up_on: m.follow_up_on } : null);
+    }
+  }
+
   return out.sort(newestFirst);
+}
+
+/** A follow-up date (YYYY-MM-DD) as the UTC midnight that starts it, or null when it is not a real calendar date. */
+function followUpInstant(date: string | null): number | null {
+  if (date === null || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const t = Date.parse(`${date}T00:00:00.000Z`);
+  return Number.isNaN(t) || iso(t).slice(0, 10) !== date ? null : t; // 2026-02-30 would roll over into March
 }
 
 /** Newest first; the same time is ordered by key, descending, so pages are stable. */

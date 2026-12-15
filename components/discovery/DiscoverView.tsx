@@ -27,12 +27,15 @@ import {
   runsLeft,
   startBlockReason,
 } from "@/lib/ui/discovery";
+import { newCompanyIds } from "@/lib/ui/campaign";
 import { activeCriteria, canBringBack, startedAtText } from "@/lib/ui/discover-cr012";
+import { can } from "@/lib/ui/permissions";
 import { isBroadNiche, isProgressGateMessage } from "@/lib/ui/niche";
 import { FadeIn, PageHeader } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ErrorBox } from "@/components/ui/ErrorBox";
 import { BentoCell, BentoGrid } from "@/components/ui/bento/BentoGrid";
+import { AddToCampaignDialog } from "@/components/campaigns/AddToCampaignDialog";
 import { useSession } from "@/components/shell/SessionProvider";
 import { IcpStepper } from "@/components/icp/IcpStepper";
 import { ActionButton } from "./ActionButton";
@@ -62,7 +65,7 @@ const msg = (e: unknown, fallback: string) => (e instanceof Error ? e.message : 
  * same order. Before the first search one full-width "Ready to search" card holds its own "Searches" panel.
  */
 export function DiscoverView() {
-  const { isAdmin } = useSession();
+  const { isAdmin, me } = useSession();
   const [state, setState] = useState<DiscoveryState | null>(null);
   const [context, setContext] = useState<LeadGenContext | null>(null);
   const [gateMissing, setGateMissing] = useState<string | null>(null);
@@ -76,6 +79,7 @@ export function DiscoverView() {
   const [reachBusy, setReachBusy] = useState(false);
   const [criteriaFilter, setCriteriaFilter] = useState<CriterionFilterKey[]>([]);
   const [replacing, setReplacing] = useState(false);
+  const [addingToCampaign, setAddingToCampaign] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -238,6 +242,10 @@ export function DiscoverView() {
   const showPanel = contacts.checked > 0;
   const filter = activeCriteria(criteriaFilter, state?.run);
   const shown = filterCandidates(candidates, filter);
+  // CR-015 phase C: the companies this confirmed run created can be added to a campaign by a Reviewer or Admin. Separate from the confirmation, which only starts research.
+  const createdIds = newCompanyIds(candidates);
+  const canGroup = can(me?.roles, "review") && createdIds.length > 0;
+  const createdNames = Object.fromEntries(candidates.flatMap((c) => (c.company_id ? [[c.company_id, c.name] as const] : [])));
   const reason = blocked ? <p className="m-0 text-[13.5px] text-pretty text-ink-muted">{blocked}</p> : null;
 
   /** The button that starts a new search (disabled with the reason under it; it spins while the search is being started). */
@@ -417,7 +425,7 @@ export function DiscoverView() {
 
             {view === "confirmed" && state?.run ? (
               <>
-                {pair(<ConfirmedCard outcome={confirmOutcome(candidates)} headingRef={headingRef} />)}
+                {pair(<ConfirmedCard outcome={confirmOutcome(candidates)} headingRef={headingRef} onAddToCampaign={canGroup ? () => setAddingToCampaign(true) : undefined} />)}
                 {full(<SearchSummary run={state.run} />)}
                 {withPanel(
                   <DCard labelledBy="from-search-h">
@@ -458,6 +466,8 @@ export function DiscoverView() {
           {plural(kept, "company stays", "companies stay")} on the list{candidates.length - kept > 0 ? `, ${candidates.length - kept} removed` : ""}.
         </span>
       </ConfirmDialog>
+
+      {canGroup ? <AddToCampaignDialog open={addingToCampaign} companyIds={createdIds} names={createdNames} onClose={() => setAddingToCampaign(false)} /> : null}
 
       <ConfirmDialog
         open={replacing}

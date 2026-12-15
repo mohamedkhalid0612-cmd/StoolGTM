@@ -21,10 +21,18 @@ import {
   type DraftPromptInput,
 } from "@/lib/ai/draft";
 import { createMockDraftGenerator } from "@/lib/ai/draft-mock";
+import {
+  buildFollowUpTaskFields as buildRealFollowUpTaskFields,
+  createAnthropicFollowUpGenerator,
+  generateFollowUp,
+  isFollowUpJob,
+  routeFollowUp,
+} from "@/lib/ai/followup";
 import type { DraftProposal } from "@/lib/contracts";
+import { FOLLOWUP_PROMPT_VERSION, type FollowUpJobInput } from "@/lib/contracts/followup";
 
 export { citableFacts } from "@/lib/research/scoring";
-export { DRAFT_PROMPT_VERSION, generateDraft };
+export { DRAFT_PROMPT_VERSION, FOLLOWUP_PROMPT_VERSION, generateDraft, generateFollowUp, isFollowUpJob };
 export type { DraftGenerator };
 /** What a generator is asked: the job, and on the one regeneration the rules the first answer broke. */
 export type DraftRequest = DraftPromptInput;
@@ -56,12 +64,14 @@ export function parseDraftAnswer(raw: unknown): DraftProposal {
  * The task keeps only what the development queue needs; the fact ids and the attempt number the AI half also reports are not stored on the task.
  */
 export function buildDraftTaskFields(req: DraftRequest) {
-  const f = buildRealDraftTaskFields(req);
+  // CR-015 phase D: a job that carries `follow_up` gets the follow-up prompt (`followup-v1`); the task is still of kind "draft".
+  const f = isFollowUpJob(req.job) ? buildRealFollowUpTaskFields({ ...req, job: req.job as FollowUpJobInput }) : buildRealDraftTaskFields(req);
   return { kind: f.kind, prompt_version: f.prompt_version, system: f.system, user_message: f.user_message, response_schema: f.response_schema, pages_read: 0 };
 }
 
 /** The production and test generators by AI_PROVIDER (draft-ai.ts). `claude-code` uses the file queue instead and needs neither. */
 export const generators: { mock: (() => DraftGenerator) | null; anthropic: ((apiKey: string) => DraftGenerator) | null } = {
   mock: () => createMockDraftGenerator(),
-  anthropic: (apiKey) => createAnthropicDraftGenerator({ apiKey }),
+  // One generator for both prompts: a job with `follow_up` goes to the follow-up writer, every other job to the first-message writer (unchanged).
+  anthropic: (apiKey) => routeFollowUp(createAnthropicDraftGenerator({ apiKey }), createAnthropicFollowUpGenerator({ apiKey })),
 };

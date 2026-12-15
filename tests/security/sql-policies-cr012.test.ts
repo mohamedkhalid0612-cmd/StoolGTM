@@ -5,6 +5,9 @@
  * has no active membership in its organization, a row moved to another person or organization, and a key that is not `kind:uuid`.
  * No database needed. Source of truth: project-docs/cr012-kickoff.md decision 4 and lib/contracts/notifications.ts.
  * Live proof: tests/security/rls-cr012.test.ts (skips without credentials).
+ * The function private.cr012_check_notification_owner() is defined more than once: first by the CR-012 guard migration (nine kinds), later replaced by a NEW migration whenever a
+ * kind is added (CR-015 phase B added follow_up_due: 20261215050000_sec_cr015_bell_follow_up_guard.sql, which has its own test file sql-policies-cr015-bell.test.ts). The key pattern is
+ * therefore read from the LATEST migration that defines the function and compared with the contract's kinds; the first file's own content is still checked against its own nine kinds.
  */
 import { describe, expect, it } from "vitest";
 import { NOTIFICATION_KINDS, NotificationKey } from "@/lib/contracts/notifications";
@@ -19,7 +22,17 @@ const secCr012 = migrations.filter((m) => /_sec_cr012_notifications_/.test(m.nam
 const grants = stripSqlComments(secCr012.find((m) => m.name.endsWith("_grants.sql"))?.sql ?? "");
 const guard = stripSqlComments(secCr012.find((m) => m.name.endsWith("_guard.sql"))?.sql ?? "");
 const guardFn = /create or replace function private\.cr012_check_notification_owner[\s\S]*?\$\$;/i.exec(guard)?.[0] ?? "";
-const keyPattern = /!~ '(\^[^']+\$)'/.exec(guardFn)?.[1] ?? "";
+const KEY_PATTERN = /!~ '(\^[^']+\$)'/;
+const kindsOf = (pattern: string) => /\^\(([^)]+)\)/.exec(pattern)?.[1].split("|") ?? [];
+const FUNCTION_DEFINITION = /create or replace function private\.cr012_check_notification_owner[\s\S]*?\$\$;/i;
+// The nine kinds of 2026-12-08, as the first guard file lists them (that file is never edited).
+const FIRST_NINE_KINDS = ["research_finished", "discovery_finished", "discovery_failed", "discovery_confirmed", "import_finished", "import_failed", "hold_placed", "hold_released", "offer_selected"];
+const firstPattern = KEY_PATTERN.exec(guardFn)?.[1] ?? "";
+// The latest migration (highest file name) that defines the function: its key pattern is the one the database enforces.
+const definers = migrations.filter((m) => FUNCTION_DEFINITION.test(stripSqlComments(m.sql)));
+const latest = definers[definers.length - 1];
+const latestFn = FUNCTION_DEFINITION.exec(stripSqlComments(latest?.sql ?? ""))?.[0] ?? "";
+const keyPattern = KEY_PATTERN.exec(latestFn)?.[1] ?? "";
 
 describe("sec CR-012 migrations: files", () => {
   it("use the WS-SEC block 20261208030000-20261208039999, grants before guard", () => {
@@ -98,28 +111,39 @@ describe("guard: what the database refuses whoever writes", () => {
       expect(guard).toMatch(new RegExp(`create trigger ${t}_cr012_guard\\s+before insert or update on public\\.${t}\\s+for each row execute function private\\.cr012_check_notification_owner\\(\\)`, "i"));
     }
   });
-  it("the function is SECURITY DEFINER with a fixed search_path, reads through to_jsonb(new) and is not callable by users", () => {
-    expect(guardFn).toMatch(/security definer/i);
-    expect(guardFn).toMatch(/set search_path = ''/i);
-    expect(guardFn).toMatch(/v_row jsonb := to_jsonb\(new\)/);
-    expect(guard).toMatch(/revoke all on function private\.cr012_check_notification_owner\(\) from public, anon, authenticated/i);
+  it("the function is SECURITY DEFINER with a fixed search_path, reads through to_jsonb(new) and is not callable by users (the first file and the latest one that replaces it)", () => {
+    for (const [fn, file] of [[guardFn, guard], [latestFn, stripSqlComments(latest?.sql ?? "")]] as const) {
+      expect(fn).toMatch(/security definer/i);
+      expect(fn).toMatch(/set search_path = ''/i);
+      expect(fn).toMatch(/v_row jsonb := to_jsonb\(new\)/);
+      expect(file).toMatch(/revoke all on function private\.cr012_check_notification_owner\(\) from public, anon, authenticated/i);
+    }
   });
   it("needs an ACTIVE membership of that person in that organization (not invited, not removed, not another organization)", () => {
-    expect(guardFn).toMatch(/from public\.memberships m/);
-    expect(guardFn).toMatch(/m\.org_id::text = v_row ->> 'org_id'/);
-    expect(guardFn).toMatch(/m\.user_id::text = v_row ->> 'user_id'/);
-    expect(guardFn).toMatch(/m\.status = 'active'/);
-    expect(guardFn).toMatch(/v_row ->> 'org_id' is null or v_row ->> 'user_id' is null or not exists/);
+    for (const fn of [guardFn, latestFn]) {
+      expect(fn).toMatch(/from public\.memberships m/);
+      expect(fn).toMatch(/m\.org_id::text = v_row ->> 'org_id'/);
+      expect(fn).toMatch(/m\.user_id::text = v_row ->> 'user_id'/);
+      expect(fn).toMatch(/m\.status = 'active'/);
+      expect(fn).toMatch(/v_row ->> 'org_id' is null or v_row ->> 'user_id' is null or not exists/);
+    }
   });
   it("an update can never move a row to another person or organization", () => {
-    expect(guardFn).toMatch(/tg_op = 'UPDATE'/);
-    expect(guardFn).toMatch(/v_row ->> 'org_id' is distinct from v_old ->> 'org_id' or v_row ->> 'user_id' is distinct from v_old ->> 'user_id'/);
+    for (const fn of [guardFn, latestFn]) {
+      expect(fn).toMatch(/tg_op = 'UPDATE'/);
+      expect(fn).toMatch(/v_row ->> 'org_id' is distinct from v_old ->> 'org_id' or v_row ->> 'user_id' is distinct from v_old ->> 'user_id'/);
+    }
   });
-  it("the key check applies to notification_reads and lists exactly the contract's nine kinds", () => {
-    expect(guardFn).toMatch(/tg_table_name = 'notification_reads'/);
-    expect(guardFn).toMatch(/v_row ->> 'event_key' is null/);
-    const kinds = /\^\(([^)]+)\)/.exec(keyPattern)?.[1].split("|") ?? [];
-    expect(kinds.sort()).toEqual([...NOTIFICATION_KINDS].sort());
+  it("the first guard file keeps its own nine kinds (it is never edited); a later migration replaces the function when a kind is added", () => {
+    expect(kindsOf(firstPattern)).toEqual(FIRST_NINE_KINDS);
+    expect(latest?.name).toBeDefined();
+    expect(latest!.name >= secCr012.find((m) => m.name.endsWith("_guard.sql"))!.name).toBe(true);
+  });
+  it("the key check applies to notification_reads and the LATEST definition of the function lists exactly the contract's kinds", () => {
+    expect(latestFn).not.toBe("");
+    expect(latestFn).toMatch(/tg_table_name = 'notification_reads'/);
+    expect(latestFn).toMatch(/v_row ->> 'event_key' is null/);
+    expect(kindsOf(keyPattern).sort()).toEqual([...NOTIFICATION_KINDS].sort());
   });
   it("the key pattern accepts and refuses exactly what the contract's NotificationKey does", () => {
     expect(keyPattern).not.toBe("");

@@ -10,6 +10,7 @@
  * Dates are local calendar days (YYYY-MM-DD) in the viewer's time zone `tz`; weeks start on Monday.
  */
 import { z } from "zod";
+import { OutreachNumbers } from "./outreach";
 import { CompanyStatus } from "./status";
 
 /** Longest range the activity route accepts, counting both ends (G4-3). */
@@ -257,6 +258,8 @@ export const DashboardSummary = z
     holds_open: Count,
     /** Research runs queued or running. */
     research_active: Count,
+    /** CR-015, optional: the outreach numbers (absent in answers written before the outreach workspace; see outreach.ts). */
+    outreach: OutreachNumbers.optional(),
     as_of: z.iso.datetime({ offset: true }),
   })
   .refine((s) => sumOf(Object.values(s.companies_by_status)) === s.companies_total, {

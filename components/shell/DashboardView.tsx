@@ -23,6 +23,7 @@ import { CompaniesAddedCard, ResearchCard } from "@/components/dashboard/Activit
 import { DateRangeControl, RangeCompareLine } from "@/components/dashboard/DateRangeControl";
 import { useHomeRange, useIsPhone, useMediaQuery } from "@/components/dashboard/hooks";
 import { KpiCard, type KpiChange, type LoadState } from "@/components/dashboard/KpiCard";
+import { OutreachCards } from "@/components/dashboard/OutreachCards";
 import { IcpCard, LatestSearchCard, SearchesUsedCard } from "@/components/dashboard/SearchCards";
 import { NextStepsCard, SetupChecklistCard } from "@/components/dashboard/SetupCards";
 import { useSession } from "./SessionProvider";
@@ -226,6 +227,9 @@ export function DashboardView() {
             );
           })}
         </div>
+
+        {/* CR-015: the outreach numbers, drawn only when the server sent them. */}
+        <OutreachCards numbers={summary.data?.outreach} />
 
         <BentoCell span={{ md: 6, xl: 8 }}>
           <ResearchCard state={activityState} activity={a} today={today} tz={timeZone} noResearchYet={noResearchYet} chartHeight={wide ? 290 : phone ? 150 : 210} />

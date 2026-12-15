@@ -2,12 +2,17 @@
  * Mock draft routes (Milestone 5), following lib/contracts/draft.ts and project-docs/m5-kickoff.md:
  *   GET  /api/drafts/queue            GET  /api/drafts/:id               GET /api/companies/:id/drafts
  *   POST /api/drafts/generate         GET  /api/drafts/generate/:taskId
+ *   POST /api/drafts/follow-up        (CR-015 phase D: the one follow-up of a sent first message; see mocks/followup.ts)
  *   PUT  /api/drafts/:id              POST /api/drafts/:id/approve | reject | revoke | copy        POST /api/drafts/export
  *
  * The real rules (the six validator rules, the state machine, the consent gate, the roles) live in lib/domain and lib/server (WS-BE). This mock only imitates
  * their SHAPE so the screens can be built and shown: `can` follows the viewer's roles and the draft's state, a German draft refuses approval without
  * `consent_confirmed`, only the newest version can be acted on, a failed edit is refused with plain reasons and saves nothing, the first copy moves an
  * approved draft to Exported, and every draft carries the server's footer. The mock never calls an AI and never sends anything.
+ *
+ * Follow-ups (phase D): a draft has a `sequence` (1 first message, 2 follow-up) and versions count per company AND sequence, so "the newest version" is the
+ * newest of its own chain everywhere below. An edit of a follow-up is also checked against V7 (no false familiarity). A follow-up whose first message now has
+ * a reply, a meeting or a bounce is refused on approve, edit, copy and export (reject still works) and carries the warning FOLLOW_UP_NOT_NEEDED.
  *
  * Sample set (`?mock-seed=approvals`, add `&mock-roles=researcher` for the read-only view):
  *   Northwind Logistics    clean draft, version 2 ready for review (version 1 was rejected)
@@ -39,22 +44,27 @@ import {
   type DraftWarning,
 } from "@/lib/contracts/draft";
 import type { CompanyDetail } from "@/lib/contracts/company";
-import type { DraftState } from "@/lib/contracts/status";
+import { FOLLOW_UP_FACTS_MESSAGE, FOLLOW_UP_NOT_NEEDED_MESSAGE, FOLLOW_UP_ROLE_MESSAGE, FollowUpDraftInput } from "@/lib/contracts/followup";
+import type { DraftSequence, DraftState } from "@/lib/contracts/status";
+import { followUpRequestCheck } from "../followup";
+import { localToday, viewerTimeZone } from "../date-range";
 import { buildEvidence } from "./evidence";
+import { claimsFalseFamiliarity, followUpTo, notNeeded, sequenceOfDraft, snapshotFacts, V7_MESSAGE, writeFollowUpDraft } from "./followup";
 import { runImport } from "./intake";
 import { seedM4d } from "./offers";
-import { saveMockDb, type MockDb, type MockDraft, type MockRun } from "./state";
+import { draftOutreach } from "./outreach";
+import { saveMockDb, type MockDb, type MockDraft, type MockOutreach, type MockRun } from "./state";
 
 function fail(status: number, code: ApiErrorCode, message: string, fields?: Record<string, string>) {
   return HttpResponse.json({ error: { code, message, ...(fields ? { fields } : {}) } }, { status });
 }
 
 /** A draft id looks like a real one (a UUID), because the contract's export request only accepts UUIDs. */
-const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+export const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const newId = () => globalThis.crypto.randomUUID();
 
-const MS = { min: 60_000, hour: 3_600_000, day: 86_400_000 };
-const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+export const MS = { min: 60_000, hour: 3_600_000, day: 86_400_000 };
+export const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The sample set
@@ -73,14 +83,14 @@ const M5_CSV = [
   "Oakmere Foods,oakmere.example,GB,Own CRM export,2026-11-10,90,,,",
 ].join("\n");
 
-const byDomain = (db: MockDb, part: string) => {
+export const byDomain = (db: MockDb, part: string) => {
   const c = db.companies.find((x) => x.domain.includes(part));
   if (!c) throw new Error(`no sample company for ${part}`);
   return c;
 };
 
 /** Marks a company researched and gives it a finished run, so its company page shows the facts the draft was checked against. */
-function researched(db: MockDb, company: CompanyDetail, n: number) {
+export function researched(db: MockDb, company: CompanyDetail, n: number) {
   company.status = "RESEARCHED";
   const at = ago(2 * MS.day);
   const run: MockRun = {
@@ -150,7 +160,7 @@ function sampleText(company: CompanyDetail): { subject: string; plain: Plain[] }
   };
 }
 
-function makeDraft(company: CompanyDetail, over: Partial<MockDraft> & Pick<MockDraft, "id" | "version" | "state">): MockDraft {
+export function makeDraft(company: CompanyDetail, over: Partial<MockDraft> & Pick<MockDraft, "id" | "version" | "state">): MockDraft {
   const { subject, plain } = sampleText(company);
   return {
     company_id: company.id,
@@ -236,9 +246,13 @@ interface EditFailure {
   message: string;
 }
 
-function checkEdit(input: EditDraftInput, snapshot: Map<string, DraftEvidence>): EditFailure[] {
+function checkEdit(input: EditDraftInput, snapshot: Map<string, DraftEvidence>, followUp = false): EditFailure[] {
   const out: EditFailure[] = [];
+  // Rule V7 (a follow-up only): the subject and every sentence must not claim a reply, a call, a meeting or an agreement that did not happen. The reason never
+  // contains the text. The subject is keyed `subject`, a sentence `segments.<index>`.
+  if (followUp && claimsFalseFamiliarity(input.subject)) out.push({ rule: "V7", segment: -1, message: V7_MESSAGE });
   input.segments.forEach((seg, i) => {
+    if (followUp && claimsFalseFamiliarity(seg.text)) out.push({ rule: "V7", segment: i, message: V7_MESSAGE });
     const cited = seg.fact_ids.map((id) => snapshot.get(id));
     if (cited.some((c) => !c)) out.push({ rule: "V1", segment: i, message: "This sentence cites a source that is not part of this draft. You can only cite the sources shown beside it." });
     const known = cited.flatMap((c) => (c ? [c] : []));
@@ -281,15 +295,19 @@ export function draftsHandlers(db: MockDb) {
   };
   const notFound = () => fail(404, "NOT_FOUND", "We could not find that.");
   const company = (id: string) => db.companies.find((c) => c.id === id);
-  const newestOf = (companyId: string) => db.drafts.filter((d) => d.company_id === companyId).sort((a, b) => b.version - a.version)[0];
+  /** The newest version of one chain of a company: the first message (sequence 1) or its follow-up (sequence 2). Versions count per company AND sequence. */
+  const newestOf = (companyId: string, sequence: DraftSequence = 1) =>
+    db.drafts.filter((d) => d.company_id === companyId && sequenceOfDraft(d) === sequence).sort((a, b) => b.version - a.version)[0];
+  const newestOfDraft = (d: MockDraft) => newestOf(d.company_id, sequenceOfDraft(d));
 
-  /** What the signed-in person may do with this draft right now. Only the newest version can be acted on. */
+  /** What the signed-in person may do with this draft right now. Only the newest version of its chain can be acted on; a follow-up that is no longer needed can only be rejected. */
   function permissions(d: MockDraft, c: CompanyDetail): DraftPermissions {
-    const ok = isReviewer() && newestOf(d.company_id)?.id === d.id;
+    const ok = isReviewer() && newestOfDraft(d)?.id === d.id;
     const ready = d.state === "DRAFT_READY";
     const onHold = c.status === "ON_HOLD";
-    const out = ok && (d.state === "APPROVED" || d.state === "EXPORTED");
-    return { approve: ok && ready && !onHold, reject: ok && ready, edit: ok && ready, revoke: ok && d.state === "APPROVED", copy: out, export: out };
+    const needed = !notNeeded(db, d);
+    const out = ok && needed && (d.state === "APPROVED" || d.state === "EXPORTED");
+    return { approve: ok && needed && ready && !onHold, reject: ok && ready, edit: ok && needed && ready, revoke: ok && d.state === "APPROVED", copy: out, export: out };
   }
 
   function toView(d: MockDraft): DraftView {
@@ -300,6 +318,7 @@ export function draftsHandlers(db: MockDb) {
     if (c.status === "ON_HOLD" && d.state === "DRAFT_READY") warnings.push("COMPANY_ON_HOLD");
     const byYou = d.requested_by === db.user.id;
     if (byYou && isReviewer() && d.state === "DRAFT_READY") warnings.push("SELF_APPROVAL");
+    if (notNeeded(db, d)) warnings.push("FOLLOW_UP_NOT_NEEDED");
     return {
       id: d.id,
       company_id: d.company_id,
@@ -319,23 +338,30 @@ export function draftsHandlers(db: MockDb) {
       approved_at: d.approved_at,
       rejection_reason: d.rejection_reason,
       can: permissions(d, c),
+      outreach: draftOutreach(db, d, c), // CR-015: an exported draft can be marked as sent (see mocks/outreach.ts)
+      sequence: sequenceOfDraft(d), // CR-015 phase D
+      follow_up_to: followUpTo(db, d), // CR-015 phase D: the first message a follow-up follows (null for a first message)
       created_at: d.created_at,
     };
   }
 
-  /** The draft a reviewer action is about, or the plain refusal: not found, an older version, or the wrong state. */
-  function target(id: string, states: readonly DraftState[], wrongState: string): { draft: MockDraft; company: CompanyDetail } | Response {
+  /**
+   * The draft a reviewer action is about, or the plain refusal: not found, an older version, or the wrong state. `needed` is true for approve, edit and copy,
+   * which a follow-up refuses once a reply, a meeting or a bounce is recorded for its first message (reject and revoke still work).
+   */
+  function target(id: string, states: readonly DraftState[], wrongState: string, needed = false): { draft: MockDraft; company: CompanyDetail } | Response {
     const draft = db.drafts.find((d) => d.id === id);
     const c = draft ? company(draft.company_id) : undefined;
     if (!draft || !c) return notFound();
-    if (newestOf(draft.company_id)?.id !== draft.id) return fail(409, "CONFLICT", NEWER_VERSION);
+    if (newestOfDraft(draft)?.id !== draft.id) return fail(409, "CONFLICT", NEWER_VERSION);
+    if (needed && notNeeded(db, draft)) return fail(409, "CONFLICT", FOLLOW_UP_NOT_NEEDED_MESSAGE);
     if (!states.includes(draft.state)) return fail(409, "CONFLICT", wrongState);
     return { draft, company: c };
   }
 
   function createDraft(c: CompanyDetail): MockDraft {
     const guess = c.domain.includes("guess");
-    const previous = newestOf(c.id);
+    const previous = newestOf(c.id, 1);
     const base = makeDraft(c, {
       id: newId(),
       version: (previous?.version ?? 0) + 1,
@@ -357,11 +383,35 @@ export function draftsHandlers(db: MockDb) {
     return base;
   }
 
+  /**
+   * The sent first message a follow-up request is about, with its draft and company, or the plain refusal. Order (kickoff D4): who may write, an unknown or
+   * not-a-first-message id (404), the outcome, the company, the newest follow-up version; then a selected offer and at least one fact of the first message.
+   */
+  function followUpTarget(outreachId: string): { row: MockOutreach; first: MockDraft; company: CompanyDetail } | Response {
+    if (!canWrite()) return fail(403, "FORBIDDEN", FOLLOW_UP_ROLE_MESSAGE);
+    const row = (db.outreach ?? []).find((r) => r.id === outreachId);
+    const first = row ? db.drafts.find((d) => d.id === row.draft_id) : undefined;
+    const c = row ? company(row.company_id) : undefined;
+    // A follow-up message has no follow-up of its own: it answers 404 like an id that does not exist.
+    if (!row || !first || !c || sequenceOfDraft(first) !== 1) return notFound();
+    const check = followUpRequestCheck({ roles: db.roles, outcome: row.outcome, companyStatus: c.status, newestState: newestOf(c.id, 2)?.state ?? null });
+    if (!check.ok) return fail(check.status, check.status === 403 ? "FORBIDDEN" : "CONFLICT", check.message);
+    const current = [...db.icpVersions].sort((a, b) => b.version - a.version)[0];
+    if (!db.offerSelections[current?.version ?? 0]?.length) return fail(409, "CONFLICT", "Choose an offer first. A draft says only what your selected offer says.");
+    if (snapshotFacts(first).length === 0) return fail(409, "CONFLICT", FOLLOW_UP_FACTS_MESSAGE);
+    return { row, first, company: c };
+  }
+
+  /** Writes the follow-up for a checked request (version 2 of sequence 2 and up is a Write again). */
+  function createFollowUp(found: { row: MockOutreach; first: MockDraft; company: CompanyDetail }): MockDraft {
+    return writeFollowUpDraft(db, found.row, found.first, found.company, localToday(viewerTimeZone()));
+  }
+
   return [
     http.get("*/api/drafts/queue", () => {
       const denied = guard(false, "see the queue");
       if (denied) return denied;
-      const waiting = db.drafts.filter((d) => d.state === "DRAFT_READY" && newestOf(d.company_id)?.id === d.id && company(d.company_id));
+      const waiting = db.drafts.filter((d) => d.state === "DRAFT_READY" && newestOfDraft(d)?.id === d.id && company(d.company_id));
       const items: DraftQueueItem[] = waiting.map((d) => {
         const c = company(d.company_id)!;
         const flags: DraftFlag[] = [];
@@ -378,6 +428,7 @@ export function draftsHandlers(db: MockDb) {
           state: d.state,
           score: buildEvidence(c, db.resolutions[c.id]).score.score?.summary ?? null,
           flags,
+          sequence: sequenceOfDraft(d), // CR-015 phase D: the queue tags a follow-up
           waiting_since: d.created_at,
         };
       });
@@ -392,10 +443,11 @@ export function draftsHandlers(db: MockDb) {
       if (denied) return denied;
       const c = company(String(params.id));
       if (!c) return notFound();
+      // Phase D: the first message's versions first (sequence 1), then the follow-up's (sequence 2); newest version first inside each.
       const drafts = db.drafts
         .filter((d) => d.company_id === c.id)
-        .sort((a, b) => b.version - a.version)
-        .map((d) => ({ id: d.id, version: d.version, state: d.state, created_at: d.created_at }));
+        .sort((a, b) => sequenceOfDraft(a) - sequenceOfDraft(b) || b.version - a.version)
+        .map((d) => ({ id: d.id, version: d.version, state: d.state, sequence: sequenceOfDraft(d), created_at: d.created_at }));
       return HttpResponse.json({ company_id: c.id, drafts });
     }),
 
@@ -410,7 +462,7 @@ export function draftsHandlers(db: MockDb) {
       if (c.status !== "RESEARCHED") return fail(409, "CONFLICT", c.status === "ON_HOLD" ? "This company is on hold. Release the hold before writing a draft." : "A draft can only be written for a researched company with at least two facts we can cite.");
       const current = [...db.icpVersions].sort((a, b) => b.version - a.version)[0];
       if (!db.offerSelections[current?.version ?? 0]?.length) return fail(409, "CONFLICT", "Choose an offer first. A draft says only what your selected offer says.");
-      const previous = newestOf(c.id);
+      const previous = newestOf(c.id, 1);
       const blocked = previous ? FAIL_STATES[previous.state] : undefined;
       if (blocked) return fail(409, "CONFLICT", blocked);
       if (c.domain.includes("queue")) {
@@ -425,6 +477,32 @@ export function draftsHandlers(db: MockDb) {
       return HttpResponse.json(toView(created), { status: 201 });
     }),
 
+    /**
+     * CR-015 phase D: the follow-up of a sent FIRST message. Researcher or Admin only (a person who holds only Reviewer gets 403 with the contract's sentence);
+     * the refusals are the contract's fixed messages in the order of kickoff D4; a company whose domain contains "queue" answers 202 and a task that the
+     * poll route finishes, like a first draft. A call while the newest follow-up version is ready, rejected, revoked, voided or needs a person writes a NEW
+     * version (Write again).
+     */
+    http.post("*/api/drafts/follow-up", async ({ request }) => {
+      const denied = guard(false, "write drafts");
+      if (denied) return denied;
+      if (!canWrite()) return fail(403, "FORBIDDEN", FOLLOW_UP_ROLE_MESSAGE); // the role comes before the body is read, as requireRole does
+      const parsed = FollowUpDraftInput.safeParse(await request.json().catch(() => ({})));
+      if (!parsed.success) return fail(400, "VALIDATION_FAILED", "Choose the sent message you want a follow-up for.", { outreach_id: "Choose the sent message you want a follow-up for." });
+      const found = followUpTarget(parsed.data.outreach_id);
+      if (found instanceof Response) return found;
+      if (found.company.domain.includes("queue")) {
+        const task = { id: newId(), company_id: found.company.id, polls: 0, draft_id: null, outreach_id: found.row.id };
+        db.draftTasks.push(task);
+        saveMockDb();
+        return HttpResponse.json({ status: "waiting_for_ai", task_id: task.id, message: "Waiting for the AI step." }, { status: 202 });
+      }
+      if (process.env.NODE_ENV !== "test") await delay(900);
+      const created = createFollowUp(found);
+      saveMockDb();
+      return HttpResponse.json(toView(created), { status: 201 });
+    }),
+
     http.get("*/api/drafts/generate/:taskId", ({ params }) => {
       const denied = guard(false, "write drafts");
       if (denied) return denied;
@@ -434,7 +512,14 @@ export function draftsHandlers(db: MockDb) {
       if (task.polls < 3 && !task.draft_id) return HttpResponse.json({ status: "waiting_for_ai", task_id: task.id, message: "Waiting for the AI step." });
       const c = company(task.company_id);
       if (!c) return notFound();
-      if (!task.draft_id) task.draft_id = createDraft(c).id;
+      if (!task.draft_id) {
+        if (task.outreach_id) {
+          // A follow-up task: the same checks run again when the answer comes, so a state that changed meanwhile is refused in the server's words.
+          const found = followUpTarget(task.outreach_id);
+          if (found instanceof Response) return found;
+          task.draft_id = createFollowUp(found).id;
+        } else task.draft_id = createDraft(c).id;
+      }
       saveMockDb();
       const draft = db.drafts.find((d) => d.id === task.draft_id)!;
       return HttpResponse.json({ status: "done", draft: toView(draft) });
@@ -448,6 +533,7 @@ export function draftsHandlers(db: MockDb) {
       const chosen = parsed.data.draft_ids.map((id) => db.drafts.find((d) => d.id === id));
       if (chosen.some((d) => !d)) return notFound();
       const drafts = chosen.flatMap((d) => (d ? [d] : []));
+      if (drafts.some((d) => notNeeded(db, d))) return fail(409, "CONFLICT", FOLLOW_UP_NOT_NEEDED_MESSAGE);
       if (drafts.some((d) => d.state !== "APPROVED" && d.state !== "EXPORTED")) return fail(409, "CONFLICT", "Only approved drafts can be exported. Nothing was exported.");
       const rows = drafts.map((d) => {
         const c = company(d.company_id)!;
@@ -482,7 +568,7 @@ export function draftsHandlers(db: MockDb) {
     http.put("*/api/drafts/:id", async ({ params, request }) => {
       const denied = guard(true, "edit drafts");
       if (denied) return denied;
-      const found = target(String(params.id), ["DRAFT_READY"], "Only a draft that is ready for review can be edited.");
+      const found = target(String(params.id), ["DRAFT_READY"], "Only a draft that is ready for review can be edited.", true);
       if (found instanceof Response) return found;
       const parsed = EditDraftInput.safeParse(await request.json().catch(() => ({})));
       if (!parsed.success) {
@@ -492,14 +578,14 @@ export function draftsHandlers(db: MockDb) {
       }
       const snapshot = new Map<string, DraftEvidence>();
       for (const seg of found.draft.segments) for (const ev of seg.evidence) snapshot.set(ev.fact_id, ev);
-      const failures = checkEdit(parsed.data, snapshot);
+      const failures = checkEdit(parsed.data, snapshot, sequenceOfDraft(found.draft) === 2);
       if (failures.length > 0) {
         // Nothing is saved: the old version stays as it was. Pinned shape: `fields` keyed `segments.<index>` (0-based), the value the failure
         // line(s) from `formatDraftFailure` ("V3: ..."), several on one key joined by a space.
         const fields: Record<string, string> = {};
         for (const f of failures) {
-          const key = `segments.${f.segment}`;
-          const line = formatDraftFailure({ rule: f.rule, segment: f.segment, message: f.message });
+          const key = f.segment < 0 ? "subject" : `segments.${f.segment}`;
+          const line = formatDraftFailure({ rule: f.rule, segment: f.segment < 0 ? null : f.segment, message: f.message });
           fields[key] = fields[key] ? `${fields[key]} ${line}` : line;
         }
         return fail(400, "VALIDATION_FAILED", "The new text did not pass our checks, so nothing was saved.", fields);
@@ -517,6 +603,7 @@ export function draftsHandlers(db: MockDb) {
         rejection_reason: null,
         created_at: new Date().toISOString(),
       };
+      found.draft.state = "EDITED"; // the version that was edited is history now (the list shows it as "Replaced")
       db.drafts.push(next);
       saveMockDb();
       return HttpResponse.json(toView(next));
@@ -525,7 +612,7 @@ export function draftsHandlers(db: MockDb) {
     http.post("*/api/drafts/:id/approve", async ({ params, request }) => {
       const denied = guard(true, "approve drafts");
       if (denied) return denied;
-      const found = target(String(params.id), ["DRAFT_READY"], "Only a draft that is ready for review can be approved.");
+      const found = target(String(params.id), ["DRAFT_READY"], "Only a draft that is ready for review can be approved.", true);
       if (found instanceof Response) return found;
       const parsed = ApproveDraftInput.safeParse(await request.json().catch(() => ({})));
       if (!parsed.success) return fail(400, "VALIDATION_FAILED", "Check the request.");
@@ -567,7 +654,7 @@ export function draftsHandlers(db: MockDb) {
     http.post("*/api/drafts/:id/copy", async ({ params, request }) => {
       const denied = guard(true, "copy drafts");
       if (denied) return denied;
-      const found = target(String(params.id), ["APPROVED", "EXPORTED"], "Only an approved draft can be copied.");
+      const found = target(String(params.id), ["APPROVED", "EXPORTED"], "Only an approved draft can be copied.", true);
       if (found instanceof Response) return found;
       const parsed = CopyDraftInput.safeParse(await request.json().catch(() => ({})));
       if (!parsed.success) return fail(400, "VALIDATION_FAILED", "Choose email or LinkedIn.");

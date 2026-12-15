@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ChevronLeft, ChevronRight, Globe, Layers } from "lucide-react";
 import type { DraftHistoryItem, DraftView } from "@/lib/contracts/draft";
+import type { OutreachChannel, OutreachMessageView } from "@/lib/contracts/outreach";
 import { draftsApi } from "@/lib/ui/api-m5";
 import { ApiClientError } from "@/lib/ui/api";
 import {
@@ -31,6 +32,7 @@ import {
   type ActiveLink,
   type ShortcutAction,
 } from "@/lib/ui/approvals";
+import { chainOf, draftTitle, isFollowUp, newestVersionOf, sequenceOf } from "@/lib/ui/followup";
 import { can } from "@/lib/ui/permissions";
 import { Banner } from "@/components/companies/Banner";
 import { Btn } from "@/components/companies/Btn";
@@ -43,9 +45,11 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ErrorBox } from "@/components/ui/ErrorBox";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SkeletonBlock, SkeletonCard } from "@/components/icp/parts";
+import { OutreachCard } from "@/components/outreach/OutreachCard";
 import { DecisionPanel, type Busy } from "./DecisionPanel";
 import { EditForm } from "./EditForm";
 import { EvidenceColumn } from "./EvidenceColumn";
+import { FollowUpChecks, FollowUpNote } from "./FollowUpParts";
 import { Message } from "./Message";
 import { personaPanelApplies } from "./persona-model";
 import { PersonaSection } from "./PersonaPanel";
@@ -120,6 +124,8 @@ export function ApprovalView({ id }: { id: string }) {
   const [rejectOpen, setRejectOpen] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [fallback, setFallback] = useState<{ label: string; text: string } | null>(null);
+  /** CR-015: the channel this draft was last copied for in THIS visit. It pre-ticks Mark as sent; a fresh page load knows nothing and the person chooses. */
+  const [lastCopied, setLastCopied] = useState<OutreachChannel | null>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
   const working = useRef(false);
 
@@ -170,7 +176,8 @@ export function ApprovalView({ id }: { id: string }) {
     return () => clearInterval(t);
   }, [writingNow, load]);
 
-  const newest = versions?.[0]?.version ?? null;
+  // Versions count per company AND sequence (CR-015 phase D): the newest version of THIS draft's chain, the first message or its follow-up.
+  const newest = view ? newestVersionOf(versions, sequenceOf(view)) : null;
   const nav = useMemo(() => neighbours(queueIds ?? [], id, anchor), [queueIds, id, anchor]);
   const groups = useMemo(() => groupEvidence(view?.segments ?? []), [view]);
   const lit = useMemo(() => highlighted(view?.segments ?? [], active), [view, active]);
@@ -282,6 +289,7 @@ export function ApprovalView({ id }: { id: string }) {
     let byHand = false;
     void act(what === "email" ? "copy-email" : "copy-linkedin", async () => {
       const res = await draftsApi.copy(view.id, what);
+      setLastCopied(what);
       try {
         await navigator.clipboard.writeText(res.text);
       } catch {
@@ -297,6 +305,19 @@ export function ApprovalView({ id }: { id: string }) {
         next.state === "EXPORTED" ? "This draft is now marked as exported. Paste it where you send it yourself." : "Paste it where you send it yourself."
       } Nothing is sent by this product.`,
     }));
+  }
+
+  /** CR-015: the draft was marked as sent, or its outcome changed. The answer is the message; the draft keeps it in `outreach` so the card shows what is stored. */
+  function outreachChanged(message: OutreachMessageView) {
+    setView((v) => (v ? { ...v, outreach: { can_mark_sent: false, blocked_reason: null, sent: message } } : v));
+  }
+
+  /** CR-015: the server refused Mark as sent (a hold, a second mark, a newer state): read the draft again so the card shows what is really there. */
+  function outreachStale() {
+    draftsApi.getDraft(id).then(
+      (d) => setView(d),
+      () => undefined,
+    );
   }
 
   function go(target: string | null) {
@@ -363,11 +384,11 @@ export function ApprovalView({ id }: { id: string }) {
         <section aria-labelledby="draft-title" className="flex flex-col gap-4 rounded-card bg-surface p-5 shadow-card sm:p-6 lg:flex-row lg:items-start lg:justify-between lg:gap-7">
           <div className="flex min-w-0 flex-col gap-3">
             <h1 id="draft-title" className="m-0 text-[2rem] leading-[1.05] font-medium tracking-[-0.03em] text-ink [overflow-wrap:anywhere] sm:text-display">
-              {view.company_name}
+              {draftTitle(view)}
             </h1>
             <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2">
               <StatusBadge status={view.state} />
-              <Chip tone="neutral" icon={Layers} label={`Version ${view.version}`} description={newest !== null && view.version < newest ? `An older version. Version ${newest} is the newest.` : "The newest version of this company's draft."} />
+              <Chip tone="neutral" icon={Layers} label={`Version ${view.version}`} description={newest !== null && view.version < newest ? `An older version. Version ${newest} is the newest.` : isFollowUp(view) ? "The newest version of this follow-up." : "The newest version of this company's draft."} />
               <span className="inline-flex items-center gap-1.5 text-sm text-ink-muted [overflow-wrap:anywhere]">
                 <Globe aria-hidden className="size-4 shrink-0" />
                 {view.domain}
@@ -417,6 +438,7 @@ export function ApprovalView({ id }: { id: string }) {
             {note.text}
           </Banner>
         ) : null}
+        {isFollowUp(view) ? <FollowUpNote of={view.follow_up_to} /> : null}
         {warnings.map((w) => (
           <Banner key={w.warning} tone={w.tone} title={w.title}>
             {w.text}
@@ -466,8 +488,11 @@ export function ApprovalView({ id }: { id: string }) {
               </BentoCard>
             ) : null}
 
+            {/* CR-015 phase D: a follow-up that passed shows the rules it passed (V1 to V7). A first message shows no such card. */}
+            {!editing && isFollowUp(view) && view.validation?.passed ? <FollowUpChecks /> : null}
+
             {/* CR-014: advice for the person who decides, placed with the message. It is not an input to anything below: nothing that draws or gates a decision button reads `persona` (a test checks this). */}
-            {editing || !personaPanelApplies(view.state, view.persona) ? null : <PersonaSection draftId={view.id} company={view.company_name} draftState={view.state} companyId={view.company_id} version={view.version} isNewest={newest === null || view.version >= newest} roles={roles} />}
+            {editing || !personaPanelApplies(view.state, view.persona) ? null : <PersonaSection draftId={view.id} company={view.company_name} draftState={view.state} companyId={view.company_id} version={view.version} isNewest={newest === null || view.version >= newest} roles={roles} followUpOutreachId={view.follow_up_to?.outreach_id} />}
 
             {editing ? null : (
               <BentoCard title="Your decision" bodyClassName="gap-3.5">
@@ -504,6 +529,8 @@ export function ApprovalView({ id }: { id: string }) {
               </BentoCard>
             )}
 
+            {editing ? null : <OutreachCard view={view} roles={roles} lastCopied={lastCopied} onChanged={outreachChanged} onStale={outreachStale} />}
+
             <BentoCard title="Footer reminder" tone="sunken" bodyClassName="gap-2">
               <p className="m-0 text-sm leading-[1.55] text-ink">{view.footer}</p>
               <p className="m-0 text-[13px] leading-snug text-ink-muted">The product adds this reminder to every email copy and every CSV row. The AI never writes or changes it.</p>
@@ -522,13 +549,13 @@ export function ApprovalView({ id }: { id: string }) {
             >
               <EvidenceColumn groups={groups} litSources={lit.sources} onActive={setActive} />
             </BentoCard>
-            <Versions versions={versions} currentId={view.id} />
+            <Versions versions={chainOf(versions, sequenceOf(view))} currentId={view.id} followUp={isFollowUp(view)} />
             <Shortcuts />
           </BentoCell>
         </BentoGrid>
       </div>
 
-      <RejectDialog open={rejectOpen} busy={busy === "reject"} onConfirm={doReject} onCancel={() => setRejectOpen(false)} />
+      <RejectDialog open={rejectOpen} busy={busy === "reject"} onConfirm={doReject} onCancel={() => setRejectOpen(false)} followUp={isFollowUp(view)} />
 
       <ConfirmDialog
         open={ask !== null}

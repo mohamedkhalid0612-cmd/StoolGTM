@@ -243,7 +243,7 @@ interface Around {
 async function around(store: Store, orgId: string, row: DraftRow): Promise<Around> {
   const [company] = await store.getDraftCompanies(orgId, [row.company_id]);
   if (!company) throw notFound();
-  const newest = (await store.listCompanyDrafts(orgId, row.company_id))[0];
+  const newest = (await store.listCompanyDrafts(orgId, row.company_id, row.sequence))[0]; // newest of the draft's own chain (a follow-up is sequence 2)
   return { row, company, isNewest: !newest || newest.version <= row.version };
 }
 
@@ -574,7 +574,7 @@ async function finalizeQueued(ctx: SessionContext, store: Store, draft: DraftRow
   try {
     // The world may have moved while the task waited: a decided, cancelled or superseded draft is not scored (a high score never rescues one).
     const current = await store.getDraft(ctx.org.id, draft.id);
-    const newest = (await store.listCompanyDrafts(ctx.org.id, draft.company_id))[0];
+    const newest = (await store.listCompanyDrafts(ctx.org.id, draft.company_id, draft.sequence))[0];
     if (!current || !canScorePersonas(current.state) || (newest && newest.version > current.version)) {
       endTask("CONFLICT", CHANGED_FAILURE);
       return stay(await storeFailed(ctx, store, draft, attempt, CHANGED_FAILURE), null);
