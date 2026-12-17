@@ -1418,7 +1418,9 @@ const S32_DELETE_WATCH_FILES = /^(?:lib\/server\/(?:privacy|retention|org-cancel
         const hit = [...byPath.keys()].find((k) => bareOf(k) === bareOf(target));
         return hit !== undefined && hasWord(byPath.get(hit));
       });
-      if (!hasWord(entry) && !importsGuard) flag("S29 read-only guard at the entry point", entry.f, `${entryPath} does not reach the error ORG_READ_ONLY (the word is not in the file, nor in a lib/server file it imports): a cancelled organization must be refused at the one place every write passes, not route by route`);
+      // review 2026-12-17: the word alone is not enough (errors.ts holds it and every entry file imports errors.ts): the entry file must CALL the guard itself
+      const callsGuard = /\b(?:assertOrgWritable|isOrgCancelled)\s*\(/.test(entry.text);
+      if (!callsGuard || (!hasWord(entry) && !importsGuard)) flag("S29 read-only guard at the entry point", entry.f, `${entryPath} does not reach the error ORG_READ_ONLY (the word is not in the file, nor in a lib/server file it imports): a cancelled organization must be refused at the one place every write passes, not route by route`);
     }
     for (const { f, r, text } of productCode) {
       if (!/^app\/api\/.*\/route\.ts$/.test(r) || S29_EXEMPT.has(r)) continue;

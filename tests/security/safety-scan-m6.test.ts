@@ -54,9 +54,9 @@ const R = {
 // S29
 // ---------------------------------------------------------------------------------------------------------------------
 const GOVERNANCE = { "lib/contracts/governance.ts": "export const CAP_DEFAULTS = {};\n" };
-const GUARD = { "lib/server/read-only-guard.ts": `export function refuseIfReadOnly(readOnly: boolean): void { if (readOnly) throw new Error("ORG_READ_ONLY"); }\n` };
-const AUTH_OK = { "lib/server/auth.ts": `import { refuseIfReadOnly } from "./read-only-guard";\nexport async function requireRole() { refuseIfReadOnly(false); return {}; }\nexport async function requireUser() { return requireRole(); }\n` };
-const DEVICE_OK = { "lib/server/companion-auth.ts": `import { refuseIfReadOnly } from "./read-only-guard";\nexport async function requireDevice() { refuseIfReadOnly(false); return {}; }\n` };
+const GUARD = { "lib/server/read-only-guard.ts": `export function assertOrgWritable(readOnly: boolean): void { if (readOnly) throw new Error("ORG_READ_ONLY"); }\n` };
+const AUTH_OK = { "lib/server/auth.ts": `import { assertOrgWritable } from "./read-only-guard";\nexport async function requireRole() { assertOrgWritable(false); return {}; }\nexport async function requireUser() { return requireRole(); }\n` };
+const DEVICE_OK = { "lib/server/companion-auth.ts": `import { assertOrgWritable } from "./read-only-guard";\nexport async function requireDevice() { assertOrgWritable(false); return {}; }\n` };
 const ROUTE_OK = `import { requireRole } from "@/lib/server/auth";\nimport { handle, json } from "@/lib/server/http";\nexport const POST = handle(async () => { await requireRole("admin"); return json({}); });\n`;
 
 describe("S29 the read-only guard", () => {

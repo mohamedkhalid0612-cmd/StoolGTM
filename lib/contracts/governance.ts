@@ -86,7 +86,7 @@ export const AUDIT_PAGE_MAX = 100;
 export const AuditQuery = z.object({
   limit: z.coerce.number().int().min(1).max(AUDIT_PAGE_MAX).default(50),
   /** The id of the last row of the previous page (newest first, so the next page holds older rows). */
-  cursor: z.coerce.number().int().min(1).optional(),
+  cursor: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
   /** One action name, exactly as written in the log (for example `ROLES_CHANGED`). */
   action: z.string().trim().min(1).max(80).regex(/^[A-Z0-9_]+$/).optional(),
   from: z.iso.date().optional(),

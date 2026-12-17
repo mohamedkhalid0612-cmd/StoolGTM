@@ -49,7 +49,7 @@ export const capDay = (at: Date): string => at.toISOString().slice(0, 10);
 
 const EXPLAIN: Readonly<Record<CapMetric, string>> = {
   research_runs: "Research runs started this month. Each run reads one company's website.",
-  drafts: "Drafts written this month, by people or by Autopilot. Every new version counts.",
+  drafts: "Drafts written this month, by people or by Autopilot. Every new draft counts; a person's edit of a draft does not.",
   import_rows: "The most companies one import file may hold.",
   active_companies: "Companies saved in your organization.",
   pages_per_company: "The most pages one research run reads for a single company.",
