@@ -454,7 +454,7 @@ const finalizing = new Set<string>();
  * The material of a development-queue follow-up task, built again from the database like a first message's (the answer is checked against what is true NOW): the sent first message
  * and its draft must still exist for this company and still be eligible (an outcome that now ends the conversation is a plain CONFLICT), then the snapshot facts as at request time.
  */
-async function followUpMaterialOfTask(ctx: SessionContext, store: Store, company: CompanyForDraft, context: DraftTaskContext): Promise<Material> {
+async function followUpMaterialOfTask(ctx: ActingContext, store: Store, company: CompanyForDraft, context: DraftTaskContext): Promise<Material> {
   const outreach = context.outreach_id ? await store.getOutreach(ctx.org.id, context.outreach_id) : null;
   const parent = outreach ? await store.getDraft(ctx.org.id, outreach.draft_id) : null;
   if (!outreach || !parent || parent.sequence !== 1 || parent.id !== context.parent_draft_id || outreach.company_id !== company.id) throw conflict("The first message of this follow-up no longer exists.");
@@ -470,6 +470,25 @@ const reasonsText = (failures: readonly DraftRuleFailure[]): string => `The draf
  */
 export async function getDraftTask(ctx: SessionContext, taskId: string): Promise<DraftTaskStatus> {
   const { store } = await getDeps();
+  const settled = await settleDraftTask(ctx, taskId);
+  return "row" in settled ? { status: "done", draft: await viewOfRow(ctx, store, settled.row) } : settled.status;
+}
+
+/** What settling a development-queue draft task came to: the saved row, or the status to show (still waiting, failed). */
+type SettledDraftTask = { row: DraftRow } | { status: DraftTaskStatus };
+
+/**
+ * The Autopilot's side of the development queue (CR-018): the system has no signed-in page to poll, so each tick settles the tasks it asked for itself, with the SAME code and the same checks a
+ * person's page runs (the answer is verified against the facts read again, one regeneration, then NEEDS_RESOLUTION). Another organization's task is 404. Returns the saved row, or "waiting" / "failed".
+ */
+export async function settleDraftTaskForAutopilot(ctx: ActingContext, taskId: string): Promise<{ row: DraftRow } | "waiting" | "failed"> {
+  const settled = await settleDraftTask(ctx, taskId);
+  if ("row" in settled) return settled;
+  return settled.status.status === "waiting_for_ai" ? "waiting" : "failed";
+}
+
+async function settleDraftTask(ctx: ActingContext, taskId: string): Promise<SettledDraftTask> {
+  const { store } = await getDeps();
   let root: string;
   try {
     root = queueRoot();
@@ -479,24 +498,24 @@ export async function getDraftTask(ctx: SessionContext, taskId: string): Promise
   const task = readTask(root, taskId);
   if (!task || task.kind !== "draft" || !task.draft) throw notFound();
   if (task.org_id !== ctx.org.id) {
-    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "ai_task", targetId: taskId });
+    await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "CROSS_ORG_ACCESS_DENIED", targetType: "ai_task", targetId: taskId });
     throw notFound();
   }
   const context = task.draft;
   const isFollowUp = context.sequence === 2; // CR-015 phase D: the follow-up note's task (kind stays "draft")
-  const pending = (): DraftTaskStatus => {
+  const pending = (): SettledDraftTask => {
     const fresh = readTask(root, task.id) ?? task; // re-read: a rejected answer has just updated the task
-    return { status: "waiting_for_ai", task_id: task.id, message: WAITING, ...(fresh.last_error ? { last_error: fresh.last_error } : {}) };
+    return { status: { status: "waiting_for_ai", task_id: task.id, message: WAITING, ...(fresh.last_error ? { last_error: fresh.last_error } : {}) } };
   };
-  const fail = (code: string, message: string): DraftTaskStatus => {
+  const fail = (code: string, message: string): SettledDraftTask => {
     updateTask(root, task.id, { status: "failed", failure: { code, message } });
-    return { status: "failed", error: { code, message } };
+    return { status: { status: "failed", error: { code, message } } };
   };
 
-  if (task.status === "failed" && task.failure) return { status: "failed", error: task.failure };
+  if (task.status === "failed" && task.failure) return { status: { status: "failed", error: task.failure } };
   if (task.status === "done" && task.draft_finalized) {
     const row = await store.getDraft(ctx.org.id, task.draft_finalized.draft_id);
-    return row ? { status: "done", draft: await viewOfRow(ctx, store, row) } : { status: "failed", error: { code: "NOT_FOUND", message: "This draft no longer exists." } };
+    return row ? { row } : { status: { status: "failed", error: { code: "NOT_FOUND", message: "This draft no longer exists." } } };
   }
 
   let raw: unknown;
@@ -550,7 +569,7 @@ export async function getDraftTask(ctx: SessionContext, taskId: string): Promise
     const row = await saveWritten(ctx, store, m, newest, proposal, validation, validation.passed ? invalid + 1 : DRAFT_MAX_ATTEMPTS);
     updateTask(root, task.id, { status: "done", draft_invalid: invalid, draft_finalized: { draft_id: row.id, state: row.state, at: now().toISOString() } });
     logEvent(root, { event: "task_finalized", task: task.id, kind: "draft", state: row.state, verify_ms: Date.now() - started });
-    return { status: "done", draft: await viewOfRow(ctx, store, row) };
+    return { row };
   } finally {
     finalizing.delete(task.id);
   }

@@ -53,7 +53,7 @@ import { getDeps } from "./deps";
 import { askerOf, hasRoomFor } from "./usage-service";
 import { confirmDiscovery, startDiscovery } from "./discovery-service";
 import { searchForRun } from "./discovery-seam";
-import { writeFirstDraft } from "./draft-service";
+import { settleDraftTaskForAutopilot, writeFirstDraft } from "./draft-service";
 import { listDraftsWaiting, listReleasedByAutopilot, releaseDraftByAutopilot, withdrawAnswer } from "./draft-autopilot";
 import { ApiError } from "./errors";
 import { followUpContactOf } from "./followup-core";
@@ -108,10 +108,13 @@ const zeroCounts = (): Counts => ({
 
 /** Companies (and follow-ups) the development queue is still writing for, so the next tick does not start a second task. In memory: a restart forgets it, and the queue then refuses a duplicate. */
 const askedPending = new Map<string, number>();
+/** The development-queue task each waiting first message was asked as (`org|company` to task id). The tick settles it itself on a later pass: the system has no signed-in page to poll. In memory, like the map above. */
+const pendingDraftTasks = new Map<string, string>();
 /** When a held draft was last looked at by this process (so a pile of them is looked at in turn). In memory: a restart looks at all of them again. */
 const heldLookedAt = new Map<string, number>();
 export const resetAutopilotTickMemory = (): void => {
   askedPending.clear();
+  pendingDraftTasks.clear();
   heldLookedAt.clear();
 };
 
@@ -332,20 +335,44 @@ const askedRecently = (key: string, at: Date): boolean => {
   return t !== undefined && at.getTime() - t < PENDING_ASK_MS;
 };
 
+/** The first messages (and rewrites) the development queue was asked for: each answer is checked and saved here, with the same checks a person's page runs. A task still waiting stays; a failed one is asked again after the usual wait. */
+async function settlePendingDrafts(r: OrgRun): Promise<void> {
+  const org = r.ctx.org.id;
+  for (const [key, taskId] of [...pendingDraftTasks]) {
+    if (!key.startsWith(`${org}|`)) continue;
+    await attempt(r, "draft", async () => {
+      const settled = await settleDraftTaskForAutopilot(r.ctx, taskId);
+      if (settled === "waiting") return;
+      pendingDraftTasks.delete(key);
+      if (settled === "failed") {
+        askedPending.set(key, r.at.getTime());
+        return;
+      }
+      askedPending.delete(key);
+      r.fresh.add(settled.row.id);
+      r.counts.drafts_written += 1;
+    });
+  }
+}
+
 async function stepDrafts(r: OrgRun): Promise<void> {
   const org = r.ctx.org.id;
+  await settlePendingDrafts(r);
   // only companies with NO draft at all: a draft a person asked for, edited, rejected or revoked is never written over (the gate's rewrites are for the system's own drafts)
   const work = await r.store.listAutopilotWork(org, DRAFT_SCAN);
   for (const companyId of work.ready) {
     if (!(await more(r))) return;
     const key = `${org}|${companyId}`;
+    if (pendingDraftTasks.has(key)) continue; // still waiting for the development queue's answer
     if (askedRecently(key, r.at)) continue;
     let stop = false;
     await attempt(r, "draft", async () => {
       const written = await writeFirstDraft(r.ctx, companyId, spendDraftPlace(r, "drafts_written", r.settings.companies_per_day));
       if ("declined" in written) stop = true; // the day's number or the month is used up: the rest waits
-      else if ("pending" in written) askedPending.set(key, r.at.getTime());
-      else {
+      else if ("pending" in written) {
+        askedPending.set(key, r.at.getTime());
+        pendingDraftTasks.set(key, written.pending.task_id);
+      } else {
         r.fresh.add(written.row.id);
         r.counts.drafts_written += 1;
       }
@@ -418,6 +445,7 @@ async function gateOne(r: OrgRun, d: DraftRow, prior: AutopilotDecisionRow | und
       } else if ("pending" in written) {
         wrote = true;
         askedPending.set(`${org}|${d.company_id}`, r.at.getTime());
+        pendingDraftTasks.set(`${org}|${d.company_id}`, written.pending.task_id);
       }
     });
     if (wrote) return;
