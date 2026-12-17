@@ -94,6 +94,8 @@ export function outreachView(db: MockDb, row: MockOutreach, today: string = mock
     sent_by_you: row.sent_by === db.user.id,
     outcome: row.outcome,
     outcome_at: row.outcome_at,
+    // CR-018 F3/F4: who set the outcome. A row written before CR-018 has none: a person set it (when there is an outcome).
+    outcome_source: row.outcome === null ? null : (row.outcome_source ?? "person"),
     follow_up_on: row.follow_up_on,
     follow_up_due: isDue(row, today),
     company_note: c ? companyNote(c) : null,
@@ -215,6 +217,7 @@ export function outreachHandlers(db: MockDb) {
       await pause();
       row.outcome = parsed.data.outcome;
       row.outcome_at = parsed.data.outcome === null ? null : new Date().toISOString();
+      row.outcome_source = parsed.data.outcome === null ? null : "person"; // a person recorded it here, whatever the system had written before
       // A reply, a meeting or a bounce ends the reminders (decision 5).
       if (parsed.data.outcome !== null && OUTREACH_CLEARING_OUTCOMES.includes(parsed.data.outcome)) row.follow_up_on = null;
       saveMockDb();

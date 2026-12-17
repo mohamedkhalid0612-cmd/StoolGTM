@@ -2,6 +2,10 @@
 import type { ApiErrorCode } from "@/lib/contracts";
 
 const STATUS: Record<ApiErrorCode, number> = {
+  AUTOPILOT_CONFIRMATION_REQUIRED: 409,
+  AUTOPILOT_TICK_NOT_CONFIGURED: 503,
+  CAP_REACHED: 409,
+  ORG_READ_ONLY: 409,
   UNAUTHENTICATED: 401,
   FORBIDDEN: 403,
   NOT_FOUND: 404,

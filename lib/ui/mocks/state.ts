@@ -12,7 +12,10 @@ import type { Candidate, DiscoveryRun } from "@/lib/contracts/discovery";
 import type { DraftSegmentView, DraftValidation, DraftWarning } from "@/lib/contracts/draft";
 import type { DraftSequence, DraftState } from "@/lib/contracts/status";
 import type { CampaignChannel } from "@/lib/contracts/campaign";
-import type { CampaignStatus, OutreachChannel, OutreachOutcome } from "@/lib/contracts/outreach";
+import type { ContactView, DeviceView, LinkedinSettingsInput, PauseReason, TaskView } from "@/lib/contracts/linkedin";
+import type { ApprovedVia, AutopilotDayNumbers, AutopilotHeldItem, AutopilotMinBand, AutopilotPauseReason } from "@/lib/contracts/autopilot";
+import type { CampaignStatus, OutreachChannel, OutreachMessageView, OutreachOutcome } from "@/lib/contracts/outreach";
+import type { ReplyView } from "@/lib/contracts/replies";
 import { Role as RoleSchema } from "@/lib/contracts/status";
 
 export interface MockDb {
@@ -49,6 +52,56 @@ export interface MockDb {
   /** CR-015 phase C: the campaigns and which companies are in them (see mocks/campaigns.ts). Optional: stored state written before phase C has none. */
   campaigns?: MockCampaign[];
   campaignMembers?: MockCampaignMember[];
+  /** CR-016 phase E2: the LinkedIn companion's settings, computers, contacts and queue (see mocks/linkedin.ts). Optional: stored state written before phase E2 has none (the feature is off). */
+  linkedin?: MockLinkedin;
+  /** CR-018 phase F1: the Autopilot settings, today's numbers and the held drafts (see mocks/autopilot.ts). Optional: stored state written before phase F1 has none (Autopilot is off). */
+  autopilot?: MockAutopilot;
+  /** CR-018 phases F3 and F4: the replies the companion read (the contract's ReplyView as stored; see mocks/replies.ts). Optional: stored state written before F3 has none. */
+  replies?: ReplyView[];
+}
+
+/** Autopilot in the mock backend: the stored part of the contract's settings view, the numbers of today and of earlier days, the companies waiting for a contact and the held drafts. The mock never runs the loop. */
+export interface MockAutopilot {
+  settings: {
+    enabled: boolean;
+    min_band: AutopilotMinBand;
+    discovery_runs_per_day: number;
+    companies_per_day: number;
+    follow_up_after_days: number;
+    /** CR-018 F2 to F4: the three switches and the booking link. Optional: stored state written before F2 has none (all off, no link). */
+    find_contacts?: boolean;
+    read_replies?: boolean;
+    answer_replies?: boolean;
+    booking_link?: string | null;
+  };
+  paused: boolean;
+  pause_reason: AutopilotPauseReason | null;
+  paused_at: string | null;
+  updated_at: string | null;
+  /** What Autopilot did today, and on earlier days by `YYYY-MM-DD` (for the summary route; a day that is not here is all zeros). */
+  today: AutopilotDayNumbers;
+  days: Record<string, AutopilotDayNumbers>;
+  waiting_for_contact: number;
+  last_tick_at: string | null;
+  /** The drafts the automatic check held, newest first. */
+  held: AutopilotHeldItem[];
+}
+
+/** The LinkedIn companion in the mock backend: the stored part of the contract's settings view, plus the computers, contacts and tasks, and the usage numbers a sample set shows. */
+export interface MockLinkedin {
+  settings: LinkedinSettingsInput;
+  paused: boolean;
+  pause_reason: PauseReason | null;
+  paused_at: string | null;
+  kill_switch: boolean;
+  updated_at: string | null;
+  devices: DeviceView[];
+  contacts: ContactView[];
+  tasks: TaskView[];
+  /** What the companion did in the current day, hour and week (a sample set fills these; the mock does not run a companion). */
+  usage: { day: { connect: number; message: number; check: number; search?: number; reply_check?: number }; hour: { connect: number; message: number; search?: number }; week: { connect: number } };
+  /** Minutes until the companion may start its next task, or null when it may now. */
+  next_allowed_in_minutes: number | null;
 }
 
 /** A campaign in the mock backend: the stored part of the contract's CampaignView (the view adds the funnel and `can_manage`). */
@@ -81,6 +134,8 @@ export interface MockOutreach {
   sent_by: string;
   outcome: OutreachOutcome | null;
   outcome_at: string | null;
+  /** CR-018 F3/F4: who set the outcome, a person or the system after it read a reply. Optional: absent means a person. */
+  outcome_source?: OutreachMessageView["outcome_source"];
   follow_up_on: string | null;
   /** CR-015 phase C: the company's active campaign when it was marked as sent (copied then, never rewritten). Optional: stored state written before phase C has none. */
   campaign_id?: string | null;
@@ -102,12 +157,16 @@ export interface MockDraft {
   /** The mock user id that asked for the draft (the view only says `requested_by_you`). */
   requested_by: string;
   approved_at: string | null;
+  /** CR-018: who approved this version, a person or the Autopilot gate (absent or null means a person when `approved_at` is set). */
+  approved_via?: ApprovedVia | null;
   rejection_reason: string | null;
   created_at: string;
-  /** CR-015 phase D: 1 for a first message, 2 for the follow-up. Optional: stored state written before phase D has none, which means 1. */
+  /** CR-015 phase D: 1 for a first message, 2 for the follow-up, 3 for an answer to a reply (CR-018 F4). Optional: stored state written before phase D has none, which means 1. */
   sequence?: DraftSequence;
   /** CR-015 phase D: for a follow-up, the id of the first message's draft (a sent, exported draft); null or absent for a first message. */
   parent_draft_id?: string | null;
+  /** CR-018 F4: for an answer to a reply (sequence 3), the id of the reply it answers. Absent for every other draft. */
+  reply_to_id?: string | null;
 }
 
 /** A "write a draft" request that waits for the AI step: it finishes after a few reads, like a research run advances. */
@@ -244,6 +303,31 @@ export async function applyMockQuery(): Promise<void> {
   if ((new URLSearchParams(window.location.search).get("mock-seed") ?? "").startsWith("outreach") && mockDb.companies.length === 0) {
     const { seedOutreach } = await import("./outreach-seed");
     seedOutreach(mockDb);
+    saveMockDb();
+    return;
+  }
+  // `?mock-seed=linkedin` is the outreach set plus the LinkedIn companion switched on, with computers, contacts and tasks in every state; `linkedin-off`, `linkedin-paused` (a person is needed,
+  // every code), `linkedin-killed` and `linkedin-empty` (on, nothing yet) are the other states (CR-016 phase E2; see mocks/linkedin-seed.ts). Add `&mock-roles=reviewer` or `researcher` for those views.
+  if ((new URLSearchParams(window.location.search).get("mock-seed") ?? "").startsWith("linkedin") && mockDb.companies.length === 0) {
+    const { seedLinkedin } = await import("./linkedin-seed");
+    seedLinkedin(mockDb, new URLSearchParams(window.location.search).get("mock-seed") ?? "linkedin");
+    saveMockDb();
+    return;
+  }
+  // `?mock-seed=autopilot` is the LinkedIn set plus Autopilot running, with held drafts for every hold reason and a draft that Autopilot released; `autopilot-off` (the default of every
+  // organization), `autopilot-paused`, `autopilot-blocked` (the LinkedIn companion is paused) and `autopilot-empty` (on, nothing yet) are the other states (CR-018 phase F1; see mocks/autopilot-seed.ts).
+  // Add `&mock-roles=reviewer` or `researcher` for those views.
+  if ((new URLSearchParams(window.location.search).get("mock-seed") ?? "").startsWith("autopilot") && mockDb.companies.length === 0) {
+    const { seedAutopilot } = await import("./autopilot-seed");
+    seedAutopilot(mockDb, new URLSearchParams(window.location.search).get("mock-seed") ?? "autopilot");
+    saveMockDb();
+    return;
+  }
+  // `?mock-seed=replies` is the LinkedIn people set plus the replies the companion read, in every class and state (`replies-empty`, `replies-quiet` and `replies-many` are the other states; CR-018 phases
+  // F3 and F4; see mocks/replies-seed.ts). Add `&mock-roles=reviewer` or `researcher` for those views.
+  if ((new URLSearchParams(window.location.search).get("mock-seed") ?? "").startsWith("replies") && mockDb.companies.length === 0) {
+    const { seedReplies } = await import("./replies-seed");
+    seedReplies(mockDb, new URLSearchParams(window.location.search).get("mock-seed") ?? "replies");
     saveMockDb();
     return;
   }

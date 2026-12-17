@@ -15,6 +15,7 @@ import { verifyIcpV4Proposal } from "@/lib/ai/icp-v4";
 import { assembleIcp, fromGenerated, generateIcpFromWebsite, IcpPendingError, userSourcesFrom, type IcpFromPages } from "./icp-generation";
 import type { IcpInsertExtra } from "./store";
 import { resolveIcpDeps } from "./icp-deps";
+import { finishLinkedinOffboarding, offboardLinkedinMember } from "./linkedin-offboarding";
 import { normalizeAndValidateDomain } from "@/lib/research/domain";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -107,7 +108,12 @@ export async function updateRoles(ctx: SessionContext, userId: string, rolesIn: 
 export async function removeMember(ctx: SessionContext, userId: string): Promise<void> {
   const { store, members } = await findTarget(ctx, userId);
   if (wouldLeaveNoAdmin(members, userId, null)) throw new ApiError("CONFLICT", "An organization must keep at least one admin.");
+  // CR-016 (M5b-I24): the pairing codes this person made are removed, the devices they paired are revoked and the tasks they queued that no device holds yet are cancelled BEFORE the membership
+  // ends. If this fails the removal does not happen and the Admin can try again (a sweep does the same thing twice safely); the other order could leave a removed person's device working with
+  // nobody noticing. The same sweep runs AGAIN after the membership ended (it catches a code redeemed or a task queued in between) and never fails the removal; it writes the one summary row.
+  const first = await offboardLinkedinMember(store, ctx.org.id, userId);
   await store.removeMember(ctx.org.id, userId);
+  await finishLinkedinOffboarding(store, ctx.org.id, userId, ctx.user.id, first);
   await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "MEMBER_REMOVED", targetType: "membership", targetId: userId });
 }
 

@@ -1,11 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Ban, Building2, CalendarCheck, CalendarClock, Check, CircleSlash, Clock, CornerDownRight, Mail, MailX, MessageSquare, Pause, Reply, type LucideIcon } from "lucide-react";
+import { Ban, Bot, Building2, CalendarCheck, CalendarClock, Check, CircleSlash, Clock, CornerDownRight, Mail, MailX, MessageSquare, MessageSquareReply, Pause, Reply, type LucideIcon } from "lucide-react";
 import type { OutreachChannel, OutreachCompanyNote, OutreachMessageView, OutreachOutcome } from "@/lib/contracts/outreach";
 import { outreachApi } from "@/lib/ui/api-cr015";
-import { FOLLOW_UP_TAG, FOLLOW_UP_TAG_DESCRIPTION } from "@/lib/ui/followup";
-import { channelWords, COMPANY_NOTE_INFO, fromChoice, OUTCOME_CHOICES, OUTCOME_INFO, toChoice, type OutcomeChoice } from "@/lib/ui/outreach";
+import { FOLLOW_UP_TAG, FOLLOW_UP_TAG_DESCRIPTION, REPLY_TAG, REPLY_TAG_DESCRIPTION } from "@/lib/ui/followup";
+import {
+  channelWords,
+  COMPANY_NOTE_INFO,
+  fromChoice,
+  MEETING_BY_AUTOPILOT_LABEL,
+  OUTCOME_CHOICES,
+  OUTCOME_INFO,
+  outcomeLabelFor,
+  RECORDED_BY_AUTOPILOT_DESCRIPTION,
+  RECORDED_BY_AUTOPILOT_LABEL,
+  recordedByAutopilot,
+  toChoice,
+  type OutcomeChoice,
+} from "@/lib/ui/outreach";
 import { Chip } from "@/components/ui/Chip";
 import { PillSelect } from "@/components/ui/Pill";
 
@@ -16,10 +29,34 @@ import { PillSelect } from "@/components/ui/Pill";
 
 const OUTCOME_ICON: Record<OutcomeChoice, LucideIcon> = { "": Clock, REPLIED: Reply, MEETING: CalendarCheck, NO_REPLY: CircleSlash, BOUNCED: MailX };
 
-/** A read-only outcome (a person who may not change it, and the company page). "Waiting for outcome" when there is none. */
-export function OutcomeChip({ outcome }: { outcome: OutreachOutcome | null }) {
+/**
+ * "Recorded by Autopilot" (CR-018 F3/F4): drawn next to an outcome the system set after it read a reply. Nothing is drawn for an outcome a person set, and nothing when there is no outcome.
+ * `withMeetingWords` adds the longer meeting sentence for a selector (the chip of a read-only outcome carries those words itself).
+ */
+export function RecordedByAutopilot({ outcome, source, withMeetingWords = false }: { outcome: OutreachOutcome | null; source: OutreachMessageView["outcome_source"]; withMeetingWords?: boolean }) {
+  if (!recordedByAutopilot({ outcome, outcome_source: source })) return null;
+  return (
+    <>
+      <Chip tone="info" icon={Bot} label={RECORDED_BY_AUTOPILOT_LABEL} description={RECORDED_BY_AUTOPILOT_DESCRIPTION} />
+      {withMeetingWords && outcome === "MEETING" ? <span className="text-[13px] leading-snug text-ink-muted">{MEETING_BY_AUTOPILOT_LABEL}</span> : null}
+    </>
+  );
+}
+
+/**
+ * A read-only outcome (a person who may not change it, and the company page). "Waiting for outcome" when there is none. When the system recorded it (`source` "autopilot") the tag
+ * "Recorded by Autopilot" sits next to it, and a meeting reads "Meeting booked (Autopilot saw the confirmation)".
+ */
+export function OutcomeChip({ outcome, source }: { outcome: OutreachOutcome | null; source?: OutreachMessageView["outcome_source"] }) {
   const info = OUTCOME_INFO[toChoice(outcome)];
-  return <Chip tone={info.tone} icon={OUTCOME_ICON[toChoice(outcome)]} label={info.label} description={info.description} />;
+  const chip = <Chip tone={info.tone} icon={OUTCOME_ICON[toChoice(outcome)]} label={outcomeLabelFor(outcome, source)} description={info.description} />;
+  if (!recordedByAutopilot({ outcome, outcome_source: source })) return chip;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
+      {chip}
+      <RecordedByAutopilot outcome={outcome} source={source} />
+    </span>
+  );
 }
 
 const NOTE_ICON: Record<OutreachCompanyNote, LucideIcon> = { ON_HOLD: Pause, SUPPRESSED: Ban, BLOCKED_EXISTING_CLIENT: Building2 };
@@ -37,6 +74,14 @@ export function NoteChip({ note }: { note: OutreachCompanyNote }) {
  */
 export function FollowUpTag({ className }: { className?: string }) {
   return <Chip tone="info" icon={CornerDownRight} label={FOLLOW_UP_TAG} description={FOLLOW_UP_TAG_DESCRIPTION} className={className} />;
+}
+
+/**
+ * The small "Reply" tag (CR-018 phase F4): this draft is the answer Autopilot wrote to a reply (sequence 3). It sits beside the company name in the approval queue and the draft history,
+ * the way the Follow-up tag does. Words and an icon, never colour alone.
+ */
+export function ReplyTag({ className }: { className?: string }) {
+  return <Chip tone="info" icon={MessageSquareReply} label={REPLY_TAG} description={REPLY_TAG_DESCRIPTION} className={className} />;
 }
 
 /** The follow-up date has arrived and there is no outcome yet. */
@@ -70,7 +115,7 @@ export function OutcomeSelect({
   label,
   showLabel = false,
 }: {
-  message: Pick<OutreachMessageView, "id" | "outcome" | "company_name">;
+  message: Pick<OutreachMessageView, "id" | "outcome" | "company_name"> & { outcome_source?: OutreachMessageView["outcome_source"] };
   onSaved: (saved: OutreachMessageView) => void;
   label?: string;
   showLabel?: boolean;
@@ -116,6 +161,12 @@ export function OutcomeSelect({
         options={OUTCOME_CHOICES}
         className={showLabel ? "flex-wrap" : undefined}
       />
+      {/* CR-018 F3/F4: who recorded the outcome, when it was the system. */}
+      {recordedByAutopilot(message) ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <RecordedByAutopilot outcome={message.outcome} source={message.outcome_source} withMeetingWords />
+        </div>
+      ) : null}
       {/* Always in the page, so a screen reader hears the change; out of sight while there is nothing to say. */}
       <p role="status" aria-live="polite" className={status ? `m-0 inline-flex items-center gap-1 text-[13px] leading-snug font-semibold ${saved && pending === null ? "text-success" : "text-ink-muted"}` : "sr-only"}>
         {saved && pending === null ? <Check aria-hidden className="size-3.5" strokeWidth={2.4} /> : null}

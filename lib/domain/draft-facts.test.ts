@@ -201,9 +201,12 @@ describe("the approval view (FR-APR-3)", () => {
     expect(toDraftView(row({ state: "APPROVED", approved_at: "2026-12-10T09:00:00Z" }), ctx()).approved_at).toBe("2026-12-10T09:00:00.000Z");
   });
 
-  it("the history item has the version, state, time and sequence only (CR-015 phase D: 1 first message, 2 follow-up)", () => {
-    expect(toHistoryItem(row({ version: 3, state: "REJECTED" }))).toEqual({ id: "d1", version: 3, sequence: 1, state: "REJECTED", created_at: "2026-12-10T08:00:00.000Z" });
+  it("the history item has the version, state, time, sequence and who approved it only (CR-015 phase D: 1 first message, 2 follow-up; CR-018: person, autopilot or nobody)", () => {
+    expect(toHistoryItem(row({ version: 3, state: "REJECTED" }))).toEqual({ id: "d1", version: 3, sequence: 1, state: "REJECTED", approved_via: null, created_at: "2026-12-10T08:00:00.000Z" });
     expect(toHistoryItem(row({ version: 1, sequence: 2, parent_draft_id: "d0" })).sequence).toBe(2);
+    expect(toHistoryItem(row({ state: "APPROVED", approved_by: "u1", approved_at: "2026-12-10T09:00:00Z" })).approved_via).toBe("person");
+    expect(toHistoryItem(row({ state: "APPROVED", approved_by: null, approved_at: "2026-12-10T09:00:00Z", approved_via: "autopilot" })).approved_via).toBe("autopilot");
+    expect(Object.keys(toHistoryItem(row({ approved_via: "autopilot" }))).sort()).toEqual(["approved_via", "created_at", "id", "sequence", "state", "version"]); // never a user id
   });
 });
 

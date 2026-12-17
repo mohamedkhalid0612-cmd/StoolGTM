@@ -19,6 +19,10 @@ import type { DraftStore } from "./draft-store";
 import type { PersonaStore } from "./persona-store";
 import type { OutreachStore } from "./outreach-store";
 import type { CampaignStore } from "./campaign-store";
+import type { LinkedinStore } from "./linkedin-store";
+import type { AutopilotStore } from "./autopilot-store";
+import type { ReplyStore } from "./reply-store";
+import type { UsageStore } from "./usage-store";
 
 export interface AuthUser {
   id: string;
@@ -98,7 +102,8 @@ export interface NewCompany {
   notes: string | null;
   contact: { role: string | null; email: string | null; emailStatus: EmailStatus } | null;
   /** Used for the automatic hold record (status ON_HOLD). */
-  placedBy: string;
+  /** The person who placed the hold, or null when the Autopilot created the company (CR-018). */
+  placedBy: string | null;
 }
 
 /** "domain" / "company_number": the database unique index refused the row (a concurrent import won). */
@@ -125,6 +130,9 @@ export interface NewListEntry {
   value: string;
 }
 
+/** The kinds of resource `existsInOtherOrg` can look for (CR-016 adds the contacts, tasks and devices of the LinkedIn companion; CR-018 phase F3 adds the replies). */
+export type OtherOrgKind = "company" | "import" | "suppression" | "client" | "run" | "offer" | "discovery_run" | "draft" | "outreach" | "campaign" | "linkedin_contact" | "linkedin_task" | "companion_device" | "reply";
+
 export interface M2Store {
   /** Lists, free-mail domains and the organization's companies, read once per import. */
   loadGateSnapshot(orgId: string): Promise<GateSnapshot>;
@@ -141,7 +149,7 @@ export interface M2Store {
   listCompanies(orgId: string, filter: CompanyListFilter): Promise<{ rows: CompanyRow[]; total: number }>;
   getCompany(orgId: string, companyId: string): Promise<{ company: CompanyRow; contacts: ContactRow[] } | null>;
   /** Service role: does this resource exist in a DIFFERENT organization? Only used to audit cross-organization attempts. */
-  existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer" | "discovery_run" | "draft" | "outreach" | "campaign", id: string, orgId: string): Promise<boolean>;
+  existsInOtherOrg(kind: OtherOrgKind, id: string, orgId: string): Promise<boolean>;
   listEntries(orgId: string, kind: ListKind): Promise<ListEntry[]>;
   /** Adds entries that do not exist yet; returns the entries actually added. */
   addEntries(orgId: string, kind: ListKind, entries: NewListEntry[], reason: string | null, addedBy: string): Promise<NewListEntry[]>;
@@ -182,8 +190,8 @@ export interface M3Store {
   getRunCompany(orgId: string, companyId: string): Promise<RunCompany | null>;
   /** Caps from `organizations.caps`, with defaults for missing values. */
   getOrgCaps(orgId: string): Promise<{ research_runs_per_month: number; pages_per_company: number }>;
-  getUsage(orgId: string, period: string, metric: "research_runs"): Promise<number>;
-  incrementUsage(orgId: string, period: string, metric: "research_runs"): Promise<number>;
+  getUsage(orgId: string, period: string, metric: "research_runs" | "drafts"): Promise<number>;
+  incrementUsage(orgId: string, period: string, metric: "research_runs" | "drafts"): Promise<number>;
   /** Inserts a QUEUED run. `active_exists`: the one-active-run index refused it (a concurrent start won). */
   insertRun(orgId: string, companyId: string, message: string): Promise<InsertRunResult>;
   getRun(orgId: string, runId: string): Promise<RunRow | null>;
@@ -281,7 +289,7 @@ export interface CandidateOutcome {
  */
 export interface M4bStore {
   /** A new run in status SEARCHING. */
-  insertDiscoveryRun(orgId: string, run: { icpVersion: number; offerId: string; createdBy: string; signals: IcpSignal[] }): Promise<DiscoveryRun>;
+  insertDiscoveryRun(orgId: string, run: { icpVersion: number; offerId: string; createdBy: string | null; signals: IcpSignal[] }): Promise<DiscoveryRun>;
   /** The newest run of the organization, or null. */
   getLatestDiscoveryRun(orgId: string): Promise<DiscoveryRun | null>;
   getDiscoveryRun(orgId: string, runId: string): Promise<DiscoveryRun | null>;
@@ -312,7 +320,7 @@ export interface MentionsStore {
   loadMentions(orgId: string, companyId: string): Promise<MentionsSnapshot>;
 }
 
-export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore, MentionsStore, DashboardStore, NotificationsStore, HeldListStore, InsightsStore, DraftStore, PersonaStore, OutreachStore, CampaignStore {
+export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore, MentionsStore, DashboardStore, NotificationsStore, HeldListStore, InsightsStore, DraftStore, PersonaStore, OutreachStore, CampaignStore, LinkedinStore, AutopilotStore, ReplyStore, UsageStore {
   /** The user's OWN membership that is not removed, including `invited` (service role scoped to the verified user id: RLS hides invited rows). Null: no organization. */
   findOwnMembership(userId: string): Promise<MembershipInfo | null>;
   /** Invited -> active on first sign-in (service role: the user cannot yet pass RLS). */
@@ -336,6 +344,11 @@ export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore, Me
   updateRoles(orgId: string, userId: string, roles: Role[]): Promise<void>;
   removeMember(orgId: string, userId: string): Promise<void>;
   listIcpVersions(orgId: string): Promise<IcpRow[]>;
+  /**
+   * The same read for a caller with NO signed-in person (the paired companion's claim and result routes, which carry a device token, not a session): service role scoped by the verified
+   * organization id. `listIcpVersions` reads through the person's session and the database answers 42501 to a request that has none (a people search then ended in a server error).
+   */
+  listIcpVersionsForServer(orgId: string): Promise<IcpRow[]>;
   insertIcpVersion(orgId: string, version: number, criteria: IcpDraftInput, createdBy: string, extra?: IcpInsertExtra): Promise<InsertIcpResult>;
   /** Insert-only audit log (service role so denials are recorded even when RLS would block the user). Never throws. */
   audit(event: AuditEvent): Promise<void>;

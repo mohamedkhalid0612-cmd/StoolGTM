@@ -6,6 +6,7 @@
  *  - `requireFollowUpEligible`  D4 as plain refusals (403 role, 409 for the rest); the same `followUpEligibility` the Outreach list shows as `follow_up_draft`
  *  - `gatherFollowUpMaterial`   D5: the job and the validator facts, from the FIRST MESSAGE'S EVIDENCE SNAPSHOT only. The company's current findings are read to check that snapshot
  *                               again (a fact gone stale or in conflict is not given and cannot be cited), never to add a fact.
+ *  - `requireOpenThread`        CR-018 F3: no follow-up for a contact who asked to be left alone, whose conversation is closed or who wrote back (a stored reply); `followUpContactOf` finds that contact.
  *
  * Nothing here writes anything, sends anything or asks an AI. A message text, a subject or a quote is never put into an audit event, a log line or an error.
  */
@@ -23,7 +24,8 @@ import { labelledFindings, offerContextsOf, type DraftRow, type StoredDraftEvide
 import type { DraftValidationContext } from "@/lib/domain/draft-validator";
 import { followUpEligibility, followUpOutcomeState, followUpValidatorFacts, sentDaysAgo, snapshotDraftFacts } from "@/lib/domain/followup";
 import type { OutreachRow } from "@/lib/domain/outreach";
-import type { SessionContext } from "./auth";
+import type { ContactRow } from "@/lib/domain/linkedin";
+import { uid, type ActingContext } from "./actor";
 import { ApiError, notFound } from "./errors";
 import { plainIcpPhrases } from "./icp-phrases";
 import { requireSelectedOffer } from "./offers-service";
@@ -41,12 +43,12 @@ export interface FollowUpTarget {
  * The sent message of the caller's organization, or 404 (another organization's message is audited as CROSS_ORG_ACCESS_DENIED and looks like a missing one: NFR-SEC-2), together with
  * its draft. A message whose draft is itself a follow-up (sequence 2) is a 404 too: a follow-up has no follow-up (sequence 3 does not exist in this version).
  */
-export async function readFollowUpTarget(ctx: SessionContext, store: Store, outreachId: string): Promise<FollowUpTarget> {
+export async function readFollowUpTarget(ctx: ActingContext, store: Store, outreachId: string): Promise<FollowUpTarget> {
   if (!UUID.test(outreachId)) throw notFound();
   const outreach = await store.getOutreach(ctx.org.id, outreachId);
   if (!outreach) {
     if (await store.existsInOtherOrg("outreach", outreachId, ctx.org.id)) {
-      await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "outreach_message", targetId: outreachId });
+      await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "CROSS_ORG_ACCESS_DENIED", targetType: "outreach_message", targetId: outreachId });
     }
     throw notFound();
   }
@@ -56,11 +58,33 @@ export async function readFollowUpTarget(ctx: SessionContext, store: Store, outr
 }
 
 /** D4 as refusals: 403 for a role that does not write drafts, 404 for a follow-up message, a plain 409 (the fixed sentence of the contract) for every other reason. */
-export function requireFollowUpEligible(a: { ctx: SessionContext; outreach: Pick<OutreachRow, "outcome">; newestState: DraftState | null; companyStatus: CompanyStatus }): void {
+export function requireFollowUpEligible(a: { ctx: ActingContext; outreach: Pick<OutreachRow, "outcome">; newestState: DraftState | null; companyStatus: CompanyStatus }): void {
   const e = followUpEligibility({ message: { sequence: 1, outcome: a.outreach.outcome }, newestFollowUpState: a.newestState, companyStatus: a.companyStatus, roles: a.ctx.roles });
   if (e.ok) return;
   if (e.code === "NOT_FIRST_MESSAGE") throw notFound();
   throw new ApiError(e.code === "ROLE" ? "FORBIDDEN" : "CONFLICT", e.message);
+}
+
+/** Plain sentences of the two CR-018 refusals (a conversation that is over, or that the contact answered). */
+export const FOLLOW_UP_THREAD_CLOSED_MESSAGE = "This person asked to be left alone, or the conversation is closed. No follow-up can be written.";
+export const FOLLOW_UP_WROTE_BACK_MESSAGE = "This person wrote back. No follow-up can be written.";
+
+/** The contact a first message was delivered to (the contact of its COMPLETED message task); null for a message that was recorded by hand. */
+export async function followUpContactOf(store: Store, orgId: string, outreach: Pick<OutreachRow, "draft_id">): Promise<ContactRow | null> {
+  const delivered = (await store.listTasksOfDraft(orgId, outreach.draft_id, ["COMPLETED"]))[0];
+  if (!delivered || delivered.contact_id === null) return null;
+  return (await store.getContacts(orgId, [delivered.contact_id]))[0] ?? null;
+}
+
+/**
+ * A follow-up is never written for a contact who asked to be left alone, whose conversation is closed, or who wrote back after the first message (a stored reply). A plain 409, before anything is
+ * asked of the AI. A message that was recorded by hand has no contact here, so nothing is known and nothing is refused.
+ */
+export async function requireOpenThread(store: Store, orgId: string, outreach: Pick<OutreachRow, "draft_id">): Promise<void> {
+  const contact = await followUpContactOf(store, orgId, outreach);
+  if (!contact) return;
+  if (contact.do_not_contact || contact.thread_closed_at !== null) throw new ApiError("CONFLICT", FOLLOW_UP_THREAD_CLOSED_MESSAGE);
+  if ((await store.listRepliesForContact(orgId, contact.id)).length > 0) throw new ApiError("CONFLICT", FOLLOW_UP_WROTE_BACK_MESSAGE);
 }
 
 /** What only a follow-up carries besides a first draft's material. */
@@ -94,11 +118,12 @@ export interface FollowUpMaterial {
  * The first message's text comes from its own draft row, which a person approved and sent; it is never put into an audit event or an error.
  */
 export async function gatherFollowUpMaterial(
-  ctx: SessionContext,
+  ctx: ActingContext,
   store: Store,
   a: { company: { id: string; name: string; domain: string; country: string }; parent: DraftRow; outreach: OutreachRow; today: string; readerFeedback?: DraftReaderFeedback | null },
 ): Promise<FollowUpMaterial> {
   const selected = await requireSelectedOffer(ctx); // 409 "choose an offer first"
+  await requireOpenThread(store, ctx.org.id, a.outreach); // CR-018 F3: not for a contact who asked to stop, whose thread is closed or who wrote back
   const outcome = followUpOutcomeState(a.outreach.outcome);
   if (outcome === null) throw new ApiError("CONFLICT", FOLLOW_UP_OUTCOME_MESSAGE);
   const evidence = await store.loadEvidence(ctx.org.id, a.company.id);

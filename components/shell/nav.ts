@@ -1,4 +1,4 @@
-import { Building2, ClipboardCheck, FileUp, House, ListChecks, MailCheck, Megaphone, Pause, Search, Tag, Target, Users, type LucideIcon } from "lucide-react";
+import { Building2, ClipboardCheck, FileUp, House, ListChecks, MailCheck, Megaphone, MonitorSmartphone, Pause, Search, Tag, Target, Users, type LucideIcon } from "lucide-react";
 import { can } from "@/lib/ui/permissions";
 
 export interface NavItem {
@@ -14,6 +14,8 @@ export interface NavItem {
  * draft is written, and every role sees it: a researcher reads the queue and the drafts, a reviewer or admin decides. Outreach (CR-015) comes right after Approvals,
  * where a decided draft goes on: the messages a person marked as sent and what happened to them. Everyone reads it; a reviewer or admin records the outcomes.
  * Campaigns (CR-015 phase C) comes right after Outreach: the named groups of companies and how far each has come. Everyone reads it; a reviewer or admin manages them.
+ * The LinkedIn queue (CR-016 phase E2) comes right after Campaigns: the connection requests and approved messages the LinkedIn companion works through. Every role sees the page
+ * (a Researcher gets a note and the numbers, because the queue names people); a reviewer or admin cancels waiting tasks.
  */
 export const NAV: NavItem[] = [
   { href: "/dashboard", label: "Home", icon: House },
@@ -25,6 +27,7 @@ export const NAV: NavItem[] = [
   { href: "/approvals", label: "Approvals", icon: ClipboardCheck },
   { href: "/outreach", label: "Outreach", icon: MailCheck },
   { href: "/campaigns", label: "Campaigns", icon: Megaphone },
+  { href: "/linkedin", label: "LinkedIn queue", icon: MonitorSmartphone },
   { href: "/holds", label: "Holds", icon: Pause },
   { href: "/lists", label: "Lists", icon: ListChecks },
   { href: "/members", label: "Members", icon: Users, adminOnly: true },

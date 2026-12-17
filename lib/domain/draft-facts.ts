@@ -13,6 +13,7 @@ import {
   DRAFT_MAX_FACTS,
   DraftFact,
   OUTREACH_CLEARING_OUTCOMES,
+  type ApprovedVia,
   type CompanyStatus,
   type DraftEvidence,
   type DraftFlag,
@@ -58,6 +59,8 @@ export interface DraftRow {
   sequence: DraftSequence;
   /** CR-015 phase D: the first message's draft when `sequence` is 2; null for a first message. Never changes. */
   parent_draft_id: string | null;
+  /** CR-018 phase F4: the stored reply this draft answers when `sequence` is 3; null or absent otherwise. One answer per reply. Never changes. */
+  reply_to_id?: string | null;
   subject: string | null;
   segments: DraftSegment[];
   validator_result: DraftValidation | null;
@@ -66,6 +69,8 @@ export interface DraftRow {
   requested_by: string | null;
   approved_by: string | null;
   approved_at: string | null;
+  /** CR-018: "autopilot" when the system approved this version; null for a person's approval (the view then says "person") and for a draft that is not approved. */
+  approved_via?: ApprovedVia | null;
   consent_confirmed_by: string | null;
   consent_confirmed_at: string | null;
   rejection_reason: string | null;
@@ -83,12 +88,15 @@ export interface NewDraft {
   version: number;
   sequence: DraftSequence;
   parent_draft_id: string | null;
+  /** CR-018 phase F4: the reply an answer (sequence 3) is for; null or absent for a first message and a follow-up. */
+  reply_to_id?: string | null;
   subject: string;
   segments: DraftSegment[];
   validator_result: DraftValidation;
   evidence: StoredDraftEvidence[];
   state: DraftState;
-  requested_by: string;
+  /** The person who asked, or null when the Autopilot wrote it (CR-018). */
+  requested_by: string | null;
 }
 
 /** The company facts a draft view needs. */
@@ -327,7 +335,7 @@ export function warningsOf(row: DraftRow, c: ViewContext, canApprove: boolean): 
 
 /** GET /api/drafts/[id]. Every sentence comes with the evidence it cites, taken from the snapshot. */
 export function toDraftView(row: DraftRow, c: ViewContext): DraftView {
-  const can = draftPermissions({ roles: c.roles, state: row.state, isNewest: c.isNewest, companyBlocked: isCompanyBlocked(c.company.status), followUpNotNeeded: row.sequence === 2 && followUpNotNeeded(c.followUpTo) });
+  const can = draftPermissions({ roles: c.roles, state: row.state, isNewest: c.isNewest, companyBlocked: isCompanyBlocked(c.company.status), followUpNotNeeded: row.sequence === 2 && followUpNotNeeded(c.followUpTo), isAnswer: row.sequence === 3 });
   const byId = new Map(row.evidence.map((e) => [e.fact_id, e]));
   return {
     id: row.id,
@@ -346,17 +354,19 @@ export function toDraftView(row: DraftRow, c: ViewContext): DraftView {
     consent_confirmed: row.consent_confirmed_at !== null,
     requested_by_you: c.requestedByYou,
     approved_at: row.approved_at ? iso(row.approved_at) : null,
+    approved_via: row.approved_via === "autopilot" ? "autopilot" : row.approved_at ? "person" : null,
     rejection_reason: row.rejection_reason,
     can,
     persona: c.persona ?? null,
     sequence: row.sequence,
     ...(row.sequence === 2 && c.followUpTo !== undefined ? { follow_up_to: c.followUpTo } : {}),
+    ...(row.sequence === 3 ? { reply_to_id: row.reply_to_id ?? null } : {}),
     created_at: iso(row.created_at),
   };
 }
 
 export function toHistoryItem(row: DraftRow): DraftHistoryItem {
-  return { id: row.id, version: row.version, state: row.state, sequence: row.sequence, created_at: iso(row.created_at) };
+  return { id: row.id, version: row.version, state: row.state, sequence: row.sequence, approved_via: row.approved_via === "autopilot" ? "autopilot" : row.approved_at ? "person" : null, created_at: iso(row.created_at) };
 }
 
 /** One row of the approval queue. `score` is the company's stored summary (null when it has none). */

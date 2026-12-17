@@ -180,6 +180,43 @@ describe("the panel's states", () => {
     expect(html).not.toContain("\u2014");
   });
 
+  it("the LinkedIn companion (CR-016 phase E2): a stop and an accepted request, with the company as plain text, an icon that is not the only signal, and no person's name", () => {
+    const stop = {
+      kind: "linkedin_needs_person",
+      key: "linkedin_needs_person:00000000-0000-4000-9000-000000000011",
+      at: "2026-12-08T11:48:00.000Z",
+      read: false,
+      actor: null,
+      company: { id: "co_1", name: "Harbour <b>Cold</b> Chain" },
+      task_id: "00000000-0000-4000-9000-000000000011",
+      task_kind: "MESSAGE",
+      code: "LOGIN_NEEDED",
+    } as (typeof board.items)[number];
+    const accepted = {
+      kind: "linkedin_connection_accepted",
+      key: "linkedin_connection_accepted:00000000-0000-4000-9000-000000000012",
+      at: "2026-12-08T10:00:00.000Z",
+      read: true,
+      actor: null,
+      company: { id: "co_2", name: "Marlow Dairy" },
+      contact_id: "00000000-0000-4000-9000-000000000012",
+    } as (typeof board.items)[number];
+    const html = render(model({ items: [stop, accepted], unread: 1 }));
+    expect(html).toContain("The LinkedIn companion stopped at ");
+    expect(html).toContain("<b>Harbour &lt;b&gt;Cold&lt;/b&gt; Chain</b>");
+    expect(html).toContain(": a person is needed");
+    expect(html).toContain("Login needed. Log in to LinkedIn in the companion&#x27;s window. · 12 min ago");
+    expect(html).toContain('href="/linkedin?state=finished"');
+    expect(html).toContain("A contact accepted your request at ");
+    expect(html).toContain("<b>Marlow Dairy</b>");
+    expect(html).toContain('href="/companies/co_2#linkedin-contacts"');
+    expect(count(html, "Unread: ")).toBe(1);
+    expect(count(html, "<li>")).toBe(2);
+    expect(html).not.toContain("<b>Cold</b>");
+    expect(html).not.toMatch(/https?:\/\/(?!www\.w3\.org)/);
+    expect(html).not.toMatch(/[\u2014\u2013]/);
+  });
+
   it("a company name that looks like markup is shown as text", () => {
     const item = { ...board.items[0], company: { id: "c1", name: "<img src=x onerror=alert(1)>" } } as (typeof board.items)[number];
     const html = render(model({ items: [item], unread: 1 }));

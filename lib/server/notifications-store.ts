@@ -1,10 +1,13 @@
 /**
  * CR-012 notifications (the bell): the data port, its Supabase implementation and its in-memory fake. Kickoff decisions 3 and 4, AC68.
  *
- * - The events are read from the business tables (research_runs, discovery_runs, import_jobs, holds, offer_selections, and outreach_messages
- *   for the follow-up reminders of CR-015 phase B), never from the audit log (admins only, FR-LOG-4). Users can read most of those tables
- *   (not outreach_messages: no user privilege at all), but every method here uses the SERVICE role and filters by the verified
- *   organization id, so the bell works the same for every role.
+ * - The events are read from the business tables (research_runs, discovery_runs, import_jobs, holds, offer_selections, outreach_messages
+ *   for the follow-up reminders of CR-015 phase B and the meetings of CR-018 phase F3, linkedin_tasks and outreach_contacts for the two LinkedIn companion kinds of CR-016 phase E2,
+ *   and replies for the replies handed to a person, CR-018 phase F3), never from the audit log (admins only, FR-LOG-4). Users can read most of those tables (not outreach_messages, linkedin_tasks or outreach_contacts:
+ *   no user privilege at all; replies is the same), but every method here uses the SERVICE role and filters by the verified organization id, so the bell works the same for every role.
+ * - The two LinkedIn queries select the row id, the company, the kind or state and one time. They NEVER select a contact's name or profile link (personal data for
+ *   Reviewer and Admin only); tests/security/notifications-cr012.test.ts scans this file for that. The replies query selects the row id, the company, the state, the fixed reason codes and one
+ *   time: NEVER the reply text (`text`), a contact's name or a link; the meetings query selects ids, the company, the outcome, its time and who set it.
  * - The read state lives in `notification_cursors` and `notification_reads` (migration `20261208010100_be_cr012_notifications.sql`).
  *   Users have no privilege on either table (WS-SEC grants); the server reaches them with the service role, ALWAYS filtered by the
  *   signed-in user id and organization id from the session, never from the request.
@@ -12,14 +15,16 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { OUTREACH_CHANNELS, type HoldReason, type ImportSummary, type OfferKind, type OutreachChannel, type OutreachOutcome } from "@/lib/contracts";
-import { dayOfInstant, laterCursor, type NotificationSourceTable, type NotificationSources, type OutreachSourceRow, type ReadState } from "@/lib/domain/notifications";
+import { dayOfInstant, laterCursor, type LinkedinContactSourceRow, type LinkedinTaskSourceRow, type MeetingSourceRow, type NotificationSourceTable, type NotificationSources, type OutreachSourceRow, type ReadState, type ReplySourceRow } from "@/lib/domain/notifications";
 import { isFollowUpDue } from "@/lib/domain/outreach";
 
 export interface NotificationsStore {
   /**
-   * Rows of the six business tables that may give an event at or after `sinceIso` (service role, filtered by organization). `today` is the server's day
+   * Rows of the business tables that may give an event at or after `sinceIso` (service role, filtered by organization). `today` is the server's day
    * (YYYY-MM-DD, the outreach clock): of the sent messages only the ones whose follow-up date is from the window's first day to `today` and that have no outcome yet
-   * are read (the SQL form of `isFollowUpDue`).
+   * are read (the SQL form of `isFollowUpDue`). Of the LinkedIn tasks only the ones in state NEEDS_PERSON finished at or after `sinceIso` are read, and of the contacts only the
+   * ones in state CONNECTED whose connection changed at or after `sinceIso`; neither read ever carries a contact's name or profile link. Of the replies only the HANDED_OVER ones handed over at or after
+   * `sinceIso` are read (ids, company, reason codes and the time: never the text), and of the sent messages the ones with the outcome MEETING recorded at or after `sinceIso`.
    */
   loadNotificationSources(orgId: string, sinceIso: string, today: string): Promise<NotificationSources>;
   /** The person's cursor and their read marks for events at or after `sinceIso` (service role, filtered by organization and user). */
@@ -126,7 +131,35 @@ export function createSupabaseNotificationsMethods({ db, fail, fetchAll }: Supab
           .order("id")
           .range(a, b),
       );
-      const [r, d, i, h, s, o] = await Promise.all([research, discovery, imports, holds, selections, outreach]);
+      // CR-016 phase E2: tasks the companion stopped on, and contacts that accepted. Id, company, kind or state and one time: never a contact's name or profile link.
+      const linkedinTasks = fetchAll<{ id: string; company_id: string; kind: string; state: string; needs_person_code: string | null; finished_at: string | null; companies: unknown }>("notifications.linkedinTasks", (a, b) =>
+        db()
+          .from("linkedin_tasks")
+          .select("id, company_id, kind, state, needs_person_code, finished_at, companies(name)")
+          .eq("org_id", orgId)
+          .eq("state", "NEEDS_PERSON")
+          .gte("finished_at", sinceIso)
+          .order("id")
+          .range(a, b),
+      );
+      const linkedinContacts = fetchAll<{ id: string; company_id: string; connection_state: string; connection_changed_at: string | null; companies: unknown }>("notifications.linkedinContacts", (a, b) =>
+        db()
+          .from("outreach_contacts")
+          .select("id, company_id, connection_state, connection_changed_at, companies(name)")
+          .eq("org_id", orgId)
+          .eq("connection_state", "CONNECTED")
+          .gte("connection_changed_at", sinceIso)
+          .order("id")
+          .range(a, b),
+      );
+      // CR-018 phase F3: replies handed to a person (the reply's state ends at CLOSED, which leaves the bell), and the meetings. Never the reply text, never a contact.
+      const replies = fetchAll<{ id: string; company_id: string; state: string; hand_over: unknown; updated_at: string | null; companies: unknown }>("notifications.replies", (a, b) =>
+        db().from("replies").select("id, company_id, state, hand_over, updated_at, companies(name)").eq("org_id", orgId).eq("state", "HANDED_OVER").gte("updated_at", sinceIso).order("id").range(a, b),
+      );
+      const meetings = fetchAll<{ id: string; company_id: string; outcome: string | null; outcome_at: string | null; outcome_by: string | null; companies: unknown }>("notifications.meetings", (a, b) =>
+        db().from("outreach_messages").select("id, company_id, outcome, outcome_at, outcome_by, companies(name)").eq("org_id", orgId).eq("outcome", "MEETING").gte("outcome_at", sinceIso).order("id").range(a, b),
+      );
+      const [r, d, i, h, s, o, lt, lc, rp, mt] = await Promise.all([research, discovery, imports, holds, selections, outreach, linkedinTasks, linkedinContacts, replies, meetings]);
       return {
         research: r.map((x) => ({ id: x.id, company_id: x.company_id, company_name: nameOf(x.companies), status: x.status, ended_at: x.ended_at })),
         discovery: d.map((x) => ({ id: x.id, status: x.status, shortlisted: shortlistedOf(x.counts), created_by: x.created_by, created_at: x.created_at, finished_at: x.finished_at ?? null, confirmed_at: x.confirmed_at })),
@@ -134,6 +167,10 @@ export function createSupabaseNotificationsMethods({ db, fail, fetchAll }: Supab
         holds: h.map((x) => ({ id: x.id, company_id: x.company_id, company_name: nameOf(x.companies), reason: x.reason, placed_by: x.placed_by, placed_at: x.placed_at, released_by: x.released_by, released_at: x.released_at })),
         selections: s,
         outreach: o.map((x) => ({ id: x.id, company_id: x.company_id, company_name: nameOf(x.companies), channel: channelOf(x.channel), outcome: null, follow_up_on: x.follow_up_on })),
+        linkedinTasks: lt.map((x) => ({ id: x.id, company_id: x.company_id, company_name: nameOf(x.companies), kind: x.kind, state: x.state, needs_person_code: x.needs_person_code, finished_at: x.finished_at })),
+        linkedinContacts: lc.map((x) => ({ id: x.id, company_id: x.company_id, company_name: nameOf(x.companies), connection_state: x.connection_state, connection_changed_at: x.connection_changed_at })),
+        replies: rp.map((x): ReplySourceRow => ({ id: x.id, company_id: x.company_id, company_name: nameOf(x.companies), state: x.state, hand_over: Array.isArray(x.hand_over) ? x.hand_over.filter((c): c is string => typeof c === "string") : [], updated_at: x.updated_at })),
+        meetings: mt.map((x): MeetingSourceRow => ({ id: x.id, company_id: x.company_id, company_name: nameOf(x.companies), outcome: x.outcome === "MEETING" ? "MEETING" : null, outcome_at: x.outcome_at, outcome_by: x.outcome_by })),
       };
     },
 
@@ -194,8 +231,14 @@ export interface FakeNotificationTables {
   importJobs: (Pick<ImportSummary, "id" | "file_name" | "status" | "counts" | "created_at"> & { org_id: string })[];
   holds: { id: string; org_id: string; company_id: string; reason: HoldReason; placed_by: string | null; released_by: string | null; released_at: string | null }[];
   selections: { id: string; org_id: string; icp_version: number; offer_kind: OfferKind; selected_by: string | null; selected_at: string }[];
-  /** CR-015 phase B: the sent messages (`FakeStore.outreachMessages`, kept by outreach-store.ts). */
-  outreachMessages: { id: string; org_id: string; company_id: string; channel: OutreachChannel; outcome: OutreachOutcome | null; follow_up_on: string | null }[];
+  /** CR-015 phase B: the sent messages (`FakeStore.outreachMessages`, kept by outreach-store.ts). CR-018 phase F3 also reads the outcome time and who set it (the meetings). */
+  outreachMessages: { id: string; org_id: string; company_id: string; channel: OutreachChannel; outcome: OutreachOutcome | null; outcome_at: string | null; outcome_by: string | null; follow_up_on: string | null }[];
+  /** CR-016 phase E2: the companion's tasks (`FakeStore.linkedinTasks`, kept by linkedin-store.ts). Only these columns are read: never a contact. */
+  linkedinTasks: { id: string; org_id: string; company_id: string; kind: string; state: string; needs_person_code: string | null; finished_at: string | null }[];
+  /** CR-016 phase E2: the contacts (`FakeStore.linkedinContacts`). Only these columns are read: never the name or the profile link. */
+  linkedinContacts: { id: string; org_id: string; company_id: string; connection_state: string; connection_changed_at: string | null }[];
+  /** CR-018 phase F3: the stored replies (`FakeStore.replies`, kept by reply-store.ts). Only these columns are read: never the text, never a contact. */
+  replies: { id: string; org_id: string; company_id: string; state: string; hand_over: readonly string[]; updated_at: string }[];
   notificationCursors: NotificationCursorRow[];
   notificationReads: NotificationReadRow[];
 }
@@ -227,6 +270,18 @@ export function createFakeNotificationsMethods(t: FakeNotificationTables): Notif
         outreach: t.outreachMessages
           .filter((m): m is typeof m & { follow_up_on: string } => m.org_id === orgId && isFollowUpDue(m, today) && m.follow_up_on !== null && m.follow_up_on >= firstDay)
           .map((m): OutreachSourceRow => ({ id: m.id, company_id: m.company_id, company_name: nameOfCompany(orgId, m.company_id), channel: m.channel, outcome: m.outcome, follow_up_on: m.follow_up_on })),
+        linkedinTasks: t.linkedinTasks
+          .filter((x) => x.org_id === orgId && x.state === "NEEDS_PERSON" && after(x.finished_at, since))
+          .map((x): LinkedinTaskSourceRow => ({ id: x.id, company_id: x.company_id, company_name: nameOfCompany(orgId, x.company_id), kind: x.kind, state: x.state, needs_person_code: x.needs_person_code, finished_at: x.finished_at })),
+        linkedinContacts: t.linkedinContacts
+          .filter((x) => x.org_id === orgId && x.connection_state === "CONNECTED" && after(x.connection_changed_at, since))
+          .map((x): LinkedinContactSourceRow => ({ id: x.id, company_id: x.company_id, company_name: nameOfCompany(orgId, x.company_id), connection_state: x.connection_state, connection_changed_at: x.connection_changed_at })),
+        replies: t.replies
+          .filter((x) => x.org_id === orgId && x.state === "HANDED_OVER" && after(x.updated_at, since))
+          .map((x): ReplySourceRow => ({ id: x.id, company_id: x.company_id, company_name: nameOfCompany(orgId, x.company_id), state: x.state, hand_over: [...x.hand_over], updated_at: x.updated_at })),
+        meetings: t.outreachMessages
+          .filter((x) => x.org_id === orgId && x.outcome === "MEETING" && after(x.outcome_at, since))
+          .map((x): MeetingSourceRow => ({ id: x.id, company_id: x.company_id, company_name: nameOfCompany(orgId, x.company_id), outcome: x.outcome, outcome_at: x.outcome_at, outcome_by: x.outcome_by })),
       };
     },
 
@@ -268,6 +323,9 @@ export function createFakeNotificationsMethods(t: FakeNotificationTables): Notif
         holds: t.holds,
         offer_selections: t.selections,
         outreach_messages: t.outreachMessages,
+        linkedin_tasks: t.linkedinTasks,
+        outreach_contacts: t.linkedinContacts,
+        replies: t.replies,
       };
       const rows = tables[table];
       return rowIds.filter((id) => rows.some((r) => r.id === id && r.org_id !== orgId));

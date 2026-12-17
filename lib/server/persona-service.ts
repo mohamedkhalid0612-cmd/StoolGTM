@@ -40,7 +40,7 @@ import {
 import { NEWER_VERSION_MESSAGE } from "@/lib/domain/draft-states";
 import { instructionLikeIds, offerContextsOf, type DraftCompanyInfo, type DraftRow } from "@/lib/domain/draft-facts";
 import { emailsIn } from "@/lib/domain/draft-validator";
-import type { SessionContext } from "./auth";
+import { uid, type ActingContext } from "./actor";
 import { getDeps } from "./deps";
 import { plainIcpPhrases } from "./icp-phrases";
 import { logEvent, queueRoot, readResult, readTask, rejectResult, updateTask } from "./dev-ai-queue";
@@ -74,6 +74,7 @@ const conflict = (message: string): ApiError => new ApiError("CONFLICT", message
 // ---------------------------------------------------------------------------------------------------------------------
 
 const ALREADY_RUNNING = "A scoring of this draft is already running. Wait for it to finish.";
+const ANSWER_NOT_SCORED = "An answer to a reply is not scored by the likely readers. It is checked by its own rules."; // CR-018 F4: a sequence 3 draft
 const JUST_STARTED = "A scoring of this draft was just started. Open the draft to see it.";
 const LIMIT_REACHED = `This version of the draft has already been scored ${PERSONA_SCORE_MAX_PER_VERSION} times, which is the most allowed. Edit the draft to get a new version: it is scored again.`;
 const NO_FACTS = "This draft cites no verified facts that can be shown to the likely readers, so it cannot be scored.";
@@ -116,10 +117,10 @@ function logBackground(e: unknown, what: string): void {
 
 type PersonaAudit = "PERSONA_SCORE_REQUESTED" | "PERSONA_SCORE_READY" | "PERSONA_SCORE_FAILED";
 
-async function audit(ctx: SessionContext, store: Store, action: PersonaAudit, row: Pick<DraftRow, "id" | "company_id" | "version">, a: Pick<PersonaScoreRow, "id" | "attempt" | "automatic">, extra: Record<string, unknown> = {}): Promise<void> {
+async function audit(ctx: ActingContext, store: Store, action: PersonaAudit, row: Pick<DraftRow, "id" | "company_id" | "version">, a: Pick<PersonaScoreRow, "id" | "attempt" | "automatic">, extra: Record<string, unknown> = {}): Promise<void> {
   await store.audit({
     orgId: ctx.org.id,
-    actor: ctx.user.id,
+    actor: uid(ctx),
     action,
     targetType: "draft",
     targetId: row.id,
@@ -248,12 +249,12 @@ async function around(store: Store, orgId: string, row: DraftRow): Promise<Aroun
 }
 
 /** The draft of the caller's organization, or 404 (another organization's draft is audited as CROSS_ORG_ACCESS_DENIED and looks like a missing one: NFR-SEC-2). */
-async function findAround(ctx: SessionContext, store: Store, id: string): Promise<Around> {
+async function findAround(ctx: ActingContext, store: Store, id: string): Promise<Around> {
   if (!UUID.test(id)) throw notFound();
   const row = await store.getDraft(ctx.org.id, id);
   if (!row) {
     if (await store.existsInOtherOrg("draft", id, ctx.org.id)) {
-      await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "draft", targetId: id });
+      await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "CROSS_ORG_ACCESS_DENIED", targetType: "draft", targetId: id });
     }
     throw notFound();
   }
@@ -295,7 +296,7 @@ export function personaFactsOf(row: Pick<DraftRow, "segments" | "evidence">): Dr
 }
 
 /** Builds the job. 409 with a plain reason when the draft cites no usable fact or no offer is selected; nothing is written and the AI is not asked. */
-async function buildJob(ctx: SessionContext, row: DraftRow, company: DraftCompanyInfo): Promise<PersonaJobInput> {
+async function buildJob(ctx: ActingContext, row: DraftRow, company: DraftCompanyInfo): Promise<PersonaJobInput> {
   const selected = await requireSelectedOffer(ctx); // 409 "choose an offer first"
   const facts = personaFactsOf(row);
   if (facts.length === 0) throw conflict(NO_FACTS);
@@ -374,7 +375,7 @@ async function ask(ai: PersonaAi, job: PersonaJobInput, previous?: readonly stri
 
 type Settled = { row: PersonaScoreRow; pending: false } | { row: PersonaScoreRow; pending: true; taskId: string };
 
-async function storeReady(ctx: SessionContext, store: Store, draft: DraftRow, attempt: PersonaScoreRow, proposal: PersonaScoreProposal): Promise<PersonaScoreRow> {
+async function storeReady(ctx: ActingContext, store: Store, draft: DraftRow, attempt: PersonaScoreRow, proposal: PersonaScoreProposal): Promise<PersonaScoreRow> {
   const result = resultOf(proposal);
   const done = await store.finishPersonaAttempt(ctx.org.id, attempt.id, { state: "READY", result, scored_at: now().toISOString() });
   if (!done) return (await store.getPersonaAttempt(ctx.org.id, attempt.id)) ?? attempt; // finished by someone else a moment ago: theirs stands
@@ -382,7 +383,7 @@ async function storeReady(ctx: SessionContext, store: Store, draft: DraftRow, at
   return done;
 }
 
-async function storeFailed(ctx: SessionContext, store: Store, draft: DraftRow, attempt: PersonaScoreRow, failure: string): Promise<PersonaScoreRow> {
+async function storeFailed(ctx: ActingContext, store: Store, draft: DraftRow, attempt: PersonaScoreRow, failure: string): Promise<PersonaScoreRow> {
   const done = await store.finishPersonaAttempt(ctx.org.id, attempt.id, { state: "FAILED", failure, scored_at: now().toISOString() });
   if (!done) return (await store.getPersonaAttempt(ctx.org.id, attempt.id)) ?? attempt;
   await audit(ctx, store, "PERSONA_SCORE_FAILED", draft, done);
@@ -393,7 +394,7 @@ async function storeFailed(ctx: SessionContext, store: Store, draft: DraftRow, a
  * Asks the AI once; on a badly shaped answer asks ONCE more with the plain reasons; both asks are ONE attempt. A good answer is stored with the numbers
  * computed here. A second bad answer, or an AI error, ends the attempt as FAILED with a plain sentence. In development the first ask may only queue a task.
  */
-async function drive(ctx: SessionContext, store: Store, draft: DraftRow, attempt: PersonaScoreRow, job: PersonaJobInput, ai: PersonaAi): Promise<Settled> {
+async function drive(ctx: ActingContext, store: Store, draft: DraftRow, attempt: PersonaScoreRow, job: PersonaJobInput, ai: PersonaAi): Promise<Settled> {
   let asked = await ask(ai, job);
   if (asked.kind === "invalid") asked = await ask(ai, job, asked.reasons); // the one retry
   switch (asked.kind) {
@@ -424,19 +425,20 @@ interface StartOptions {
 
 /** The refusals every start shares: the draft's state, the newest version, a scoring already running, the limit. Plain 409 and 429. */
 function requireStartable(a: Around, attempts: readonly PersonaScoreRow[]): void {
+  if (a.row.sequence === 3) throw conflict(ANSWER_NOT_SCORED); // an answer to a reply has no reader score: the readers rate a first message, and the gate never looks at a score for an answer
   if (!canScorePersonas(a.row.state)) throw conflict(notScoreableMessage(a.row.state));
   if (!a.isNewest) throw conflict(NEWER_VERSION_MESSAGE); // an older version is history: it keeps its score and is never scored again
   if (attempts.some((x) => x.state === "PENDING")) throw conflict(ALREADY_RUNNING);
   if (attempts.length >= PERSONA_SCORE_MAX_PER_VERSION) throw new ApiError("RATE_LIMITED", LIMIT_REACHED);
 }
 
-async function startScoring(ctx: SessionContext, store: Store, a: Around, opts: StartOptions): Promise<Settled> {
+async function startScoring(ctx: ActingContext, store: Store, a: Around, opts: StartOptions): Promise<Settled> {
   const attempts = await attemptsOf(store, ctx.org.id, a.row.id);
   requireStartable(a, attempts);
   if (opts.automatic && attempts.length > 0) throw conflict("This version was scored before."); // the automatic scoring is the FIRST one only
   const job = await buildJob(ctx, a.row, a.company);
   const attemptId = opts.attemptId;
-  const ai = opts.resolveAi({ orgId: ctx.org.id, userId: opts.automatic ? null : ctx.user.id, companyDomain: a.company.domain, draftId: a.row.id, draftVersion: a.row.version, attemptId, today: now().toISOString().slice(0, 10) });
+  const ai = opts.resolveAi({ orgId: ctx.org.id, userId: opts.automatic ? null : uid(ctx), companyDomain: a.company.domain, draftId: a.row.id, draftVersion: a.row.version, attemptId, today: now().toISOString().slice(0, 10) });
   // The unique constraint (draft, attempt) is the real guard: two requests that read the same count cannot both insert the same attempt number.
   const inserted = await store.insertPersonaAttempt(ctx.org.id, {
     id: attemptId,
@@ -444,7 +446,7 @@ async function startScoring(ctx: SessionContext, store: Store, a: Around, opts: 
     draft_version: a.row.version,
     attempt: attempts.length + 1,
     prompt_version: PERSONA_PROMPT_VERSION,
-    requested_by: opts.automatic ? null : ctx.user.id,
+    requested_by: opts.automatic ? null : uid(ctx),
     automatic: opts.automatic,
   });
   if (!inserted.ok) throw inserted.reason === "limit_reached" ? new ApiError("RATE_LIMITED", LIMIT_REACHED) : conflict(JUST_STARTED);
@@ -453,7 +455,7 @@ async function startScoring(ctx: SessionContext, store: Store, a: Around, opts: 
 }
 
 /** The view of one draft row, after finishing any waiting development-queue answer. */
-async function viewOfDraft(ctx: SessionContext, store: Store, a: Around): Promise<PersonaScoreView> {
+async function viewOfDraft(ctx: ActingContext, store: Store, a: Around): Promise<PersonaScoreView> {
   let attempts = await attemptsOf(store, ctx.org.id, a.row.id);
   const waiting = attempts.find((x) => x.state === "PENDING" && x.task_id);
   if (waiting) {
@@ -464,7 +466,7 @@ async function viewOfDraft(ctx: SessionContext, store: Store, a: Around): Promis
 }
 
 /** GET /api/drafts/[id]/persona-scores (all roles). The scoring of THIS version; `NOT_SCORED` when never asked. In development it also finishes an answer Claude Code wrote. */
-export async function getPersonaScoreView(ctx: SessionContext, draftId: string): Promise<PersonaScoreView> {
+export async function getPersonaScoreView(ctx: ActingContext, draftId: string): Promise<PersonaScoreView> {
   const { store } = await getDeps();
   return viewOfDraft(ctx, store, await findAround(ctx, store, draftId));
 }
@@ -473,7 +475,7 @@ export async function getPersonaScoreView(ctx: SessionContext, draftId: string):
  * POST /api/drafts/[id]/persona-scores (Researcher, Reviewer, Admin). 201 with the view (READY, or FAILED with a plain reason), or 202 "waiting_for_ai" through the
  * development queue. 409 when the draft is not scoreable, is not the newest version, or a scoring is pending; 429 after 3 scorings of this version.
  */
-export async function requestPersonaScore(ctx: SessionContext, draftId: string): Promise<PersonaScoreView | PersonaScorePending> {
+export async function requestPersonaScore(ctx: ActingContext, draftId: string): Promise<PersonaScoreView | PersonaScorePending> {
   const { store } = await getDeps();
   const a = await findAround(ctx, store, draftId);
   const settled = await startScoring(ctx, store, a, { automatic: false, attemptId: randomUUID(), resolveAi: (req) => resolvePersonaAi(req) });
@@ -504,7 +506,7 @@ export async function idlePersonaScoring(giveUpAfterMs = 10_000): Promise<void> 
  * after the response is sent where the platform supports that, and every error (no AI set up, a queue task waiting, a rate limit, a database error) is caught
  * and logged by KIND only, never with a draft text. It never changes, delays or fails the draft, its state, its warnings or the answer the person gets.
  */
-export function scheduleAutomaticPersonaScoring(args: { ctx: SessionContext; store: Store; row: DraftRow; companyDomain: string }): void {
+export function scheduleAutomaticPersonaScoring(args: { ctx: ActingContext; store: Store; row: DraftRow; companyDomain: string }): void {
   const { ctx, store, row, companyDomain } = args;
   const work = async (): Promise<void> => {
     try {
@@ -544,7 +546,7 @@ interface Finalized {
  * A first answer with the wrong shape starts a SECOND task with the plain reasons (the one retry); a second one ends the attempt as FAILED. The draft is never touched.
  * Never throws for a queue problem: the attempt stays PENDING and the next read tries again.
  */
-async function finalizeQueued(ctx: SessionContext, store: Store, draft: DraftRow, attempt: PersonaScoreRow): Promise<Finalized> {
+async function finalizeQueued(ctx: ActingContext, store: Store, draft: DraftRow, attempt: PersonaScoreRow): Promise<Finalized> {
   const stay = (row: PersonaScoreRow, taskId: string | null, lastError?: string): Finalized => ({ row, waiting: taskId ? { taskId, ...(lastError ? { lastError } : {}) } : null });
   if (attempt.state !== "PENDING" || !attempt.task_id) return stay(attempt, null);
   let root: string;
@@ -630,7 +632,7 @@ async function finalizeQueued(ctx: SessionContext, store: Store, draft: DraftRow
  * GET /api/drafts/persona-scores/[taskId] (Researcher, Reviewer, Admin; development queue only). The task id of ANY task of the scoring (the first or the retry) finds
  * the same attempt, so a page that keeps polling the first id still gets the answer. 404 in production and for another organization's task (NFR-SEC-2).
  */
-export async function getPersonaTask(ctx: SessionContext, taskId: string): Promise<PersonaTaskStatus> {
+export async function getPersonaTask(ctx: ActingContext, taskId: string): Promise<PersonaTaskStatus> {
   const { store } = await getDeps();
   let root: string;
   try {
@@ -641,7 +643,7 @@ export async function getPersonaTask(ctx: SessionContext, taskId: string): Promi
   const task = readTask(root, taskId);
   if (!task || task.kind !== "persona_score" || !task.persona) throw notFound();
   if (task.org_id !== ctx.org.id) {
-    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "ai_task", targetId: taskId });
+    await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "CROSS_ORG_ACCESS_DENIED", targetType: "ai_task", targetId: taskId });
     throw notFound();
   }
   const attempt = await store.getPersonaAttempt(ctx.org.id, task.persona.attempt_id);

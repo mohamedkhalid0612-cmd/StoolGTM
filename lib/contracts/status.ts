@@ -55,8 +55,10 @@ export type DraftState = z.infer<typeof DraftState>;
  * CR-015 phase D: which message of the conversation a draft is. 1 is the first message (every draft before phase D), 2 is the ONE follow-up that may be
  * written for a first message that was sent (kickoff decision 11). Versions count per company AND sequence: the first message has its versions 1, 2, 3 and
  * the follow-up has its own versions 1, 2, 3.
+ * CR-018 phase F4: 3 is an ANSWER to a prospect's reply (written by the system, never by a person in this version; `reply_to_id` says which reply). Versions of sequence 3 count per company too;
+ * a new answer in a later turn of the conversation is the next version. A sequence 3 draft is checked by the answer rules A1 to A10, not by V1 to V7, and has no reader score.
  */
-export const DraftSequence = z.union([z.literal(1), z.literal(2)]);
+export const DraftSequence = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 export type DraftSequence = z.infer<typeof DraftSequence>;
 
 /** Persona scoring of a valid draft (CR-014, advisory only): where the scoring of ONE draft version stands. */

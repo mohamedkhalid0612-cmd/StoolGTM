@@ -7,6 +7,7 @@ import { activityEvents, buildActivity, compareRange, fetchWindow, type DateRang
 import { leadsTotalOf } from "@/lib/domain/outreach";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
+import { readLinkedinHomeNumbers } from "./linkedin-home-service";
 import { outreachNumbersOf, readOutreachCounters } from "./outreach-service";
 
 /** GET /api/dashboard/activity: buckets per local day or Monday week in the viewer's time zone, with the earlier period when compared. */
@@ -26,11 +27,13 @@ export async function getActivity(ctx: SessionContext, query: ActivityQuery): Pr
 /**
  * GET /api/dashboard/summary: companies per status (every status, 0 when none), the total, open holds and active research, and (CR-015) the outreach numbers
  * (leads, contacted, replied, meetings, follow-ups due), all counted from the business tables. The outreach numbers are left out when they cannot be read.
+ * CR-016 phase E2: and the LinkedIn companion's numbers (`linkedin`: the switch, the pause, companies asked and connected, tasks waiting and stopped, messages delivered today), numbers
+ * only, for every role; also left out when they cannot be read.
  */
 export async function getSummary(ctx: SessionContext): Promise<DashboardSummary> {
   const { store } = await getDeps();
   const now = new Date();
-  const [counts, outreach] = await Promise.all([store.loadDashboardCounts(ctx.org.id), readOutreachCounters(store, ctx.org.id)]);
+  const [counts, outreach, linkedin] = await Promise.all([store.loadDashboardCounts(ctx.org.id), readOutreachCounters(store, ctx.org.id), readLinkedinHomeNumbers(store, ctx.org.id)]);
   const byStatus = Object.fromEntries(CompanyStatus.options.map((s) => [s, counts.byStatus[s] ?? 0])) as Record<CompanyStatus, number>;
   return DashboardSummary.parse({
     companies_by_status: byStatus,
@@ -38,6 +41,7 @@ export async function getSummary(ctx: SessionContext): Promise<DashboardSummary>
     holds_open: counts.holdsOpen,
     research_active: counts.researchActive,
     ...(outreach ? { outreach: outreachNumbersOf(outreach, leadsTotalOf(byStatus)) } : {}),
+    ...(linkedin ? { linkedin } : {}),
     as_of: now.toISOString(),
   });
 }

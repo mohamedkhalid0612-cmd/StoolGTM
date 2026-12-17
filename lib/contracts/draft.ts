@@ -151,13 +151,16 @@ export type DraftJobInput = z.infer<typeof DraftJobInput>;
  * (rule R6 there is "fewer than 2 usable verified facts"). V1 to V6 check every draft. V7 (CR-015 phase D, kickoff decision 12) checks the FOLLOW-UP only:
  * a first message is never checked against V7 and its stored results never contain it.
  */
-export const DraftRule = z.enum(["V1", "V2", "V3", "V4", "V5", "V6", "V7"]);
+export const DraftRule = z.enum(["V1", "V2", "V3", "V4", "V5", "V6", "V7", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10"]);
 export type DraftRule = z.infer<typeof DraftRule>;
 
 /** The rules that run on a first message (sequence 1), in order. */
 export const DRAFT_RULES_FIRST_MESSAGE: readonly DraftRule[] = ["V1", "V2", "V3", "V4", "V5", "V6"];
 /** The rules that run on a follow-up (sequence 2), in order: the six plus V7. */
 export const DRAFT_RULES_FOLLOW_UP: readonly DraftRule[] = ["V1", "V2", "V3", "V4", "V5", "V6", "V7"];
+
+/** The rules that run on an ANSWER to a reply (sequence 3, CR-018 phase F4): A1 to A10 (see replies.ts `ANSWER_RULES`). V1 to V7 do not run on an answer: it states no new fact about the company. */
+export const DRAFT_RULES_REPLY: readonly DraftRule[] = ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10"];
 
 export const DRAFT_RULE_TEXT: Record<DraftRule, string> = {
   V1: "Every sentence about the company cites at least one verified fact.",
@@ -167,6 +170,16 @@ export const DRAFT_RULE_TEXT: Record<DraftRule, string> = {
   V5: "No email address is called verified.",
   V6: "No unproven claim about the sender's own results.",
   V7: "A follow-up never claims a reply, a call, a meeting or an agreement that did not happen.",
+  A1: "The only link is the booking link, at most once.",
+  A2: "No price, amount of money, discount or currency.",
+  A3: "No promise, guarantee or free-of-charge claim.",
+  A4: "No words about price, contracts, legal or privacy matters, or about bots.",
+  A5: "It does not claim to be a person or a machine.",
+  A6: "It does not ask for or offer personal details, attachments or another channel.",
+  A7: "It is short: at most 600 characters and six lines.",
+  A8: "Every fact about the product comes from the stored evidence or the offer.",
+  A9: "It does not copy long text from the prospect's reply.",
+  A10: "It is written in English.",
 };
 
 export const DraftRuleFailure = z.object({
@@ -320,6 +333,8 @@ export const DraftView = z.object({
   /** True when the signed-in person requested this draft (the "you" of the self-approval notice). Never a user id. */
   requested_by_you: z.boolean(),
   approved_at: IsoDateTime.nullable(),
+  /** CR-018, optional: who approved this version: a person, or the Autopilot gate (absent in answers written before Autopilot; means a person when `approved_at` is set). Never a user id. */
+  approved_via: z.enum(["person", "autopilot"]).nullable().optional(),
   rejection_reason: z.string().nullable(),
   can: DraftPermissions,
   /** CR-014, optional: absent in answers written before persona scoring existed. */
@@ -330,6 +345,11 @@ export const DraftView = z.object({
   sequence: DraftSequence.optional(),
   /** CR-015 phase D, optional: for a follow-up, the first message it follows (dates, channel and the outcome; no text); null or absent for a first message. */
   follow_up_to: FollowUpOf.nullable().optional(),
+  /**
+   * CR-018 F4, optional: for an answer (sequence 3), the id of the stored reply it answers; null or absent otherwise. The prospect's text is NOT part of this view (a Researcher may read a draft);
+   * the Replies screen (Reviewer and Admin) shows it.
+   */
+  reply_to_id: Id.nullable().optional(),
   created_at: IsoDateTime,
 });
 export type DraftView = z.infer<typeof DraftView>;
@@ -351,7 +371,7 @@ export const DraftQueueItem = z.object({
   flags: z.array(DraftFlag),
   /** CR-014, optional: the persona-score summary of this version (see DraftPersonaSummary). */
   persona: DraftPersonaSummary.nullable().optional(),
-  /** CR-015 phase D, optional: 1 first message, 2 follow-up (absent means 1). The queue shows a follow-up with a "Follow-up" tag. */
+  /** CR-015 phase D, optional: 1 first message, 2 follow-up, 3 answer to a reply (absent means 1). The queue shows a follow-up with a "Follow-up" tag and an answer with a "Reply" tag. */
   sequence: DraftSequence.optional(),
   waiting_since: IsoDateTime,
 });
@@ -375,6 +395,8 @@ export const DraftHistoryItem = z.object({
   state: DraftState,
   /** CR-015 phase D, optional: 1 first message, 2 follow-up (absent means 1). Versions count per sequence. */
   sequence: DraftSequence.optional(),
+  /** CR-018, optional: who approved this version (a person or the Autopilot gate); absent before Autopilot. Never a user id. */
+  approved_via: z.enum(["person", "autopilot"]).nullable().optional(),
   created_at: IsoDateTime,
 });
 export type DraftHistoryItem = z.infer<typeof DraftHistoryItem>;

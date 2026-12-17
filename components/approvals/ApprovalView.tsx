@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ChevronLeft, ChevronRight, Globe, Layers } from "lucide-react";
+import { AUTOPILOT_RELEASED_NOTE } from "@/lib/contracts/autopilot";
 import type { DraftHistoryItem, DraftView } from "@/lib/contracts/draft";
 import type { OutreachChannel, OutreachMessageView } from "@/lib/contracts/outreach";
 import { draftsApi } from "@/lib/ui/api-m5";
@@ -32,7 +33,8 @@ import {
   type ActiveLink,
   type ShortcutAction,
 } from "@/lib/ui/approvals";
-import { chainOf, draftTitle, isFollowUp, newestVersionOf, sequenceOf } from "@/lib/ui/followup";
+import { releasedByAutopilot } from "@/lib/ui/autopilot";
+import { chainOf, draftTitle, isFollowUp, isReply, newestVersionOf, sequenceOf } from "@/lib/ui/followup";
 import { can } from "@/lib/ui/permissions";
 import { Banner } from "@/components/companies/Banner";
 import { Btn } from "@/components/companies/Btn";
@@ -45,11 +47,13 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ErrorBox } from "@/components/ui/ErrorBox";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SkeletonBlock, SkeletonCard } from "@/components/icp/parts";
+import { AutopilotBadge } from "@/components/autopilot/parts";
+import { LinkedinSendCard } from "@/components/linkedin/LinkedinSendCard";
 import { OutreachCard } from "@/components/outreach/OutreachCard";
 import { DecisionPanel, type Busy } from "./DecisionPanel";
 import { EditForm } from "./EditForm";
 import { EvidenceColumn } from "./EvidenceColumn";
-import { FollowUpChecks, FollowUpNote } from "./FollowUpParts";
+import { FollowUpChecks, FollowUpNote, ReplyChecks, ReplyNote } from "./FollowUpParts";
 import { Message } from "./Message";
 import { personaPanelApplies } from "./persona-model";
 import { PersonaSection } from "./PersonaPanel";
@@ -388,7 +392,8 @@ export function ApprovalView({ id }: { id: string }) {
             </h1>
             <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2">
               <StatusBadge status={view.state} />
-              <Chip tone="neutral" icon={Layers} label={`Version ${view.version}`} description={newest !== null && view.version < newest ? `An older version. Version ${newest} is the newest.` : isFollowUp(view) ? "The newest version of this follow-up." : "The newest version of this company's draft."} />
+              {releasedByAutopilot(view) ? <AutopilotBadge /> : null}
+              <Chip tone="neutral" icon={Layers} label={`Version ${view.version}`} description={newest !== null && view.version < newest ? `An older version. Version ${newest} is the newest.` : isFollowUp(view) ? "The newest version of this follow-up." : isReply(view) ? "The newest version of this answer." : "The newest version of this company's draft."} />
               <span className="inline-flex items-center gap-1.5 text-sm text-ink-muted [overflow-wrap:anywhere]">
                 <Globe aria-hidden className="size-4 shrink-0" />
                 {view.domain}
@@ -438,7 +443,14 @@ export function ApprovalView({ id }: { id: string }) {
             {note.text}
           </Banner>
         ) : null}
+        {releasedByAutopilot(view) ? (
+          <Banner tone="info">
+            {AUTOPILOT_RELEASED_NOTE}
+          </Banner>
+        ) : null}
         {isFollowUp(view) ? <FollowUpNote of={view.follow_up_to} /> : null}
+        {/* CR-018 F4: an answer to a reply says so and points to the Replies page. The reply's own text is never drawn on a draft view. */}
+        {isReply(view) ? <ReplyNote /> : null}
         {warnings.map((w) => (
           <Banner key={w.warning} tone={w.tone} title={w.title}>
             {w.text}
@@ -490,9 +502,12 @@ export function ApprovalView({ id }: { id: string }) {
 
             {/* CR-015 phase D: a follow-up that passed shows the rules it passed (V1 to V7). A first message shows no such card. */}
             {!editing && isFollowUp(view) && view.validation?.passed ? <FollowUpChecks /> : null}
+            {/* CR-018 F4: an answer that passed shows the rules it passed (A1 to A10). */}
+            {!editing && isReply(view) && view.validation?.passed ? <ReplyChecks /> : null}
 
             {/* CR-014: advice for the person who decides, placed with the message. It is not an input to anything below: nothing that draws or gates a decision button reads `persona` (a test checks this). */}
-            {editing || !personaPanelApplies(view.state, view.persona) ? null : <PersonaSection draftId={view.id} company={view.company_name} draftState={view.state} companyId={view.company_id} version={view.version} isNewest={newest === null || view.version >= newest} roles={roles} followUpOutreachId={view.follow_up_to?.outreach_id} />}
+            {/* CR-018 F4: an answer has no reader score (the reader score is for a first message and a follow-up), so the panel is never drawn for it. */}
+            {editing || isReply(view) || !personaPanelApplies(view.state, view.persona) ? null : <PersonaSection draftId={view.id} company={view.company_name} draftState={view.state} companyId={view.company_id} version={view.version} isNewest={newest === null || view.version >= newest} roles={roles} followUpOutreachId={view.follow_up_to?.outreach_id} />}
 
             {editing ? null : (
               <BentoCard title="Your decision" bodyClassName="gap-3.5">
@@ -529,6 +544,9 @@ export function ApprovalView({ id }: { id: string }) {
               </BentoCard>
             )}
 
+            {/* CR-016 phase E2: "Send with the LinkedIn companion" for an approved draft (Reviewer and Admin; a Researcher sees nothing here). */}
+            {editing ? null : <LinkedinSendCard draft={view} roles={roles} />}
+
             {editing ? null : <OutreachCard view={view} roles={roles} lastCopied={lastCopied} onChanged={outreachChanged} onStale={outreachStale} />}
 
             <BentoCard title="Footer reminder" tone="sunken" bodyClassName="gap-2">
@@ -549,7 +567,7 @@ export function ApprovalView({ id }: { id: string }) {
             >
               <EvidenceColumn groups={groups} litSources={lit.sources} onActive={setActive} />
             </BentoCard>
-            <Versions versions={chainOf(versions, sequenceOf(view))} currentId={view.id} followUp={isFollowUp(view)} />
+            <Versions versions={chainOf(versions, sequenceOf(view))} currentId={view.id} followUp={isFollowUp(view)} reply={isReply(view)} />
             <Shortcuts />
           </BentoCell>
         </BentoGrid>

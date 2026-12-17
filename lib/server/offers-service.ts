@@ -25,6 +25,7 @@ import {
   type OfferRow,
 } from "@/lib/domain/offers";
 import type { IcpVersion } from "@/lib/contracts";
+import type { ActingContext } from "./actor";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
@@ -37,7 +38,7 @@ const WAITING = "Waiting for the AI. In development, ask Claude Code to process 
 /** The answer was not usable (shape or guarantee rules). In development the reason goes back to Claude Code; in production it is an INTERNAL error. */
 class OffersRejected extends Error {}
 
-async function currentIcp(ctx: SessionContext): Promise<{ current: IcpVersion | null; versions: IcpVersion[] }> {
+async function currentIcp(ctx: ActingContext): Promise<{ current: IcpVersion | null; versions: IcpVersion[] }> {
   const { store } = await getDeps();
   const state = toIcpState(await store.listIcpVersions(ctx.org.id));
   return { current: state.current, versions: state.versions };
@@ -348,7 +349,7 @@ export async function selectOffer(ctx: SessionContext, input: SelectOfferInput):
  * The gate lead discovery (M4b) calls: the selected offer of the CURRENT ICP version with the ICP's criteria, qualification and profile.
  * Throws 409 CONFLICT "Choose an offer first" when no offer is selected for the current version (or the selected one was regenerated away).
  */
-export async function requireSelectedOffer(ctx: SessionContext): Promise<LeadGenContext> {
+export async function requireSelectedOffer(ctx: ActingContext): Promise<LeadGenContext> {
   const { store } = await getDeps();
   const choose = (): ApiError => new ApiError("CONFLICT", CHOOSE_FIRST);
   const { current } = await currentIcp(ctx);

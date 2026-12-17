@@ -26,6 +26,11 @@ import { createDraftMethods } from "./draft-store";
 import { createPersonaMethods } from "./persona-store";
 import { createOutreachMethods } from "./outreach-store";
 import { createCampaignMethods } from "./campaign-store";
+import { createLinkedinMethods } from "./linkedin-store";
+import { autopilotActive } from "./actor";
+import { createAutopilotMethods } from "./autopilot-store";
+import { createReplyMethods } from "./reply-store";
+import { createUsageMethods } from "./usage-store";
 import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4bStore, M4dStore, MentionsStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
@@ -35,6 +40,10 @@ function env(name: string): string {
 }
 
 async function userClient(): Promise<SupabaseClient> {
+  // CR-018: while the Autopilot acts there is NO signed-in person and so no session to read (the database would answer 42501 to the anonymous role). The system acts with the service role instead.
+  // This is safe only because every method that calls `userClient` also filters by the verified organization id itself (checked for each of them: ERR-CO-025), so the missing row-level policy is not
+  // what keeps one organization's rows from another. A new method that reads through this client MUST keep filtering by the organization id.
+  if (autopilotActive()) return serviceClient();
   const jar = await cookies();
   return createServerClient(env("NEXT_PUBLIC_SUPABASE_URL"), env("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"), {
     cookies: {
@@ -151,7 +160,7 @@ async function insertChildren(db: SupabaseClient, orgId: string, items: NewCompa
 }
 
 const LIST_TABLE = { suppression: "suppression_entries", clients: "client_entries" } as const;
-const OTHER_ORG_TABLE = { company: "companies", import: "import_jobs", suppression: "suppression_entries", client: "client_entries", run: "research_runs", offer: "offers", discovery_run: "discovery_runs", draft: "drafts", outreach: "outreach_messages", campaign: "campaigns" } as const;
+const OTHER_ORG_TABLE = { company: "companies", import: "import_jobs", suppression: "suppression_entries", client: "client_entries", run: "research_runs", offer: "offers", discovery_run: "discovery_runs", draft: "drafts", outreach: "outreach_messages", campaign: "campaigns", linkedin_contact: "outreach_contacts", linkedin_task: "linkedin_tasks", companion_device: "companion_devices", reply: "replies" } as const;
 
 /** PostgREST `or()` filter values: drop characters that would change the filter's meaning. */
 function safeSearch(q: string): string {
@@ -1018,6 +1027,17 @@ export function createStore(): Store {
       return (data ?? []).map(icpRowOf);
     },
 
+    /** Service role scoped by the verified organization id (ERR-CO-025): for a caller with no signed-in person (the companion's device token). Read only; the filter below is what keeps one organization's rows from another. */
+    async listIcpVersionsForServer(orgId): Promise<IcpRow[]> {
+      const { data, error } = await serviceClient()
+        .from("icp_versions")
+        .select(ICP_COLUMNS)
+        .eq("org_id", orgId)
+        .order("version", { ascending: false });
+      if (error) fail("listIcpVersionsForServer", error);
+      return (data ?? []).map(icpRowOf);
+    },
+
     /** Service role scoped by the verified organization id (ERR-CO-025): the new CR-007 columns are written by the server only. */
     async insertIcpVersion(orgId, version, criteria, createdBy, extra?: IcpInsertExtra): Promise<InsertIcpResult> {
       const { data, error } = await serviceClient()
@@ -1057,6 +1077,10 @@ export function createStore(): Store {
     ...createPersonaMethods({ db: serviceClient, fail }), // CR-014 persona scores (persona-store.ts): service role, filtered by the verified organization id
     ...createOutreachMethods({ db: serviceClient, fail, fetchAll }), // CR-015 outreach messages (outreach-store.ts): service role, filtered by the verified organization id
     ...createCampaignMethods({ db: serviceClient, fail, fetchAll }), // CR-015 phase C campaigns (campaign-store.ts): service role, filtered by the verified organization id
+    ...createLinkedinMethods({ db: serviceClient, fail, fetchAll }), // CR-016 phase E1 LinkedIn companion (linkedin-store.ts): service role, filtered by the verified organization id
+    ...createReplyMethods({ db: serviceClient, fail, fetchAll }), // CR-018 phases F3/F4 replies (reply-store.ts): service role, filtered by the verified organization id
+    ...createUsageMethods({ db: serviceClient, fail }), // Milestone 6 caps and usage (usage-store.ts): service role, filtered by the verified organization id
+    ...createAutopilotMethods({ db: serviceClient, fail, fetchAll }), // CR-018 phase F1 Autopilot (autopilot-store.ts): service role, filtered by the verified organization id
 
     async audit(event: AuditEvent) {
       try {

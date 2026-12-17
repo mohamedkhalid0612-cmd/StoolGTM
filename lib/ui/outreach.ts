@@ -69,6 +69,23 @@ export const OUTCOME_INFO: Record<OutcomeChoice, OutcomeInfo> = {
   BOUNCED: { label: OUTREACH_OUTCOME_LABEL.BOUNCED, description: "The message came back and was not delivered.", tone: "warning" },
 };
 
+/**
+ * CR-018 phases F3 and F4: who set the outcome. `outcome_source` is "autopilot" when the system set it after it read the prospect's reply, "person" (or absent) when a person did. The words
+ * say so next to the outcome; a meeting the system saw confirmed reads with its own longer words. The outcome's meaning does not change: only who recorded it.
+ */
+export const RECORDED_BY_AUTOPILOT_LABEL = "Recorded by Autopilot";
+export const RECORDED_BY_AUTOPILOT_DESCRIPTION = "The system recorded this after it read the reply in LinkedIn. A person can still change it.";
+export const MEETING_BY_AUTOPILOT_LABEL = "Meeting booked (Autopilot saw the confirmation)";
+
+/** True when the system, not a person, recorded the outcome that is set. */
+export const recordedByAutopilot = (m: Pick<OutreachMessageView, "outcome"> & { outcome_source?: OutreachMessageView["outcome_source"] }): boolean => m.outcome !== null && m.outcome_source === "autopilot";
+
+/** The words of the outcome chip: the label of the outcome, or the longer words for a meeting the system saw confirmed. */
+export function outcomeLabelFor(outcome: OutreachOutcome | null, source: OutreachMessageView["outcome_source"]): string {
+  if (outcome === "MEETING" && source === "autopilot") return MEETING_BY_AUTOPILOT_LABEL;
+  return OUTCOME_INFO[toChoice(outcome)].label;
+}
+
 /** The plain word for the outcome, "None yet" when there is none. */
 export function outcomeWords(outcome: OutreachOutcome | null): string {
   return outcome === null ? "None yet" : OUTREACH_OUTCOME_LABEL[outcome];

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { NEEDS_PERSON_CODES, type NeedsPersonCode } from "@/lib/contracts/linkedin";
 import { NotificationItem } from "@/lib/contracts/notifications";
 import {
   describeNotification,
@@ -12,6 +13,7 @@ import {
   type NotificationState,
   type PollerEnv,
 } from "./shell-notifications";
+import { NEEDS_PERSON_WORDS } from "./linkedin";
 
 const NOW = new Date("2026-12-08T12:00:00.000Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
@@ -195,6 +197,78 @@ describe("each event becomes a sentence, a grey line and a link (the API sends f
 
   it("the bell's words: 'Notifications, 3 unread' comes from the unread label", () => {
     expect(unreadLabel(3)).toBe("3 unread");
+  });
+});
+
+describe("the LinkedIn companion in the bell (CR-016 phase E2)", () => {
+  const stopped = (code: NeedsPersonCode, extra: Record<string, unknown> = {}) =>
+    base(21, "linkedin_needs_person", ago(12 * MIN), { company: { id: "c21", name: "Brightfield Packaging" }, task_id: uuid(21), task_kind: "MESSAGE", code, ...extra });
+  const accepted = (extra: Record<string, unknown> = {}) => base(22, "linkedin_connection_accepted", ago(2 * HOUR), { company: { id: "c22", name: "Marlow Dairy" }, contact_id: uuid(22), ...extra });
+
+  it("a stopped task names the company and says a person is needed, with the reason for the code and when", () => {
+    const v = describeNotification(stopped("LOGIN_NEEDED"), NOW);
+    expect(v.sentence).toBe("The LinkedIn companion stopped at Brightfield Packaging: a person is needed");
+    expect(v.parts[1]).toEqual({ text: "Brightfield Packaging", strong: true });
+    expect(v.detail).toBe(`${NEEDS_PERSON_WORDS.LOGIN_NEEDED.bell} · 12 min ago`);
+    expect(v.icon).toBe("linkedin_needs_person");
+    expect(v.unread).toBe(true);
+  });
+
+  it("it links to the finished tasks of the queue, never to a person", () => {
+    const v = describeNotification(stopped("CHALLENGE_SHOWN"), NOW);
+    expect(v.href).toBe("/linkedin?state=finished");
+  });
+
+  it("every code has its own words in the bell, and a delivery that is not certain says so", () => {
+    const seen = new Set<string>();
+    for (const code of NEEDS_PERSON_CODES) {
+      const v = describeNotification(stopped(code), NOW);
+      expect(NotificationItem.safeParse(stopped(code)).success, code).toBe(true);
+      expect(v.detail, code).toContain(NEEDS_PERSON_WORDS[code].bell);
+      seen.add(v.detail);
+    }
+    expect(seen.size).toBe(NEEDS_PERSON_CODES.length);
+    expect(describeNotification(stopped("DELIVERY_UNKNOWN"), NOW).detail).toMatch(/may or may not|not sure|unknown|cannot tell/i);
+  });
+
+  it("an accepted request names the company only and links to the contacts of that company", () => {
+    const v = describeNotification(accepted(), NOW);
+    expect(v.sentence).toBe("A contact accepted your request at Marlow Dairy");
+    expect(v.parts[1]).toEqual({ text: "Marlow Dairy", strong: true });
+    expect(v.detail).toBe("2 h ago");
+    expect(v.icon).toBe("linkedin_accepted");
+    expect(v.href).toBe("/companies/c22#linkedin-contacts");
+  });
+
+  it("no name of a person and no profile link is in the words (every role reads the bell)", () => {
+    for (const item of [stopped("LOGIN_NEEDED"), accepted()]) {
+      const v = describeNotification(item, NOW);
+      expect(JSON.stringify(v)).not.toMatch(/https?:|linkedin\.com|@/);
+    }
+    // the contract has no field for a contact's name or link, so the item cannot carry one
+    expect(NotificationItem.safeParse(accepted({ contact_name: "Maya Okafor" })).success).toBe(true); // unknown keys are dropped, not shown
+    expect(JSON.stringify(describeNotification(accepted({ contact_name: "Maya Okafor" }), NOW))).not.toContain("Maya");
+  });
+
+  it("the company name is plain text: a name that looks like markup stays in the text and out of the link", () => {
+    const name = "<img src=x onerror=alert(1)>";
+    for (const item of [stopped("LOGIN_NEEDED", { company: { id: "c21", name } }), accepted({ company: { id: "c22", name } })]) {
+      const v = describeNotification(item, NOW);
+      expect(v.parts[1]).toEqual({ text: name, strong: true });
+      expect(v.href).not.toContain("img");
+    }
+  });
+
+  it("the key must end with the id of the task or of the contact", () => {
+    expect(NotificationItem.safeParse(stopped("LOGIN_NEEDED", { task_id: uuid(99) })).success).toBe(false);
+    expect(NotificationItem.safeParse(accepted({ contact_id: uuid(99) })).success).toBe(false);
+  });
+
+  it("the new words have no em dash or en dash", () => {
+    for (const item of [...NEEDS_PERSON_CODES.map((c) => stopped(c)), accepted()]) {
+      const v = describeNotification(item, NOW);
+      expect(`${v.sentence} ${v.detail}`).not.toMatch(/[\u2014\u2013]/);
+    }
   });
 });
 

@@ -6,7 +6,7 @@
 import type { LatestRun, RunDetail, RunSummary } from "@/lib/contracts";
 import { MAX_RUN_ATTEMPTS } from "@/lib/contracts";
 import { blockedMessage, blockedStatusOf, isActiveRunStatus, toRunDetail, toRunSummary, usagePeriod } from "@/lib/domain/run";
-import type { SessionContext } from "./auth";
+import { uid, type ActingContext } from "./actor";
 import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
 import { resolveRunDispatcher } from "./run-dispatch";
@@ -22,24 +22,24 @@ export interface StartResult {
 }
 
 /** The company of the caller's organization, or 404 (another organization's company is audited as CROSS_ORG_ACCESS_DENIED). */
-export async function loadCompany(ctx: SessionContext, store: Store, id: string) {
+export async function loadCompany(ctx: ActingContext, store: Store, id: string) {
   if (!UUID.test(id)) throw notFound();
   const company = await store.getRunCompany(ctx.org.id, id);
   if (!company) {
     if (await store.existsInOtherOrg("company", id, ctx.org.id)) {
-      await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "company", targetId: id });
+      await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "CROSS_ORG_ACCESS_DENIED", targetType: "company", targetId: id });
     }
     throw notFound();
   }
   return company;
 }
 
-async function loadRun(ctx: SessionContext, store: Store, id: string) {
+async function loadRun(ctx: ActingContext, store: Store, id: string) {
   if (!UUID.test(id)) throw notFound();
   const run = await store.getRun(ctx.org.id, id);
   if (!run) {
     if (await store.existsInOtherOrg("run", id, ctx.org.id)) {
-      await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "research_run", targetId: id });
+      await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "CROSS_ORG_ACCESS_DENIED", targetType: "research_run", targetId: id });
     }
     throw notFound();
   }
@@ -47,7 +47,7 @@ async function loadRun(ctx: SessionContext, store: Store, id: string) {
 }
 
 /** Hands a queued run over. A failure leaves nothing stuck: the run is cancelled, the company gets its status back. */
-async function dispatchOrUndo(ctx: SessionContext, store: Store, runId: string, companyId: string, previous: Parameters<Store["setCompanyStatus"]>[2]): Promise<void> {
+async function dispatchOrUndo(ctx: ActingContext, store: Store, runId: string, companyId: string, previous: Parameters<Store["setCompanyStatus"]>[2]): Promise<void> {
   try {
     await resolveRunDispatcher(store).dispatch({ orgId: ctx.org.id, runId });
   } catch (e) {
@@ -59,7 +59,7 @@ async function dispatchOrUndo(ctx: SessionContext, store: Store, runId: string, 
 }
 
 /** POST /api/companies/[id]/research (admin, researcher). The rules run in this order; the first one that stops wins. */
-export async function startResearch(ctx: SessionContext, companyId: string): Promise<StartResult> {
+export async function startResearch(ctx: ActingContext, companyId: string): Promise<StartResult> {
   const { store } = await getDeps();
   const org = ctx.org.id;
 
@@ -69,7 +69,7 @@ export async function startResearch(ctx: SessionContext, companyId: string): Pro
   // 2. A COMPLETE ICP must exist (AC02, FR-ICP-4, CR-007): `latestIcp` reads the latest complete version only, so an incomplete draft never starts research.
   const icp = await store.latestIcp(org);
   if (!icp) {
-    await store.audit({ orgId: org, actor: ctx.user.id, action: "RESEARCH_REFUSED_NO_ICP", targetType: "company", targetId: company.id });
+    await store.audit({ orgId: org, actor: uid(ctx), action: "RESEARCH_REFUSED_NO_ICP", targetType: "company", targetId: company.id });
     const hasDraft = (await store.listIcpVersions(org)).length > 0;
     throw new ApiError("CONFLICT", hasDraft ? "Finish your ICP first: add a customer industry and a country" : "Set up an ICP first");
   }
@@ -77,14 +77,14 @@ export async function startResearch(ctx: SessionContext, companyId: string): Pro
   // 3. Gates: suppressed, existing client, duplicate, on hold. Nothing is fetched (AC09, AC19).
   const blocked = blockedStatusOf(company.status);
   if (blocked) {
-    await store.audit({ orgId: org, actor: ctx.user.id, action: "RESEARCH_REFUSED_BLOCKED", targetType: "company", targetId: company.id, details: { blocked } });
+    await store.audit({ orgId: org, actor: uid(ctx), action: "RESEARCH_REFUSED_BLOCKED", targetType: "company", targetId: company.id, details: { blocked } });
     throw new ApiError("CONFLICT", blockedMessage(blocked));
   }
 
   // 4. An active run is returned, never a second one (FR-DUP-5, AC08).
   const active = await store.getActiveRun(org, company.id);
   if (active) {
-    await store.audit({ orgId: org, actor: ctx.user.id, action: "RUN_ALREADY_ACTIVE", targetType: "research_run", targetId: active.id, details: { company_id: company.id } });
+    await store.audit({ orgId: org, actor: uid(ctx), action: "RUN_ALREADY_ACTIVE", targetType: "research_run", targetId: active.id, details: { company_id: company.id } });
     return { httpStatus: 200, run: toRunSummary(active) };
   }
 
@@ -94,7 +94,7 @@ export async function startResearch(ctx: SessionContext, companyId: string): Pro
   const used = await store.getUsage(org, period, "research_runs");
   if (used >= caps.research_runs_per_month) {
     await store.setCompanyStatus(org, company.id, "CAP_REACHED");
-    await store.audit({ orgId: org, actor: ctx.user.id, action: "CAP_REACHED", targetType: "company", targetId: company.id, details: { cap: caps.research_runs_per_month, used } });
+    await store.audit({ orgId: org, actor: uid(ctx), action: "CAP_REACHED", targetType: "company", targetId: company.id, details: { cap: caps.research_runs_per_month, used } });
     throw new ApiError("CONFLICT", "Your monthly research limit has been reached. It resets next month.");
   }
 
@@ -104,18 +104,18 @@ export async function startResearch(ctx: SessionContext, companyId: string): Pro
     // A concurrent start won the one-active-run index: return that run.
     const winner = await store.getActiveRun(org, company.id);
     if (!winner) throw new ApiError("CONFLICT", "Research could not be started. Please try again.");
-    await store.audit({ orgId: org, actor: ctx.user.id, action: "RUN_ALREADY_ACTIVE", targetType: "research_run", targetId: winner.id, details: { company_id: company.id } });
+    await store.audit({ orgId: org, actor: uid(ctx), action: "RUN_ALREADY_ACTIVE", targetType: "research_run", targetId: winner.id, details: { company_id: company.id } });
     return { httpStatus: 200, run: toRunSummary(winner) };
   }
   await store.incrementUsage(org, period, "research_runs");
   await store.setCompanyStatus(org, company.id, "QUEUED");
-  await store.audit({ orgId: org, actor: ctx.user.id, action: "RESEARCH_STARTED", targetType: "research_run", targetId: inserted.run.id, details: { company_id: company.id, icp_version: icp.version } });
+  await store.audit({ orgId: org, actor: uid(ctx), action: "RESEARCH_STARTED", targetType: "research_run", targetId: inserted.run.id, details: { company_id: company.id, icp_version: icp.version } });
   await dispatchOrUndo(ctx, store, inserted.run.id, company.id, company.status);
   return { httpStatus: 202, run: toRunSummary(inserted.run) };
 }
 
 /** GET /api/companies/[id]/research (all roles): the latest run with its log, or `{ run: null }`. */
-export async function getLatestRun(ctx: SessionContext, companyId: string): Promise<LatestRun> {
+export async function getLatestRun(ctx: ActingContext, companyId: string): Promise<LatestRun> {
   const { store } = await getDeps();
   const company = await loadCompany(ctx, store, companyId);
   const run = await store.getLatestRun(ctx.org.id, company.id);
@@ -124,7 +124,7 @@ export async function getLatestRun(ctx: SessionContext, companyId: string): Prom
 }
 
 /** GET /api/runs/[id] (all roles). */
-export async function getRunDetail(ctx: SessionContext, runId: string): Promise<RunDetail> {
+export async function getRunDetail(ctx: ActingContext, runId: string): Promise<RunDetail> {
   const { store } = await getDeps();
   const run = await loadRun(ctx, store, runId);
   return toRunDetail(run, await store.listRunLog(ctx.org.id, run.id, LOG_LIMIT));
@@ -134,7 +134,7 @@ export async function getRunDetail(ctx: SessionContext, runId: string): Promise<
  * POST /api/runs/[id]/cancel (admin, researcher). A QUEUED run becomes CANCELLED at once; a running run gets
  * `cancel_requested` and stops before its next page read, keeping what it found (FR-CAP-4, AC33). Asking twice is fine.
  */
-export async function cancelRun(ctx: SessionContext, runId: string): Promise<RunSummary> {
+export async function cancelRun(ctx: ActingContext, runId: string): Promise<RunSummary> {
   const { store } = await getDeps();
   const run = await loadRun(ctx, store, runId);
   if (!isActiveRunStatus(run.status)) throw new ApiError("CONFLICT", "This research run has already finished.");
@@ -147,13 +147,13 @@ export async function cancelRun(ctx: SessionContext, runId: string): Promise<Run
   } else if (!(await store.requestRunCancel(ctx.org.id, run.id))) {
     throw new ApiError("CONFLICT", "This research run has already finished.");
   }
-  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "RUN_CANCELLED", targetType: "research_run", targetId: run.id, details: { company_id: run.company_id, when } });
+  await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "RUN_CANCELLED", targetType: "research_run", targetId: run.id, details: { company_id: run.company_id, when } });
   const fresh = await store.getRun(ctx.org.id, run.id);
   return toRunSummary(fresh ?? run);
 }
 
 /** POST /api/runs/[id]/retry (admin, researcher). Only a FAILED run with fewer than 3 attempts; the gates are checked again. */
-export async function retryRun(ctx: SessionContext, runId: string): Promise<RunSummary> {
+export async function retryRun(ctx: ActingContext, runId: string): Promise<RunSummary> {
   const { store } = await getDeps();
   const run = await loadRun(ctx, store, runId);
   if (run.status !== "FAILED") throw new ApiError("CONFLICT", "Only a research run that failed can be tried again.");
@@ -163,7 +163,7 @@ export async function retryRun(ctx: SessionContext, runId: string): Promise<RunS
   if (!company) throw notFound();
   const blocked = blockedStatusOf(company.status);
   if (blocked) {
-    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "RESEARCH_REFUSED_BLOCKED", targetType: "company", targetId: company.id, details: { blocked, retry: true } });
+    await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "RESEARCH_REFUSED_BLOCKED", targetType: "company", targetId: company.id, details: { blocked, retry: true } });
     throw new ApiError("CONFLICT", blockedMessage(blocked));
   }
 
@@ -171,7 +171,7 @@ export async function retryRun(ctx: SessionContext, runId: string): Promise<RunS
   if (res === "active_exists") throw new ApiError("CONFLICT", "This company already has a research run in progress.");
   if (res === "not_failed") throw new ApiError("CONFLICT", "Only a research run that failed can be tried again.");
   await store.setCompanyStatus(ctx.org.id, company.id, "QUEUED");
-  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "RUN_RETRIED", targetType: "research_run", targetId: run.id, details: { company_id: company.id, attempts: run.attempts } });
+  await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "RUN_RETRIED", targetType: "research_run", targetId: run.id, details: { company_id: company.id, attempts: run.attempts } });
   await dispatchOrUndo(ctx, store, run.id, company.id, "FAILED");
   const fresh = await store.getRun(ctx.org.id, run.id);
   return toRunSummary(fresh ?? { ...run, status: "QUEUED" });

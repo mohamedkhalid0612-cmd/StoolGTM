@@ -2,8 +2,11 @@
 
 import { useEffect, useId, useRef } from "react";
 import Link from "next/link";
-import { LoaderCircle, LogOut, X } from "lucide-react";
+import { Bot, LoaderCircle, LogOut, MessageSquareReply, MonitorSmartphone, X } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
+import { AUTOPILOT_HREF } from "@/lib/ui/autopilot";
+import { LINKEDIN_SETTINGS_HREF } from "@/lib/ui/linkedin";
+import { canSeeReplies, REPLIES_HREF, REPLIES_LINK_LABEL } from "@/lib/ui/replies";
 import { Wordmark } from "./Wordmark";
 import { isActive, roleWords, type NavItem } from "./nav";
 
@@ -107,6 +110,32 @@ export function MenuSheet({
             <p className="text-ink-muted">{email}</p>
             <p className="text-ink-muted">Roles: {roleWords(roles).join(", ")}</p>
           </div>
+          <Link
+            href={LINKEDIN_SETTINGS_HREF}
+            onClick={onClose}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-line bg-surface px-5 text-sm font-semibold text-ink no-underline hover:border-line-strong"
+          >
+            <MonitorSmartphone aria-hidden className="size-4" />
+            LinkedIn companion settings
+          </Link>
+          <Link
+            href={AUTOPILOT_HREF}
+            onClick={onClose}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-line bg-surface px-5 text-sm font-semibold text-ink no-underline hover:border-line-strong"
+          >
+            <Bot aria-hidden className="size-4" />
+            Autopilot
+          </Link>
+          {canSeeReplies(roles) ? (
+            <Link
+              href={REPLIES_HREF}
+              onClick={onClose}
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-line bg-surface px-5 text-sm font-semibold text-ink no-underline hover:border-line-strong"
+            >
+              <MessageSquareReply aria-hidden className="size-4" />
+              {REPLIES_LINK_LABEL}
+            </Link>
+          ) : null}
           <button
             type="button"
             onClick={onSignOut}

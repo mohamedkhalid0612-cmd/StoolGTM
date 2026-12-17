@@ -29,7 +29,7 @@ export function CompanyOutreachItem({ message, onSaved }: { message: OutreachMes
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
-        <OutcomeChip outcome={message.outcome} />
+        <OutcomeChip outcome={message.outcome} source={message.outcome_source} />
         {message.follow_up_due ? <DueChip /> : null}
         {message.company_note ? <NoteChip note={message.company_note} /> : null}
       </div>

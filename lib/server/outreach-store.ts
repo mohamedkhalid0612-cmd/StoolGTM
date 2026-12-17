@@ -10,7 +10,7 @@
  * The Home numbers are counted here from the table (`countersOf`, one rule shared with the in-memory half), never from the audit log (CR-012 decision 3).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { OUTREACH_CHANNELS, OUTREACH_OUTCOMES, type OutreachFilter, type OutreachOutcome } from "@/lib/contracts";
+import { OUTREACH_CHANNELS, OUTREACH_OUTCOMES, OUTREACH_SOURCES, type OutreachFilter, type OutreachOutcome } from "@/lib/contracts";
 import { compareNewestFirst, countersOf, countsOf, matchesFilter, type NewOutreach, type OutreachCounters, type OutreachCounts, type OutreachPatch, type OutreachRow } from "@/lib/domain/outreach";
 import type { FakeStore } from "./fake-store";
 
@@ -46,7 +46,7 @@ export interface OutreachStore {
   outreachCounters(orgId: string, today: string): Promise<OutreachCounters>;
 }
 
-const OUTREACH_COLUMNS = "id, draft_id, company_id, channel, sent_on, sent_by, outcome, outcome_at, outcome_by, follow_up_on, campaign_id, created_at";
+const OUTREACH_COLUMNS = "id, draft_id, company_id, channel, sent_on, sent_by, outcome, outcome_at, outcome_by, outcome_source, follow_up_on, campaign_id, source, created_at";
 
 const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
@@ -64,8 +64,11 @@ export function outreachRowOf(r: Record<string, unknown>): OutreachRow {
     outcome,
     outcome_at: text(r.outcome_at),
     outcome_by: text(r.outcome_by),
+    outcome_source: r.outcome_source === "person" || r.outcome_source === "autopilot" ? r.outcome_source : null,
     follow_up_on: text(r.follow_up_on),
     campaign_id: text(r.campaign_id),
+    // a row written before CR-016 has no source: a person recorded it
+    source: (OUTREACH_SOURCES as readonly unknown[]).includes(r.source) ? (r.source as OutreachRow["source"]) : "person",
     created_at: r.created_at as string,
   };
 }
@@ -106,6 +109,7 @@ export function createOutreachMethods({ db, fail, fetchAll }: SupabaseDeps): Out
           sent_by: m.sent_by,
           follow_up_on: m.follow_up_on,
           campaign_id: m.campaign_id ?? null,
+          source: m.source ?? "person",
         })
         .select(OUTREACH_COLUMNS)
         .single();
@@ -195,8 +199,10 @@ export function createFakeOutreachMethods(store: FakeStore): OutreachStore {
         outcome: null,
         outcome_at: null,
         outcome_by: null,
+        outcome_source: null,
         follow_up_on: m.follow_up_on,
         campaign_id: m.campaign_id ?? null,
+        source: m.source ?? "person",
         created_at: store.outreachClock(),
       };
       store.outreachMessages.push(row);

@@ -24,3 +24,8 @@ export * from "./outreach";
 export * from "./campaign";
 export * from "./followup";
 export * from "./linkedin";
+export * from "./autopilot";
+export * from "./people";
+export * from "./replies";
+export * from "./meetings";
+export * from "./governance";

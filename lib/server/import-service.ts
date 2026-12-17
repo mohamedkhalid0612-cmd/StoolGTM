@@ -11,6 +11,7 @@
 import type { CreateImportInput, ImportCounts, ImportDetail, ImportList, ImportRow, ImportSummary, ManualCompanyInput, ManualCompanyResult } from "@/lib/contracts";
 import { GateContext, evaluateGates } from "@/lib/domain/gates";
 import { CsvFileError, parseCsv, validateRow, type RawRow } from "@/lib/domain/import-rows";
+import { uid, type ActingContext } from "./actor";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
@@ -42,7 +43,7 @@ export function countRows(rows: readonly { result: ImportRow["result"] }[]): Imp
 }
 
 /** Decides every row (validation, then gates) against a snapshot, then writes the companies. Returns the rows in order. */
-export async function decideAndStore(store: Store, ctx: SessionContext, inputs: { raw: RawRow; problem?: string }[]): Promise<ImportRow[]> {
+export async function decideAndStore(store: Store, ctx: ActingContext, inputs: { raw: RawRow; problem?: string }[]): Promise<ImportRow[]> {
   const orgId = ctx.org.id;
   const snap = await store.loadGateSnapshot(orgId);
   const gates = new GateContext({
@@ -83,7 +84,7 @@ export async function decideAndStore(store: Store, ctx: SessionContext, inputs: 
       possibleDuplicateOf: d.possibleDuplicateOfId ?? null,
       notes: v.row.notes,
       contact: hasContact ? { role: v.row.contactRole, email: emailOk ? v.row.contactEmail : null, emailStatus: d.emailStatus ?? "UNCHECKED" } : null,
-      placedBy: ctx.user.id,
+      placedBy: uid(ctx),
     };
     gates.addCompany({ id: company.id, name: company.name, domain: company.domain, companyNumber: company.companyNumber });
     planned.push({ row: { row_number, result: d.result, ...(d.reason ? { reason: d.reason } : {}), company_id: company.id, flags: d.flags }, company });

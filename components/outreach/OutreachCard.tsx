@@ -205,7 +205,7 @@ function SentBlock({ message, onSaved, focusOnMount }: { message: OutreachMessag
             <OutcomeSelect message={message} onSaved={onSaved} label={`Outcome for ${message.company_name}`} />
           ) : (
             <div className="flex flex-col items-start gap-1.5">
-              <OutcomeChip outcome={message.outcome} />
+              <OutcomeChip outcome={message.outcome} source={message.outcome_source} />
               <p className="m-0 text-[13px] leading-snug text-ink-muted">Only a reviewer or admin can change the outcome.</p>
             </div>
           )}

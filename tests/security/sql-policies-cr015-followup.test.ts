@@ -61,7 +61,8 @@ describe("CR-015 phase D migrations: the files", () => {
       SEC_FILE,
     ]);
     // the guard has to come after the columns it reads, and nothing sorts between this phase's two files
-    expect(migrations.map((m) => m.name).filter((n) => n > BE_FILE)).toEqual([SEC_FILE]);
+    // (a later phase's files sort after this phase's: CR-016 phase E1 is 20261215150000 and 20261215170000, and CR-018 phase F1 is 20261216030000 and 20261216040000, so they are left out of this list)
+    expect(migrations.map((m) => m.name).filter((n) => n > BE_FILE && !/_cr016_|_cr018_/.test(n))).toEqual([SEC_FILE]);
   });
 
   it("nothing existing was edited: no older migration mentions the new columns or the new key, and the applied function still has its own definition", () => {
@@ -69,7 +70,7 @@ describe("CR-015 phase D migrations: the files", () => {
       expect(stripSqlComments(m.sql), m.name).not.toMatch(/\bparent_draft_id\b|drafts_company_sequence_version_key|drafts_follow_up_chk/);
     }
     const definers = migrations.filter((m) => definition(stripSqlComments(m.sql), FN) !== "").map((m) => m.name);
-    expect(definers).toEqual([M5_FILE, SEC_FILE]); // defined in the M5 file (untouched) and, replaced, in this phase's file: never edited in place
+    expect(definers.filter((n) => !/_cr018_/.test(n))).toEqual([M5_FILE, SEC_FILE]); // defined in the M5 file (untouched) and, replaced, in this phase's file: never edited in place (CR-018 phase F1 replaces it once more, in its own file: sql-policies-cr018.test.ts)
     expect(stripSqlComments(m5)).not.toMatch(/follow-up|sequence/i);
     const editors = migrations.filter((m) => editFn(stripSqlComments(m.sql)) !== "").map((m) => m.name);
     expect(editors).toEqual([M5_COLUMNS_FILE, BE_FILE]);
@@ -96,11 +97,15 @@ describe("CR-015 phase D migrations: the files", () => {
 });
 
 describe("WS-BE file: the columns, the check, the key", () => {
-  it("sequence is a smallint that defaults to 1 (every existing draft is a first message) and may only be 1 or 2, matching the contract", () => {
+  it("sequence is a smallint that defaults to 1 (every existing draft is a first message) and may only be 1 or 2 in this file (a later file adds 3), matching the contract", () => {
     expect(beSql).toMatch(/alter table public\.drafts add column if not exists sequence smallint not null default 1;/i);
     const allowed = (/check \(sequence in \(([^)]*)\)\)/i.exec(beSql)?.[1] ?? "").split(",").map((x) => Number(x.trim()));
     expect(allowed).toEqual([1, 2]);
-    for (const n of [1, 2, 3, 0]) expect(DraftSequence.safeParse(n).success, String(n)).toBe(allowed.includes(n));
+    // CR-018 phase F4 replaces this check in ITS OWN file (this file is never edited): the contract allows what the LATEST file allows, which is 1, 2 and 3 (the answer to a reply)
+    const f4 = stripSqlComments(migrations.find((m) => m.name === "20261217050000_be_cr018_answers_drafts.sql")?.sql ?? "");
+    const latest = (/check \(sequence in \(([^)]*)\)\)/i.exec(f4)?.[1] ?? "").split(",").map((x) => Number(x.trim()));
+    expect(latest).toEqual([1, 2, 3]);
+    for (const n of [1, 2, 3, 0]) expect(DraftSequence.safeParse(n).success, String(n)).toBe(latest.includes(n));
   });
 
   it("parent_draft_id is a foreign key to drafts WITHOUT a cascade; a first message has no parent and a follow-up has one", () => {

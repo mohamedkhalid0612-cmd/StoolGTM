@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { FilePenLine } from "lucide-react";
+import { AUTOPILOT_RELEASED_NOTE } from "@/lib/contracts/autopilot";
 import type { CompanyDetail } from "@/lib/contracts/company";
 import type { DraftHistoryItem, DraftView } from "@/lib/contracts/draft";
 import { ApiClientError } from "@/lib/ui/api";
@@ -10,11 +11,13 @@ import { draftsApi } from "@/lib/ui/api-m5";
 import { generateDraftAndWait, pendingDraftTask, resumeDraftTask } from "@/lib/ui/drafts-generate";
 import type { WaitingInfo } from "@/lib/ui/icp-generate";
 import { rewriteNeedsConfirm, shortDate, writeBlockedReason, writeRoleReason } from "@/lib/ui/approvals";
+import { releasedByAutopilot } from "@/lib/ui/autopilot";
 import { chainOf } from "@/lib/ui/followup";
 import { can } from "@/lib/ui/permissions";
 import { BentoCard } from "@/components/ui/bento/BentoCard";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { AutopilotBadge } from "@/components/autopilot/parts";
 import { SkeletonBlock } from "@/components/icp/parts";
 import { useSession } from "@/components/shell/SessionProvider";
 import { Banner } from "@/components/companies/Banner";
@@ -143,6 +146,7 @@ export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "i
   // decides only the first message; the follow-up chain is listed below it and is written from the Outreach page.
   const first = chainOf(list, 1);
   const followUps = chainOf(list, 2) ?? [];
+  const answers = chainOf(list, 3) ?? []; // CR-018 F4: answers to replies, written by Autopilot
   const newest = first && first.length > 0 ? first[0] : null;
   // Writing a draft is for a researcher or admin (PRD 5.2): the role reason comes first, then the company's and the draft's own state.
   const roleBlock = me ? writeRoleReason(me.roles) : null;
@@ -171,11 +175,12 @@ export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "i
         </div>
       ) : (
         <>
-          {followUps.length > 0 ? <h3 className="m-0 text-[13px] font-semibold text-ink-muted">First message</h3> : null}
+          {followUps.length > 0 || answers.length > 0 ? <h3 className="m-0 text-[13px] font-semibold text-ink-muted">First message</h3> : null}
           {newest ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <b className="text-sm font-semibold text-ink">Version {newest.version}</b>
               <StatusBadge status={newest.state} />
+              {releasedByAutopilot(newest) ? <AutopilotBadge /> : null}
               <span className="text-[13px] text-ink-muted">{shortDate(newest.created_at)}</span>
               <Btn variant="pri" size="sm" href={`/approvals/${encodeURIComponent(newest.id)}`} className="ml-auto">
                 Open the draft
@@ -190,6 +195,7 @@ export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "i
               The last draft failed our checks twice, so it can&apos;t be approved or copied. Open it to see the reasons, or write it again.
             </Banner>
           ) : null}
+          {releasedByAutopilot(newest) ? <Banner tone="info">{AUTOPILOT_RELEASED_NOTE}</Banner> : null}
         </>
       )}
 
@@ -230,6 +236,7 @@ export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "i
                 Version {v.version}
               </Link>
               <StatusBadge status={v.state} />
+              {releasedByAutopilot(v) ? <AutopilotBadge /> : null}
               <span className="ml-auto text-[13px] text-ink-muted">{shortDate(v.created_at)}</span>
             </li>
           ))}
@@ -237,6 +244,7 @@ export function CompanyDraftsCard({ company }: { company: Pick<CompanyDetail, "i
       ) : null}
 
       {followUps.length > 0 ? <FollowUpChain versions={followUps} /> : null}
+      {answers.length > 0 ? <FollowUpChain versions={answers} kind="reply" /> : null}
 
       <ConfirmDialog
         open={confirmOpen}

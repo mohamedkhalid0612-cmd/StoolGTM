@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { DashboardSummary } from "./dashboard";
+import { NOTIFICATION_KINDS, NotificationItem, notificationKey } from "./notifications";
+import { CompanyStatus } from "./status";
 import {
   CHECK_RESULT_CODES,
+  LinkedinHomeNumbers,
+  LinkedinSettingsView,
+  NEEDS_PERSON_CODES,
   CompanionResult,
   CONNECTION_SERVER_EDGES,
   CONNECTION_STATES,
@@ -280,14 +286,79 @@ describe("the companion conversation", () => {
   });
 });
 
+describe("settings view and unknown delivery", () => {
+  it("the settings view parses with its ceilings", () => {
+    const v = LinkedinSettingsView.parse({
+      ...LINKEDIN_SETTINGS_DEFAULTS,
+      paused: false,
+      pause_reason: null,
+      paused_at: null,
+      kill_switch: false,
+      ceilings: { ...LINKEDIN_LIMIT_CEILINGS, min_gap_floor: 2 },
+      devices: 0,
+      updated_at: null,
+    });
+    expect(v.ceilings.message_daily).toBe(40);
+  });
+  it("a companion may report an unknown delivery", () => {
+    expect(NEEDS_PERSON_CODES).toContain("DELIVERY_UNKNOWN");
+    expect(CompanionResult.safeParse({ outcome: "NEEDS_PERSON", code: "DELIVERY_UNKNOWN" }).success).toBe(true);
+  });
+});
+
 describe("audit and wording", () => {
   it("every audit action starts with LINKEDIN_ and no action names a sent state of a draft", () => {
     for (const a of LINKEDIN_AUDIT_ACTIONS) expect(a.startsWith("LINKEDIN_")).toBe(true);
     expect(LINKEDIN_AUDIT_ACTIONS.filter((a) => /(^|_)(SEND|SENT)(_|$)/.test(a))).toEqual([]);
     expect(new Set(LINKEDIN_AUDIT_ACTIONS).size).toBe(LINKEDIN_AUDIT_ACTIONS.length);
     expect(LINKEDIN_AUDIT_ACTIONS).toContain("LINKEDIN_MESSAGE_DELIVERED");
+    expect(LINKEDIN_AUDIT_ACTIONS).toContain("LINKEDIN_RESULT_REFUSED");
   });
   it("no task state is called SENT", () => {
     expect(TASK_STATES.filter((s) => /SENT|SEND/.test(s))).toEqual([]);
+  });
+});
+
+describe("CR-016 phase E2 contract additions", () => {
+  it("LinkedinHomeNumbers holds numbers and two flags only, no name or link, and rejects extra keys by shape", () => {
+    const ok = { enabled: true, paused: false, kill_switch: false, requested_companies: 3, connected_companies: 1, waiting_tasks: 2, needs_person_tasks: 0, delivered_today: 4 };
+    expect(LinkedinHomeNumbers.parse(ok)).toEqual(ok);
+    expect(Object.keys(LinkedinHomeNumbers.shape).sort()).toEqual(["connected_companies", "delivered_today", "enabled", "kill_switch", "needs_person_tasks", "paused", "requested_companies", "waiting_tasks"]);
+    expect(LinkedinHomeNumbers.safeParse({ ...ok, waiting_tasks: -1 }).success).toBe(false);
+  });
+  it("the Home summary accepts the linkedin numbers and still parses without them", () => {
+    const base = { companies_by_status: Object.fromEntries(CompanyStatus.options.map((k) => [k, 0])), companies_total: 0, holds_open: 0, research_active: 0, as_of: "2026-12-16T09:00:00Z" };
+    expect(DashboardSummary.safeParse(base).success).toBe(true);
+    expect(DashboardSummary.safeParse({ ...base, linkedin: { enabled: false, paused: false, kill_switch: false, requested_companies: 0, connected_companies: 0, waiting_tasks: 0, needs_person_tasks: 0, delivered_today: 0 } }).success).toBe(true);
+  });
+  it("the two new bell kinds are in the list, keyed by their own row id, carry the company and never a name", () => {
+    expect(NOTIFICATION_KINDS).toContain("linkedin_needs_person");
+    expect(NOTIFICATION_KINDS).toContain("linkedin_connection_accepted");
+    expect(NOTIFICATION_KINDS).toContain("reply_needs_you");
+    expect(NOTIFICATION_KINDS).toContain("meeting_booked");
+    expect(NOTIFICATION_KINDS.length).toBe(14); // 12 before CR-018 F3/F4
+    const company = { id: "c1", name: "Acme" };
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    const contactId = "22222222-2222-4222-8222-222222222222";
+    const needs = { key: notificationKey("linkedin_needs_person", taskId), at: "2026-12-16T09:00:00Z", read: false, actor: null, kind: "linkedin_needs_person", company, task_id: taskId, task_kind: "MESSAGE", code: "LOGIN_NEEDED" };
+    expect(NotificationItem.safeParse(needs).success).toBe(true);
+    expect(NotificationItem.safeParse({ ...needs, task_id: contactId }).success, "the key must end with the task id").toBe(false);
+    const accepted = { key: notificationKey("linkedin_connection_accepted", contactId), at: "2026-12-16T09:00:00Z", read: true, actor: null, kind: "linkedin_connection_accepted", company, contact_id: contactId };
+    expect(NotificationItem.safeParse(accepted).success).toBe(true);
+    expect(NotificationItem.safeParse({ ...accepted, contact_id: taskId }).success, "the key must end with the contact id").toBe(false);
+    expect(Object.keys(NotificationItem.options[11].shape).some((k) => /name$|url|link/.test(k) && k !== "company"), "no contact name or link field").toBe(false);
+  });
+});
+
+describe("profile links: a slug that holds an encoded dot or slash is refused (review E3 LOW-6)", () => {
+  it("the normalizer and the claimed task's profile_url refuse %2e, %2f and %5c in any case", () => {
+    for (const bad of ["https://www.linkedin.com/in/%2e%2e", "linkedin.com/in/ab%2Ecd", "https://www.linkedin.com/in/ab%2fcd", "https://www.linkedin.com/in/ab%5Ccd"]) {
+      expect(normalizeLinkedInProfileUrl(bad), bad).toBeNull();
+    }
+    expect(normalizeLinkedInProfileUrl("https://www.linkedin.com/in/ada-lovelace-1a2b3c")).toBe("https://www.linkedin.com/in/ada-lovelace-1a2b3c");
+    expect(normalizeLinkedInProfileUrl("https://www.linkedin.com/in/%e4%b8%ad%e6%96%87")).toBe("https://www.linkedin.com/in/%e4%b8%ad%e6%96%87");
+    const task = (profile_url: string) => ({ kind: "CONNECT", task_id: "t1", profile_url, lease_expires_at: "2026-12-16T09:00:00Z" });
+    expect(ClaimedTask.safeParse(task("https://www.linkedin.com/in/ada-lovelace")).success, "positive control").toBe(true);
+    expect(ClaimedTask.safeParse(task("https://www.linkedin.com/in/%2e%2e")).success).toBe(false);
   });
 });

@@ -315,7 +315,7 @@ describe("AC67 summary (decision 6)", () => {
     expect(s.companies_total).toBe(0);
     expect(Object.values(s.companies_by_status).every((n) => n === 0)).toBe(true);
     expect(s).toMatchObject({ holds_open: 0, research_active: 0 });
-    expect(Object.keys(s).sort()).toEqual(["as_of", "companies_by_status", "companies_total", "holds_open", "outreach", "research_active"]); // CR-015: the outreach numbers
+    expect(Object.keys(s).sort()).toEqual(["as_of", "companies_by_status", "companies_total", "holds_open", "linkedin", "outreach", "research_active"]); // CR-015: the outreach numbers; CR-016: the LinkedIn numbers
   });
 });
 

@@ -14,6 +14,9 @@
  * CR-015 phase B: the guard function was replaced by 20261215050000_sec_cr015_bell_follow_up_guard.sql, which adds the tenth kind `follow_up_due`. The guard tests below
  * list ALL TEN kinds (compared with NOTIFICATION_KINDS, so a kind added to the contract without a guard change fails here), refuse the near misses of the new kind, and fail
  * (not skip) with the name of that migration when the old nine-kind pattern is still in force.
+ * CR-016 phase E2: the function was replaced once more by 20261216010000_sec_cr016_bell_guard.sql, which adds the eleventh and twelfth kinds `linkedin_needs_person` and
+ * `linkedin_connection_accepted`. The guard tests list ALL TWELVE kinds (compared with NOTIFICATION_KINDS), refuse the near misses of the two new kinds, and fail (not skip) with the
+ * name of that migration when the ten-kind pattern is still in force.
  * ASSUMPTIONS: columns as in 20261208010100_be_cr012_notifications.sql; research_runs (org_id, company_id, status, ended_at) for the route seed.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -27,11 +30,16 @@ announceSkip("rls-cr012", skip);
 
 const ZERO = "00000000-0000-4000-8000-0000000000ff";
 const TABLES = ["notification_cursors", "notification_reads"] as const;
-/** The kinds the guard must accept: the nine of CR-012 and `follow_up_due` (CR-015 phase B, migration 20261215050000). Written out here and compared with the contract below. */
+/**
+ * The kinds the guard must accept: the nine of CR-012, `follow_up_due` (CR-015 phase B, migration 20261215050000) and the two LinkedIn kinds (CR-016 phase E2, migration 20261216010000).
+ * Written out here and compared with the contract below.
+ */
 const GUARD_KINDS = [
   "research_finished", "discovery_finished", "discovery_failed", "discovery_confirmed", "import_finished", "import_failed", "hold_placed", "hold_released", "offer_selected",
   "follow_up_due",
+  "linkedin_needs_person", "linkedin_connection_accepted",
 ] as const;
+const LATER_KINDS = { follow_up_due: "20261215050000_sec_cr015_bell_follow_up_guard.sql", linkedin_needs_person: "20261216010000_sec_cr016_bell_guard.sql", linkedin_connection_accepted: "20261216010000_sec_cr016_bell_guard.sql" } as const;
 
 describe.skipIf(!!skip)("CR-012 bell read state: server only, one person in one organization (live)", () => {
   let h: Harness;
@@ -129,7 +137,29 @@ describe.skipIf(!!skip)("CR-012 bell read state: server only, one person in one 
       expect([...GUARD_KINDS], "the live list is the contract's list (a kind added to NOTIFICATION_KINDS needs a guard migration and a line here)").toEqual([...NOTIFICATION_KINDS]);
       for (const kind of GUARD_KINDS) {
         const r = await insR(readRow(orgA, researcherA.user.id, { event_key: key(kind) }));
-        expect(r.status, `${kind}: ${r.text.slice(0, 120)}${kind === "follow_up_due" ? " (is migration 20261215050000_sec_cr015_bell_follow_up_guard.sql applied? the old nine-kind pattern refuses this key)" : ""}`).toBe(201);
+        const hint = kind in LATER_KINDS ? ` (is migration ${LATER_KINDS[kind as keyof typeof LATER_KINDS]} applied? an older pattern refuses this key)` : "";
+        expect(r.status, `${kind}: ${r.text.slice(0, 120)}${hint}`).toBe(201);
+      }
+    });
+
+    it("the ten-kind pattern is gone: a linkedin_needs_person and a linkedin_connection_accepted key are accepted on insert and on update for an active member, and still refused for anyone else", async (ctx) => {
+      if (!tables || !guard) return ctx.skip();
+      for (const kind of ["linkedin_needs_person", "linkedin_connection_accepted"] as const) {
+        const k = key(kind);
+        const ins = await insR(readRow(orgA, adminA.user.id, { event_key: k }));
+        expect(ins.status, `insert of ${k.slice(0, 30)}...: ${ins.text.slice(0, 160)} (the ten-kind pattern refuses it; migration 20261216010000_sec_cr016_bell_guard.sql adds it)`).toBe(201);
+        const own = readRow(orgA, adminA.user.id);
+        expect((await insR(own)).status).toBe(201);
+        const at = `org_id=eq.${orgA}&user_id=eq.${adminA.user.id}&event_key=eq.${encodeURIComponent(own.event_key as string)}`;
+        const to = key(kind);
+        const moved = await h.service("PATCH", `/notification_reads?${at}`, { event_key: to }, "return=representation");
+        expect(moved.status, `update to ${to.slice(0, 30)}...: ${moved.text.slice(0, 160)}`).toBe(200);
+        refused(await h.service("PATCH", `/notification_reads?org_id=eq.${orgA}&user_id=eq.${adminA.user.id}&event_key=eq.${encodeURIComponent(to)}`, { event_key: key(`${kind}_x`) }, "return=representation"), `update to a lookalike of ${kind}`);
+        for (const [who, id] of [["a member of another organization", adminB.user.id], ["an invited member", invited.id], ["a removed member", removed.id], ["no such person", ZERO]] as [string, string][]) {
+          refused(await insR(readRow(orgA, id, { event_key: key(kind) })), `${kind} for ${who}`);
+        }
+        refused(await insR(readRow(orgB, adminA.user.id, { event_key: key(kind) })), `${kind}: Org A's admin in Org B`);
+        expect(await count("notification_reads", `org_id=eq.${orgA}&user_id=eq.${adminA.user.id}&event_key=eq.${encodeURIComponent(k)}`), "the accepted row is there").toBe(1);
       }
     });
 
@@ -181,6 +211,13 @@ describe.skipIf(!!skip)("CR-012 bell read state: server only, one person in one 
         ["follow_up_due with a leading space", ` follow_up_due:${u}`], ["follow_up_due, newline after", `follow_up_due:${u}\n`], ["two follow_up_due keys", `follow_up_due:${u},follow_up_due:${u}`],
         ["a longer kind that starts with follow_up_due", `follow_up_due_soon:${u}`], ["a shorter kind", `follow_up:${u}`], ["a kind that ends with follow_up_due", `x_follow_up_due:${u}`],
         ["follow_up_due, then another kind's name", `follow_up_due_research_finished:${u}`], ["a dash for the underscores", `follow-up-due:${u}`], ["a space in the kind", `follow up due:${u}`],
+        // the eleventh and twelfth kinds (CR-016 phase E2) are held to the same rules
+        ["upper-case linkedin_needs_person", `LINKEDIN_NEEDS_PERSON:${u}`], ["linkedin_needs_person with an upper-case uuid", `linkedin_needs_person:${u.toUpperCase()}`], ["linkedin_needs_person without an id", "linkedin_needs_person:"],
+        ["linkedin_needs_person with a text id", "linkedin_needs_person:task_1"], ["linkedin_needs_person with trailing text", `linkedin_needs_person:${u}x`], ["linkedin_needs_person, newline after", `linkedin_needs_person:${u}\n`],
+        ["a longer kind that starts with linkedin_needs_person", `linkedin_needs_person_soon:${u}`], ["a shorter kind", `linkedin_needs:${u}`], ["a dash for the underscores", `linkedin-needs-person:${u}`],
+        ["upper-case linkedin_connection_accepted", `Linkedin_Connection_Accepted:${u}`], ["linkedin_connection_accepted with an upper-case uuid", `linkedin_connection_accepted:${u.toUpperCase()}`], ["linkedin_connection_accepted without an id", "linkedin_connection_accepted:"],
+        ["linkedin_connection_accepted with a text id", "linkedin_connection_accepted:contact_1"], ["linkedin_connection_accepted with a leading space", ` linkedin_connection_accepted:${u}`], ["two linkedin_connection_accepted keys", `linkedin_connection_accepted:${u},linkedin_connection_accepted:${u}`],
+        ["a longer kind that starts with linkedin_connection_accepted", `linkedin_connection_accepted_x:${u}`], ["a shorter kind", `linkedin_connection:${u}`], ["a space in the kind", `linkedin connection accepted:${u}`],
       ];
       for (const [name, event_key] of bad) refused(await insR(readRow(orgA, adminA.user.id, { event_key })), name);
       refused(await insR(readRow(orgA, adminA.user.id, { event_key: null })), "null key");

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, CalendarClock, CircleAlert, FileUp, FlaskConical, Pause, RefreshCw, Search, Tag, X, type LucideIcon } from "lucide-react";
+import { Bell, CalendarCheck, CalendarClock, CircleAlert, FileUp, FlaskConical, Handshake, HandHelping, MessageSquareReply, Pause, RefreshCw, Search, Tag, X, type LucideIcon } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
 import { IconButton } from "@/components/ui/IconButton";
 import { Popover } from "@/components/ui/Popover";
@@ -12,7 +12,7 @@ import { useIsWide } from "./useMediaQuery";
 
 /**
  * The notifications bell (CR-012 App frame board row 8): a round button with the number of unread events, and a list of what
- * happened in the last 30 days (research finished, a Discover search, an import, a hold, offers chosen, a follow-up date that has arrived). Every role sees the
+ * happened in the last 30 days (research finished, a Discover search, an import, a hold, offers chosen, a follow-up date that has arrived, and from the LinkedIn companion a stop that needs a person and a contact who accepted). Every role sees the
  * organisation's events; read marks are per person. Opening a row goes to the page it is about and marks it read; "Mark all as
  * read" clears the number. The list is checked every minute and when you come back to the tab.
  *
@@ -104,7 +104,18 @@ function PhonePanel({
   );
 }
 
-const ICONS: Record<NotificationIconKey, LucideIcon> = { research: FlaskConical, import: FileUp, discover: Search, hold: Pause, offer: Tag, follow_up: CalendarClock };
+const ICONS: Record<NotificationIconKey, LucideIcon> = {
+  research: FlaskConical,
+  import: FileUp,
+  discover: Search,
+  hold: Pause,
+  offer: Tag,
+  follow_up: CalendarClock,
+  linkedin_needs_person: HandHelping,
+  linkedin_accepted: Handshake,
+  reply: MessageSquareReply, // CR-018: a reply that needs a person
+  meeting: CalendarCheck, // CR-018: a meeting was booked
+};
 
 /** The panel itself (header, states, list). Exported so the markup of every state can be tested without a browser. */
 export function NotificationsPanelBody({ model, onPick, onClose }: { model: NotificationsModel; onPick: () => void; onClose?: () => void }) {

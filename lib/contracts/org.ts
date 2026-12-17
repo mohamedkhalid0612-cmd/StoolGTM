@@ -62,6 +62,10 @@ export const ApiErrorCode = z.enum([
   "AI_NOT_CONFIGURED", // 503: the AI or the page reader has no key on this server (CR-003)
   "SITE_NOT_READABLE", // 422: the website could not be read (blocked by robots.txt, not public, or unreachable)
   "ICP_NOT_ENOUGH_INFO", // 422: the website does not say enough to tell who the customers are
+  "AUTOPILOT_CONFIRMATION_REQUIRED", // 409: CR-018, Autopilot cannot be switched on without the typed phrase
+  "CAP_REACHED", // 409: M6, a monthly or size cap is reached; new work is refused, started work finishes
+  "ORG_READ_ONLY", // 409: M6, the organization was cancelled and is read-only for 30 days
+  "AUTOPILOT_TICK_NOT_CONFIGURED", // 503: CR-018, the tick secret is not set on this server (only the secret-protected tick route answers it)
   "INTERNAL", // 500
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;

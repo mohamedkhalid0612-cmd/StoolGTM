@@ -1,0 +1,24 @@
+{
+  "name": "stoolgtm-companion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "StoolGTM LinkedIn companion (CR-016): runs on the person's own computer and works through the server queue. Its own package: the product's root package.json never lists a browser-automation package.",
+  "notes": "playwright-core (the browser library, 'core' package: it drives the Chrome that is already installed and downloads no browser) is installed inside THIS folder only, with the owner's yes of 2026-12-16. Never add another dependency here without asking the coordinator. Run the commands with node directly (the repository folder name contains an ampersand, which breaks npm on Windows): node companion/src/cli.mjs <command> from the main project folder.",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "stoolgtm-companion": "src/cli.mjs"
+  },
+  "scripts": {
+    "pair": "node src/cli.mjs pair",
+    "rehearse": "node src/cli.mjs rehearse",
+    "run": "node src/cli.mjs run",
+    "status": "node src/cli.mjs status",
+    "unpair": "node src/cli.mjs unpair"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

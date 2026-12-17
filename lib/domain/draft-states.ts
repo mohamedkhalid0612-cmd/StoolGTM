@@ -103,15 +103,17 @@ export function wrongStateMessage(action: DraftAction, state: DraftState): strin
  * What the signed-in person may do with this draft right now. Server computed; the server enforces it again on every call (decision 10).
  * `followUpNotNeeded` (CR-015 phase D): the draft is a follow-up and a reply, a meeting or a bounce was recorded for the first message it follows. Approve, edit, copy and export are
  * then off; reject and revoke stay (a person can still clear the follow-up away).
+ * `isAnswer` (CR-018 phase F4): the draft is an answer to a reply (sequence 3). The system wrote it and the database requires it to stay that way, so it is not edited here: a person approves it as
+ * it is, or rejects it and writes to the contact on LinkedIn themselves.
  */
-export function draftPermissions(args: { roles: readonly Role[]; state: DraftState; isNewest: boolean; companyBlocked: boolean; followUpNotNeeded?: boolean }): DraftPermissions {
+export function draftPermissions(args: { roles: readonly Role[]; state: DraftState; isNewest: boolean; companyBlocked: boolean; followUpNotNeeded?: boolean; isAnswer?: boolean }): DraftPermissions {
   const reviewer = hasAnyRole(args.roles, DRAFT_REVIEWER_ROLES);
   const ok = (a: DraftAction): boolean => reviewer && args.isNewest && FROM[a].includes(args.state);
   const needed = args.followUpNotNeeded !== true;
   return {
     approve: ok("approve") && !args.companyBlocked && needed,
     reject: ok("reject"),
-    edit: ok("edit") && needed,
+    edit: ok("edit") && needed && args.isAnswer !== true,
     revoke: ok("revoke"),
     // Nothing leaves the product for a company that is on hold or blocked (FR-SUP-2: no export for a suppressed company; the same line is kept for a hold).
     copy: ok("copy") && !args.companyBlocked && needed,

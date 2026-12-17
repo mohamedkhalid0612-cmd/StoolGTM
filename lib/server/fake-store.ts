@@ -7,7 +7,7 @@ import type { MentionsSnapshot, MentionsToSave, StoredMention } from "@/lib/doma
 import type { IcpRow } from "@/lib/domain/icp";
 import type { OfferContent, OfferRow, OfferSelectionRow } from "@/lib/domain/offers";
 import { isActiveRunStatus, readCaps, type RunLogRow, type RunRow } from "@/lib/domain/run";
-import type { AuditEvent, AuthUser, CandidateOutcome, CompanyEvidence, FinishedDiscovery, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, IcpInsertExtra, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
+import type { AuditEvent, AuthUser, CandidateOutcome, OtherOrgKind, CompanyEvidence, FinishedDiscovery, CompanyListFilter, CompanyRow, ContactRow, GateSnapshot, InsertCompanyResult, IcpInsertExtra, InsertIcpResult, InsertRunResult, ListKind, MemberRow, MembershipInfo, NewCompany, NewListEntry, RunCompany, Store } from "./store";
 import type { Deps } from "./deps";
 import { fakeActivitySources, fakeDashboardCounts } from "./dashboard-store";
 import { createFakeNotificationsMethods, type NotificationCursorRow, type NotificationReadRow } from "./notifications-store";
@@ -17,6 +17,10 @@ import { createFakeDraftMethods } from "./draft-store";
 import { createFakePersonaMethods, type PersonaScoreRow } from "./persona-store";
 import { createFakeOutreachMethods, type StoredOutreachRow } from "./outreach-store";
 import { createFakeCampaignMethods, type StoredCampaign, type StoredCampaignCompany } from "./campaign-store";
+import { createFakeAutopilotMethods, type AutopilotDecisionRow, type AutopilotSettingsRow } from "./autopilot-store";
+import { createFakeReplyMethods, type ReplyRow } from "./reply-store";
+import { createFakeUsageMethods } from "./usage-store";
+import { createFakeLinkedinMethods, type StoredContact, type StoredDevice, type StoredPairing, type StoredSettings, type StoredTask } from "./linkedin-store";
 import type { DraftRow } from "@/lib/domain/draft-facts";
 
 interface Mem extends MemberRow {
@@ -103,6 +107,9 @@ export class FakeStore implements Store {
   async listIcpVersions(orgId: string): Promise<IcpRow[]> {
     return this.icps.filter((r) => r.org_id === orgId);
   }
+  async listIcpVersionsForServer(orgId: string): Promise<IcpRow[]> {
+    return this.icps.filter((r) => r.org_id === orgId);
+  }
   async insertIcpVersion(orgId: string, version: number, criteria: IcpDraftInput, createdBy: string, extra?: IcpInsertExtra): Promise<InsertIcpResult> {
     if (this.stealNextVersions > 0) {
       this.stealNextVersions -= 1;
@@ -133,7 +140,7 @@ export class FakeStore implements Store {
   freemail = new Set<string>(["gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "freemail.example"]);
   companies: (CompanyRow & { org_id: string; company_number: string | null })[] = [];
   contacts: (ContactRow & { org_id: string; company_id: string })[] = [];
-  holds: { id: string; org_id: string; company_id: string; reason: HoldReason; note: string | null; placed_by: string; placed_at: string; prior_status: CompanyStatus; released_at: string | null; released_by: string | null }[] = [];
+  holds: { id: string; org_id: string; company_id: string; reason: HoldReason; note: string | null; placed_by: string | null; placed_at: string; prior_status: CompanyStatus; released_at: string | null; released_by: string | null }[] = [];
   importJobs: (ImportSummary & { org_id: string })[] = [];
   importRows: (ImportRow & { org_id: string; import_id: string })[] = [];
   lists: { org_id: string; kind: ListKind; id: string; type: "domain" | "email"; value: string; reason: string | null; added_at: string }[] = [];
@@ -214,7 +221,11 @@ export class FakeStore implements Store {
     if (!c) return null;
     return { company: stripCompany(c), contacts: this.contacts.filter((k) => k.org_id === orgId && k.company_id === companyId).map(({ id, role, email, email_status }) => ({ id, role, email, email_status })) };
   }
-  async existsInOtherOrg(kind: "company" | "import" | "suppression" | "client" | "run" | "offer" | "discovery_run" | "draft" | "outreach" | "campaign", id: string, orgId: string) {
+  async existsInOtherOrg(kind: OtherOrgKind, id: string, orgId: string) {
+    if (kind === "linkedin_contact") return this.linkedinContacts.some((c) => c.id === id && c.org_id !== orgId);
+    if (kind === "linkedin_task") return this.linkedinTasks.some((t) => t.id === id && t.org_id !== orgId);
+    if (kind === "companion_device") return this.companionDevices.some((d) => d.id === id && d.org_id !== orgId);
+    if (kind === "reply") return this.replies.some((r) => r.id === id && r.org_id !== orgId);
     if (kind === "draft") return this.drafts.some((d) => d.id === id && d.org_id !== orgId);
     if (kind === "outreach") return this.outreachMessages.some((m) => m.id === id && m.org_id !== orgId);
     if (kind === "campaign") return this.campaigns.some((c) => c.id === id && c.org_id !== orgId);
@@ -303,10 +314,10 @@ export class FakeStore implements Store {
   }
 
   // ---------- Milestone 4b (lead discovery) ----------
-  discoveryRuns: (DiscoveryRun & { org_id: string; created_by: string; finished_at?: string | null })[] = [];
+  discoveryRuns: (DiscoveryRun & { org_id: string; created_by: string | null; finished_at?: string | null })[] = [];
   discoveryCandidates: (Candidate & { org_id: string })[] = [];
 
-  async insertDiscoveryRun(orgId: string, run: { icpVersion: number; offerId: string; createdBy: string; signals: IcpSignal[] }): Promise<DiscoveryRun> {
+  async insertDiscoveryRun(orgId: string, run: { icpVersion: number; offerId: string; createdBy: string | null; signals: IcpSignal[] }): Promise<DiscoveryRun> {
     const row = { org_id: orgId, created_by: run.createdBy, id: this.id("0b0b0b0b"), icp_version: run.icpVersion, offer_id: run.offerId, status: "SEARCHING" as const, queries: [], signals: [...run.signals], counts: { raw: 0, not_a_company: 0, own_domain: 0, excluded: 0, no_quote: 0, duplicates_in_run: 0, shortlisted: 0 }, message: null, created_at: new Date().toISOString(), confirmed_at: null };
     this.discoveryRuns.push(row);
     return runOf(row);
@@ -361,7 +372,7 @@ export class FakeStore implements Store {
   runs: (RunRow & { org_id: string })[] = [];
   runLog: (RunLogRow & { org_id: string; run_id: string })[] = [];
   usage = new Map<string, number>();
-  caps = new Map<string, Partial<{ research_runs_per_month: number; pages_per_company: number }>>();
+  caps = new Map<string, Partial<Record<string, number>>>();
   /** Runs handed to the production queue (test record). */
   enqueued: { orgId: string; runId: string }[] = [];
   /** Test switch: the production enqueue fails with this error. */
@@ -381,10 +392,10 @@ export class FakeStore implements Store {
   async getOrgCaps(orgId: string) {
     return readCaps(this.caps.get(orgId) ?? {});
   }
-  async getUsage(orgId: string, period: string, metric: "research_runs") {
+  async getUsage(orgId: string, period: string, metric: "research_runs" | "drafts") {
     return this.usage.get(`${orgId}|${period}|${metric}`) ?? 0;
   }
-  async incrementUsage(orgId: string, period: string, metric: "research_runs") {
+  async incrementUsage(orgId: string, period: string, metric: "research_runs" | "drafts") {
     const k = `${orgId}|${period}|${metric}`;
     const n = (this.usage.get(k) ?? 0) + 1;
     this.usage.set(k, n);
@@ -655,6 +666,107 @@ export class FakeStore implements Store {
   listCampaignMessages: Store["listCampaignMessages"] = (...a) => this.campaignMethods.listCampaignMessages(...a);
   listCompanyDraftStates: Store["listCompanyDraftStates"] = (...a) => this.campaignMethods.listCompanyDraftStates(...a);
   getCampaignCompanyInfos: Store["getCampaignCompanyInfos"] = (...a) => this.campaignMethods.getCampaignCompanyInfos(...a);
+
+  // ---------- CR-016 phase E1 LinkedIn companion (linkedin-store.ts) ----------
+  linkedinSettings: StoredSettings[] = [];
+  linkedinContacts: StoredContact[] = [];
+  linkedinTasks: StoredTask[] = [];
+  companionDevices: StoredDevice[] = [];
+  companionPairings: StoredPairing[] = [];
+  /** The times (ms) of wrong pairing codes: the lock-out counts them (the table `companion_pairing_failures`). */
+  pairingFailures: number[] = [];
+  /** Test clock for `created_at` of contacts: strictly increasing, so "oldest first" is deterministic. */
+  private linkedinTick = 0;
+  linkedinClock(): string {
+    this.linkedinTick += 1;
+    return new Date(Date.UTC(2026, 11, 15, 7, 0, 0) + this.linkedinTick * 1000).toISOString();
+  }
+  private linkedinMethods = createFakeLinkedinMethods(this);
+  getLinkedinSettings: Store["getLinkedinSettings"] = (...a) => this.linkedinMethods.getLinkedinSettings(...a);
+  saveLinkedinSettings: Store["saveLinkedinSettings"] = (...a) => this.linkedinMethods.saveLinkedinSettings(...a);
+  setLinkedinPause: Store["setLinkedinPause"] = (...a) => this.linkedinMethods.setLinkedinPause(...a);
+  pauseLinkedinIfRunning: Store["pauseLinkedinIfRunning"] = (...a) => this.linkedinMethods.pauseLinkedinIfRunning(...a);
+  setLinkedinKillSwitch: Store["setLinkedinKillSwitch"] = (...a) => this.linkedinMethods.setLinkedinKillSwitch(...a);
+  insertPairing: Store["insertPairing"] = (...a) => this.linkedinMethods.insertPairing(...a);
+  completePairing: Store["completePairing"] = (...a) => this.linkedinMethods.completePairing(...a);
+  listDevices: Store["listDevices"] = (...a) => this.linkedinMethods.listDevices(...a);
+  getDevice: Store["getDevice"] = (...a) => this.linkedinMethods.getDevice(...a);
+  revokeDevice: Store["revokeDevice"] = (...a) => this.linkedinMethods.revokeDevice(...a);
+  findDeviceByTokenHash: Store["findDeviceByTokenHash"] = (...a) => this.linkedinMethods.findDeviceByTokenHash(...a);
+  touchDevice: Store["touchDevice"] = (...a) => this.linkedinMethods.touchDevice(...a);
+  countActiveDevices: Store["countActiveDevices"] = (...a) => this.linkedinMethods.countActiveDevices(...a);
+  listContacts: Store["listContacts"] = (...a) => this.linkedinMethods.listContacts(...a);
+  getContact: Store["getContact"] = (...a) => this.linkedinMethods.getContact(...a);
+  getContacts: Store["getContacts"] = (...a) => this.linkedinMethods.getContacts(...a);
+  insertContact: Store["insertContact"] = (...a) => this.linkedinMethods.insertContact(...a);
+  updateContact: Store["updateContact"] = (...a) => this.linkedinMethods.updateContact(...a);
+  moveConnection: Store["moveConnection"] = (...a) => this.linkedinMethods.moveConnection(...a);
+  resetConnection: Store["resetConnection"] = (...a) => this.linkedinMethods.resetConnection(...a);
+  deleteContact: Store["deleteContact"] = (...a) => this.linkedinMethods.deleteContact(...a);
+  listContactsInStates: Store["listContactsInStates"] = (...a) => this.linkedinMethods.listContactsInStates(...a);
+  contactCounts: Store["contactCounts"] = (...a) => this.linkedinMethods.contactCounts(...a);
+  markReplyChecked: Store["markReplyChecked"] = (...a) => this.linkedinMethods.markReplyChecked(...a);
+  insertTask: Store["insertTask"] = (...a) => this.linkedinMethods.insertTask(...a);
+  getTask: Store["getTask"] = (...a) => this.linkedinMethods.getTask(...a);
+  listTasks: Store["listTasks"] = (...a) => this.linkedinMethods.listTasks(...a);
+  listTasksInStates: Store["listTasksInStates"] = (...a) => this.linkedinMethods.listTasksInStates(...a);
+  listTasksOfContact: Store["listTasksOfContact"] = (...a) => this.linkedinMethods.listTasksOfContact(...a);
+  listFindTasksOfCompanies: Store["listFindTasksOfCompanies"] = (...a) => this.linkedinMethods.listFindTasksOfCompanies(...a);
+  listRecentFindTasks: Store["listRecentFindTasks"] = (...a) => this.linkedinMethods.listRecentFindTasks(...a);
+  listTasksOfDraft: Store["listTasksOfDraft"] = (...a) => this.linkedinMethods.listTasksOfDraft(...a);
+  getClaimedTaskOfDevice: Store["getClaimedTaskOfDevice"] = (...a) => this.linkedinMethods.getClaimedTaskOfDevice(...a);
+  transitionTask: Store["transitionTask"] = (...a) => this.linkedinMethods.transitionTask(...a);
+  claimTask: Store["claimTask"] = (...a) => this.linkedinMethods.claimTask(...a);
+  listClaimEvents: Store["listClaimEvents"] = (...a) => this.linkedinMethods.listClaimEvents(...a);
+  taskCounts: Store["taskCounts"] = (...a) => this.linkedinMethods.taskCounts(...a);
+  recentWorkedStates: Store["recentWorkedStates"] = (...a) => this.linkedinMethods.recentWorkedStates(...a);
+  linkedinHomeCounts: Store["linkedinHomeCounts"] = (...a) => this.linkedinMethods.linkedinHomeCounts(...a);
+  revokeDevicesPairedBy: Store["revokeDevicesPairedBy"] = (...a) => this.linkedinMethods.revokeDevicesPairedBy(...a);
+  expirePairingsCreatedBy: Store["expirePairingsCreatedBy"] = (...a) => this.linkedinMethods.expirePairingsCreatedBy(...a);
+  listTasksQueuedBy: Store["listTasksQueuedBy"] = (...a) => this.linkedinMethods.listTasksQueuedBy(...a);
+
+  // ---------- Milestone 6 caps and usage (usage-store.ts) ----------
+  private usageMethods = createFakeUsageMethods(this);
+  readOrgCapsJson: Store["readOrgCapsJson"] = (...a) => this.usageMethods.readOrgCapsJson(...a);
+  countCompaniesOf: Store["countCompaniesOf"] = (...a) => this.usageMethods.countCompaniesOf(...a);
+  hasCapRefusalOn: Store["hasCapRefusalOn"] = (...a) => this.usageMethods.hasCapRefusalOn(...a);
+
+  // ---------- CR-018 phases F3/F4 replies (reply-store.ts) ----------
+  replies: ReplyRow[] = [];
+  private replyMethods = createFakeReplyMethods(this);
+  insertReplies: Store["insertReplies"] = (...a) => this.replyMethods.insertReplies(...a);
+  getReply: Store["getReply"] = (...a) => this.replyMethods.getReply(...a);
+  listReplies: Store["listReplies"] = (...a) => this.replyMethods.listReplies(...a);
+  listRepliesByState: Store["listRepliesByState"] = (...a) => this.replyMethods.listRepliesByState(...a);
+  listRepliesForContact: Store["listRepliesForContact"] = (...a) => this.replyMethods.listRepliesForContact(...a);
+  updateReply: Store["updateReply"] = (...a) => this.replyMethods.updateReply(...a);
+  countRepliesByState: Store["countRepliesByState"] = (...a) => this.replyMethods.countRepliesByState(...a);
+  purgeExpiredReplies: Store["purgeExpiredReplies"] = (...a) => this.replyMethods.purgeExpiredReplies(...a);
+  closeThread: Store["closeThread"] = (...a) => this.replyMethods.closeThread(...a);
+  markContactDoNotContact: Store["markContactDoNotContact"] = (...a) => this.replyMethods.markContactDoNotContact(...a);
+  extendReplyRetention: Store["extendReplyRetention"] = (...a) => this.replyMethods.extendReplyRetention(...a);
+  listReplyCheckCandidates: Store["listReplyCheckCandidates"] = (...a) => this.replyMethods.listReplyCheckCandidates(...a);
+  suppressCompanyAsSystem: Store["suppressCompanyAsSystem"] = (...a) => this.replyMethods.suppressCompanyAsSystem(...a);
+
+  // ---------- CR-018 phase F1 Autopilot (autopilot-store.ts) ----------
+  autopilotSettings: AutopilotSettingsRow[] = [];
+  autopilotDecisions: AutopilotDecisionRow[] = [];
+  /** key: `orgId|day|metric` (the table `autopilot_counters`; `takeAutopilot` adds one only while the new number is within the limit). */
+  autopilotCounters = new Map<string, number>();
+  private autopilotMethods = createFakeAutopilotMethods(this);
+  getAutopilotSettings: Store["getAutopilotSettings"] = (...a) => this.autopilotMethods.getAutopilotSettings(...a);
+  saveAutopilotSettings: Store["saveAutopilotSettings"] = (...a) => this.autopilotMethods.saveAutopilotSettings(...a);
+  setAutopilotPause: Store["setAutopilotPause"] = (...a) => this.autopilotMethods.setAutopilotPause(...a);
+  listActiveAutopilotOrgs: Store["listActiveAutopilotOrgs"] = (...a) => this.autopilotMethods.listActiveAutopilotOrgs(...a);
+  claimAutopilotTick: Store["claimAutopilotTick"] = (...a) => this.autopilotMethods.claimAutopilotTick(...a);
+  renewAutopilotTick: Store["renewAutopilotTick"] = (...a) => this.autopilotMethods.renewAutopilotTick(...a);
+  releaseAutopilotTick: Store["releaseAutopilotTick"] = (...a) => this.autopilotMethods.releaseAutopilotTick(...a);
+  takeAutopilot: Store["takeAutopilot"] = (...a) => this.autopilotMethods.takeAutopilot(...a);
+  readAutopilotDay: Store["readAutopilotDay"] = (...a) => this.autopilotMethods.readAutopilotDay(...a);
+  saveAutopilotDecision: Store["saveAutopilotDecision"] = (...a) => this.autopilotMethods.saveAutopilotDecision(...a);
+  getAutopilotDecisions: Store["getAutopilotDecisions"] = (...a) => this.autopilotMethods.getAutopilotDecisions(...a);
+  listHeldDecisions: Store["listHeldDecisions"] = (...a) => this.autopilotMethods.listHeldDecisions(...a);
+  listAutopilotWork: Store["listAutopilotWork"] = (...a) => this.autopilotMethods.listAutopilotWork(...a);
 }
 
 function countsZero(): ImportCounts {
@@ -665,7 +777,7 @@ function stripOrg<T extends { org_id: string }>(x: T): Omit<T, "org_id"> {
   void _o;
   return rest;
 }
-function runOf(r: DiscoveryRun & { org_id: string; created_by: string; finished_at?: string | null }): DiscoveryRun {
+function runOf(r: DiscoveryRun & { org_id: string; created_by: string | null; finished_at?: string | null }): DiscoveryRun {
   const { org_id: _o, created_by: _c, finished_at: _f, ...rest } = r;
   void _o;
   void _c;

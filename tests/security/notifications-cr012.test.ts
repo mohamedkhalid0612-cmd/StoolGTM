@@ -7,7 +7,9 @@
  *   - The organization and the person always come from the session: a body naming org_id or user_id is refused, a query naming them is ignored,
  *     and one person's marks never change another person's bell.
  *   - Source scans: the bell never reads the audit log (admins only, FR-LOG-4); every read-state query filters by organization AND person;
- *     every source-table query filters by organization (the six tables, outreach_messages for the follow-up reminders of CR-015 phase B included).
+ *     every source-table query filters by organization (the nine tables: outreach_messages for the follow-up reminders of CR-015 phase B and, CR-018 phase F3, for the meetings; linkedin_tasks
+ *     and outreach_contacts for the two LinkedIn kinds of CR-016 phase E2; replies for the replies handed to a person), and the two LinkedIn queries never select a contact's name or profile
+ *     link, nor does the replies query select a reply's text.
  * The database half (no user privilege, guard trigger) is proved offline by sql-policies-cr012.test.ts and live by rls-cr012.test.ts.
  */
 import { readFileSync } from "node:fs";
@@ -19,6 +21,7 @@ import { POST as readRoute } from "@/app/api/notifications/read/route";
 import { POST as readAllRoute } from "@/app/api/notifications/read-all/route";
 import { setDeps } from "@/lib/server/deps";
 import { fakeDeps, FakeStore } from "@/lib/server/fake-store";
+import { CONTACT_NAME, CONTACT_SLUG, seedContact, seedTask } from "../support/cr016";
 
 const ORG_A = "aaaaaaaa-0000-4000-8000-000000000001";
 const ORG_B = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -27,6 +30,9 @@ const REVIEWER_A = "11111111-0000-4000-8000-000000000002";
 const ADMIN_B = "22222222-0000-4000-8000-000000000001";
 const UNKNOWN = "99999999-0000-4000-8000-000000000009";
 const SECRET_NAME = "ORG-B-SECRET-COMPANY";
+const REPLY_TEXT = "Please call my lawyer about the contract. zq-bell-reply-text";
+/** Fourteen kinds; Org A and Org B each have an event of all of them except a failed search and a failed import. */
+const EVENT_COUNT = NOTIFICATION_KINDS.length - 2;
 
 let store: FakeStore;
 const as = (id: string | null) => setDeps(fakeDeps(store, id ? { id, email: `${id}@example.test` } : null));
@@ -43,7 +49,7 @@ const bell = async (url = "http://x/api/notifications") => {
 const written = () => JSON.stringify([store.notificationCursors, store.notificationReads]);
 const denied = () => store.audits.filter((a) => a.action === "CROSS_ORG_ACCESS_DENIED");
 
-/** One row per source table in `org` (six tables, ten kinds), each giving events (the row id is what a key names). */
+/** One row per source table in `org` (nine tables, fourteen kinds), each giving events (the row id is what a key names). */
 function seedOrg(org: string, by: string, name: string) {
   const company = store.id("cccccccc");
   store.companies.push({ org_id: org, id: company, name, domain: `${company}.example`, company_number: null, country: "GB", employees: 10, status: "IMPORTED", hold_reason: null, possible_duplicate_of: null, created_at: ago(60), source_of_record: "test", collected_on: "2026-11-01", notes: null });
@@ -60,9 +66,19 @@ function seedOrg(org: string, by: string, name: string) {
   // A message that a person marked as sent, with a follow-up date that has arrived and no outcome yet (CR-015 phase B).
   const msg = store.id("0a0a0a0a");
   store.outreachMessages.push({ org_id: org, id: msg, draft_id: store.id("0d0d0d0d"), company_id: company, channel: "email", sent_on: dayOffset(-4), sent_by: by, outcome: null, outcome_at: null, outcome_by: null, follow_up_on: dayOffset(-1), campaign_id: null, created_at: ago(60) });
+  // The companion stopped on a task and a contact accepted (CR-016 phase E2). The contact's name and link are typed in; they must never reach the bell.
+  const contact = seedContact(store, org, company, { state: "CONNECTED", changed_at: ago(2), name: CONTACT_NAME, slug: CONTACT_SLUG });
+  const task = seedTask(store, org, { kind: "CONNECT", state: "NEEDS_PERSON", company_id: company, contact_id: contact.id, finished_at: ago(3), needs_person_code: "CHALLENGE_SHOWN" });
+  // CR-018 phase F3: a reply handed to a person (its text and the contact's name must never reach the bell) and a message with the outcome MEETING.
+  const reply = store.id("0e0e0e0e");
+  store.replies.push({ id: reply, org_id: org, company_id: company, contact_id: contact.id, outreach_id: msg, text: REPLY_TEXT, text_hash: `hash-${reply}`, received_at: ago(4), expires_at: ago(-60), state: "HANDED_OVER", class: "OTHER", class_source: "rule", hand_over: ["PRICE_OR_CONTRACT", "LEGAL_OR_PRIVACY"], answer_draft_id: null, created_at: ago(4), updated_at: ago(1) });
+  const meeting = store.id("0a0a0a0a");
+  store.outreachMessages.push({ org_id: org, id: meeting, draft_id: store.id("0d0d0d0d"), company_id: company, channel: "linkedin", sent_on: dayOffset(-6), sent_by: by, outcome: "MEETING", outcome_at: ago(6), outcome_by: null, outcome_source: "autopilot", follow_up_on: null, campaign_id: null, created_at: ago(60) });
   const row: Record<NotificationKind, string> = {
     research_finished: run, discovery_finished: search, discovery_failed: search, discovery_confirmed: search, import_finished: imp, import_failed: imp,
     hold_placed: hold, hold_released: hold, offer_selected: sel, follow_up_due: msg,
+    linkedin_needs_person: task.id, linkedin_connection_accepted: contact.id,
+    reply_needs_you: reply, meeting_booked: meeting,
   };
   return row;
 }
@@ -115,6 +131,36 @@ describe("cross-organization keys (AC68, NFR-SEC-2)", () => {
     expect(denied().map((a) => [a.actor, a.targetId])).toEqual([[ADMIN_A, `hold_placed:${rowsB.hold_placed}`], [REVIEWER_A, `hold_placed:${rowsB.hold_placed}`]]);
   });
 
+  it("the bell never carries a contact's name or profile link, for any role, in a list or in an error (the two LinkedIn kinds carry the company only)", async () => {
+    for (const who of [ADMIN_A, REVIEWER_A]) {
+      as(who);
+      const text = JSON.stringify(await bell());
+      for (const secret of [CONTACT_NAME, CONTACT_SLUG, "linkedin.com", "profile_url"]) expect(text, `${who}: ${secret}`).not.toContain(secret);
+      const items = (await bell()).notifications.filter((i) => i.kind === "linkedin_needs_person" || i.kind === "linkedin_connection_accepted");
+      expect(items.map((i) => i.kind).sort()).toEqual(["linkedin_connection_accepted", "linkedin_needs_person"]);
+      for (const i of items) expect(Object.keys(i).sort()).toEqual(i.kind === "linkedin_needs_person" ? ["actor", "at", "code", "company", "key", "kind", "read", "task_id", "task_kind"] : ["actor", "at", "company", "contact_id", "key", "kind", "read"]);
+    }
+    const foreign = await read({ keys: [`linkedin_connection_accepted:${rowsB.linkedin_connection_accepted}`] });
+    expect(foreign.status).toBe(404);
+    expect(JSON.stringify([await foreign.text(), store.audits])).not.toContain(CONTACT_NAME);
+  });
+
+  it("the two reply kinds carry the company, the fixed reason codes and the ids only: never the reply text, a contact's name or a link, for any role", async () => {
+    for (const who of [ADMIN_A, REVIEWER_A]) {
+      as(who);
+      const text = JSON.stringify(await bell());
+      for (const secret of [REPLY_TEXT, "zq-bell-reply-text", "lawyer", CONTACT_NAME, CONTACT_SLUG]) expect(text, `${who}: ${secret}`).not.toContain(secret);
+      const items = (await bell()).notifications.filter((i) => i.kind === "reply_needs_you" || i.kind === "meeting_booked");
+      expect(items.map((i) => i.kind).sort()).toEqual(["meeting_booked", "reply_needs_you"]);
+      for (const i of items) expect(Object.keys(i).sort()).toEqual(i.kind === "reply_needs_you" ? ["actor", "at", "company", "key", "kind", "read", "reasons", "reply_id"] : ["actor", "at", "company", "key", "kind", "outreach_id", "read"]);
+      expect(items.find((i) => i.kind === "reply_needs_you")).toMatchObject({ reasons: ["PRICE_OR_CONTRACT", "LEGAL_OR_PRIVACY"], actor: null });
+      expect(items.find((i) => i.kind === "meeting_booked")).toMatchObject({ actor: null }); // the system recorded it
+    }
+    const foreign = await read({ keys: [`reply_needs_you:${rowsB.reply_needs_you}`] });
+    expect(foreign.status).toBe(404);
+    expect(JSON.stringify([await foreign.text(), store.audits])).not.toContain(REPLY_TEXT);
+  });
+
   it("the list never shows another organization's events, ids or names, and Org B's marks never change Org A's bell", async () => {
     const a = JSON.stringify(await bell());
     for (const id of Object.values(rowsB)) expect(a).not.toContain(id);
@@ -123,7 +169,7 @@ describe("cross-organization keys (AC68, NFR-SEC-2)", () => {
     await readAll({});
     expect((await bell()).unread_count).toBe(0);
     as(ADMIN_A);
-    expect((await bell()).unread_count).toBe(8);
+    expect((await bell()).unread_count).toBe(EVENT_COUNT);
   });
 });
 
@@ -149,12 +195,12 @@ describe("the organization and the person come from the session only", () => {
     await read({ keys: [`research_finished:${rowsA.research_finished}`] });
     as(REVIEWER_A);
     const before = await bell();
-    expect(before.unread_count).toBe(8);
+    expect(before.unread_count).toBe(EVENT_COUNT);
     expect(before.notifications.every((i) => !i.read)).toBe(true);
     as(ADMIN_A);
     await readAll({});
     as(REVIEWER_A);
-    expect((await bell()).unread_count).toBe(8);
+    expect((await bell()).unread_count).toBe(EVENT_COUNT);
     expect(store.notificationReads.every((r) => r.user_id === ADMIN_A) && store.notificationCursors.every((c) => c.user_id === ADMIN_A)).toBe(true);
   });
 });
@@ -204,14 +250,39 @@ describe("source scans", () => {
   });
 
   it("every source-table query filters by organization; the cross-organization check only looks at other organizations", () => {
-    for (const t of ["research_runs", "discovery_runs", "import_jobs", "holds", "offer_selections", "outreach_messages"]) {
+    for (const t of ["research_runs", "discovery_runs", "import_jobs", "holds", "offer_selections", "outreach_messages", "linkedin_tasks", "outreach_contacts", "replies"]) {
       const cs = chains(t);
-      expect(cs.length, t).toBe(1);
-      expect(cs[0]).toMatch(/\.eq\("org_id", orgId\)/);
+      expect(cs.length, t).toBe(t === "outreach_messages" ? 2 : 1); // outreach_messages: the follow-up reminders and the meetings
+      for (const c of cs) expect(c, t).toMatch(/\.eq\("org_id", orgId\)/);
     }
     expect(supabase).toMatch(/db\(\)\.from\(table\)\.select\("id"\)\.in\("id", rowIds\)\.neq\("org_id", orgId\)/);
     expect(supabase).toMatch(/\.eq\("reason", "MANUAL"\)/); // automatic import holds never reach the bell
     // the follow-up reminders: the SQL form of isFollowUpDue (no outcome yet, a date from the window's first day to the server's day), never more than that
     expect(chains("outreach_messages")[0]).toMatch(/\.is\("outcome", null\)\.not\("follow_up_on", "is", null\)\.gte\("follow_up_on", dayOfInstant\(sinceIso\)\)\.lte\("follow_up_on", today\)/);
+  });
+
+  it("the replies query reads only HANDED_OVER replies from the window and selects no text, no contact and no link; the meetings query reads only the outcome MEETING from the window", () => {
+    const replies = chains("replies")[0];
+    expect(replies).toMatch(/\.eq\("org_id", orgId\)\.eq\("state", "HANDED_OVER"\)\.gte\("updated_at", sinceIso\)/);
+    const selected = (c: string) => /\.select\("([^"]+)"\)/.exec(c)?.[1].split(",").map((x) => x.trim()) ?? [];
+    expect(selected(replies)).toEqual(["id", "company_id", "state", "hand_over", "updated_at", "companies(name)"]);
+    expect(replies).not.toMatch(/profile_url|\btext\b|text_hash|contact_id|select\("\*"/);
+    const meetings = chains("outreach_messages")[1];
+    expect(meetings).toMatch(/\.eq\("org_id", orgId\)\.eq\("outcome", "MEETING"\)\.gte\("outcome_at", sinceIso\)/);
+    expect(selected(meetings)).toEqual(["id", "company_id", "outcome", "outcome_at", "outcome_by", "companies(name)"]);
+    expect(meetings).not.toMatch(/draft_id|\btext\b|text_hash|select\("\*"/);
+  });
+
+  it("the two LinkedIn queries read only tasks in NEEDS_PERSON and contacts in CONNECTED from the window, and select no contact name, no profile link and no text (personal data: the bell is read by every role)", () => {
+    const tasks = chains("linkedin_tasks")[0];
+    const contacts = chains("outreach_contacts")[0];
+    expect(tasks).toMatch(/\.eq\("org_id", orgId\)\.eq\("state", "NEEDS_PERSON"\)\.gte\("finished_at", sinceIso\)/);
+    expect(contacts).toMatch(/\.eq\("org_id", orgId\)\.eq\("connection_state", "CONNECTED"\)\.gte\("connection_changed_at", sinceIso\)/);
+    const selected = (c: string) => /\.select\("([^"]+)"\)/.exec(c)?.[1].split(",").map((x) => x.trim()) ?? [];
+    expect(selected(tasks)).toEqual(["id", "company_id", "kind", "state", "needs_person_code", "finished_at", "companies(name)"]);
+    expect(selected(contacts)).toEqual(["id", "company_id", "connection_state", "connection_changed_at", "companies(name)"]);
+    for (const c of [tasks, contacts]) expect(c).not.toMatch(/profile_url|\bname\b(?!\))|text_hash|select\("\*"/); // "companies(name)" is the company's name
+    // nothing in the store file reads a contact's name or profile link at all (the string appears only in this file's own comments, which the scan strips)
+    expect(store).not.toMatch(/profile_url/);
   });
 });

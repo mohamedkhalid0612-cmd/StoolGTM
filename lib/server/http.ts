@@ -31,6 +31,30 @@ export async function parseBody<T>(req: Request, schema: ZodType<T>): Promise<T>
   throw new ApiError("VALIDATION_FAILED", "Some fields are missing or invalid.", fields);
 }
 
+/**
+ * Like `parseBody`, but an EMPTY body means `{}` (the schema's defaults apply). For a call whose every field is optional and that a program sends with no body at all (the companion's claim).
+ * A body that is not empty must still be valid JSON.
+ */
+export async function parseOptionalBody<T>(req: Request, schema: ZodType<T>): Promise<T> {
+  const text = await req.text();
+  let raw: unknown = {};
+  if (text.trim() !== "") {
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      throw new ApiError("VALIDATION_FAILED", "The request body must be valid JSON.", { _: "The request body must be valid JSON." });
+    }
+  }
+  const parsed = schema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  const fields: Record<string, string> = {};
+  for (const issue of parsed.error.issues) {
+    const key = issue.path.length ? issue.path.join(".") : "_";
+    if (!(key in fields)) fields[key] = issue.message;
+  }
+  throw new ApiError("VALIDATION_FAILED", "Some fields are missing or invalid.", fields);
+}
+
 /** Validates the query string with a contract schema (same error shape as parseBody). */
 export function parseQuery<T>(req: Request, schema: ZodType<T>): T {
   const raw = Object.fromEntries(new URL(req.url).searchParams.entries());

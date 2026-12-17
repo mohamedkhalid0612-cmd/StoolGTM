@@ -23,6 +23,8 @@ import { CompaniesAddedCard, ResearchCard } from "@/components/dashboard/Activit
 import { DateRangeControl, RangeCompareLine } from "@/components/dashboard/DateRangeControl";
 import { useHomeRange, useIsPhone, useMediaQuery } from "@/components/dashboard/hooks";
 import { KpiCard, type KpiChange, type LoadState } from "@/components/dashboard/KpiCard";
+import { AutopilotHomeCard } from "@/components/dashboard/AutopilotCard";
+import { LinkedinCard } from "@/components/dashboard/LinkedinCard";
 import { OutreachCards } from "@/components/dashboard/OutreachCards";
 import { IcpCard, LatestSearchCard, SearchesUsedCard } from "@/components/dashboard/SearchCards";
 import { NextStepsCard, SetupChecklistCard } from "@/components/dashboard/SetupCards";
@@ -230,6 +232,12 @@ export function DashboardView() {
 
         {/* CR-015: the outreach numbers, drawn only when the server sent them. */}
         <OutreachCards numbers={summary.data?.outreach} />
+
+        {/* CR-016 phase E2: the LinkedIn companion's numbers (numbers only, never a name), drawn only when the server sent them. */}
+        <LinkedinCard numbers={summary.data?.linkedin} />
+
+        {/* CR-018 phase F1: the Autopilot card (numbers only), next to the LinkedIn card. It reads its own status and draws nothing until it has it. */}
+        <AutopilotHomeCard canSeeHeld={canReview} />
 
         <BentoCell span={{ md: 6, xl: 8 }}>
           <ResearchCard state={activityState} activity={a} today={today} tz={timeZone} noResearchYet={noResearchYet} chartHeight={wide ? 290 : phone ? 150 : 210} />

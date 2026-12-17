@@ -30,7 +30,13 @@
  *   POST /api/companion/tasks/[id]/result CompanionResult -> { accepted: true }                       device token
  * The paths contain no word the no-send scan refuses (rule S18). Nothing here names a sent state of a draft: a finished task is COMPLETED.
  *
- * Privacy (NFR-PRIV-1): a contact's name and profile link are PERSONAL DATA that a person typed in. They are visible to Reviewer and Admin only, are never in an
+ * CR-018 phases F2 and F3 (2026-12-16, owner decision A2 and A4, binding): two more task kinds. FIND_CONTACTS: the companion searches the LinkedIn people of ONE company for the ICP's job
+ * titles and returns up to five result cards (name, headline, profile link, nothing else). CHECK_REPLY: the companion opens the conversation with a contact the product already
+ * wrote to and returns that contact's own recent messages (text only). These two results are the ONLY places where text read from LinkedIn travels to the server; they carry
+ * personal data and follow the rules in `lib/contracts/replies.ts` and `people.ts`: stored for a short time, never in an audit row, a log line, an error text, a bell item or Home.
+ * Searching and reading replies are switched on per organization by an Admin (Autopilot settings `find_contacts`, `read_replies`) and work in rehearsal first.
+ *
+ * Privacy (NFR-PRIV-1): a contact's name and profile link are PERSONAL DATA (typed in by a person, or since CR-018 read from a search result card). They are visible to Reviewer and Admin only, are never in an
  * audit row, a log line, an error text or a notification, and are removed with the company, with a data-subject objection (M6) and when a contact is removed.
  * The claim answer carries the profile link and the approved text, never the contact's name.
  */
@@ -49,6 +55,11 @@ export const LINKEDIN_API_VERSION = 1;
 /** The stored form of a profile link: `https://www.linkedin.com/in/<slug>` (lower case, no query, no trailing slash). */
 const PROFILE_PATH_RE = /^\/in\/([A-Za-z0-9_%-]{3,100})\/?$/;
 export const LINKEDIN_PROFILE_URL_RE = /^https:\/\/www\.linkedin\.com\/in\/[a-z0-9_%-]{3,100}$/;
+/**
+ * A slug that holds an encoded dot, slash or backslash (`%2e`, `%2f`, `%5c`, any case) is refused everywhere: a browser resolves `/in/%2e%2e` to the site root, so such a "profile link"
+ * is not a person's page (independent review of phase E3, LOW-6). Real profile slugs, including percent-encoded letters of other alphabets, never need these three.
+ */
+export const LINKEDIN_PROFILE_SLUG_FORBIDDEN_RE = /%(?:2e|2f|5c)/i;
 
 /**
  * Turns what a person pasted into the stored form, or null when it is not a personal profile link (a company page, a post, a search, another host, a link with
@@ -68,7 +79,8 @@ export function normalizeLinkedInProfileUrl(input: string): string | null {
   const host = url.hostname.toLowerCase();
   if (host !== "linkedin.com" && host !== "www.linkedin.com") return null;
   const m = PROFILE_PATH_RE.exec(url.pathname);
-  return m ? `https://www.linkedin.com/in/${m[1].toLowerCase()}` : null;
+  if (!m || LINKEDIN_PROFILE_SLUG_FORBIDDEN_RE.test(m[1])) return null;
+  return `https://www.linkedin.com/in/${m[1].toLowerCase()}`;
 }
 
 export const LINKEDIN_CONTACT_NAME_MAX = 120;
@@ -152,7 +164,12 @@ export const ContactView = z.object({
   connection_checked_at: IsoDateTime.nullable(),
   /** When the last connection request went out (K4: the 90-day rule). */
   last_request_at: IsoDateTime.nullable(),
-  added_by: z.string().min(1),
+  /** The person who added the contact; null when the companion's people search found it (CR-018 F2: `source` says which). */
+  added_by: z.string().min(1).nullable(),
+  /** CR-018 F2, optional: where the contact came from (absent in answers written before F2: means "person"). */
+  source: z.enum(["person", "companion_search"]).optional(),
+  /** CR-018 F3, optional: the contact asked to be left alone (or a complaint was read): nothing more is ever written to this person. Set only by the server. */
+  do_not_contact: z.boolean().optional(),
   created_at: IsoDateTime,
 });
 export type ContactView = z.infer<typeof ContactView>;
@@ -175,6 +192,10 @@ export const LINKEDIN_LIMIT_CEILINGS = {
   connect_hourly: 5,
   connect_weekly: 100,
   check_daily: 100,
+  /** CR-018 F2: people searches (FIND_CONTACTS) and F3: conversation reads (CHECK_REPLY). */
+  search_daily: 30,
+  search_hourly: 6,
+  reply_check_daily: 100,
 } as const;
 export const LINKEDIN_MIN_GAP_FLOOR = 2;
 export const LINKEDIN_LIMIT_DEFAULTS = {
@@ -185,6 +206,9 @@ export const LINKEDIN_LIMIT_DEFAULTS = {
   connect_hourly: 2,
   connect_weekly: 50,
   check_daily: 40,
+  search_daily: 15,
+  search_hourly: 3,
+  reply_check_daily: 40,
 } as const;
 
 const limit = (max: number) => z.number().int().min(0).max(max);
@@ -197,6 +221,10 @@ export const LinkedinLimits = z
     connect_hourly: limit(LINKEDIN_LIMIT_CEILINGS.connect_hourly),
     connect_weekly: limit(LINKEDIN_LIMIT_CEILINGS.connect_weekly),
     check_daily: limit(LINKEDIN_LIMIT_CEILINGS.check_daily),
+    /** CR-018 F2/F3, optional so a client (or a saved row) that has only the CR-016 seven keeps working: an absent value means the default in `LINKEDIN_LIMIT_DEFAULTS`. */
+    search_daily: limit(LINKEDIN_LIMIT_CEILINGS.search_daily).optional(),
+    search_hourly: limit(LINKEDIN_LIMIT_CEILINGS.search_hourly).optional(),
+    reply_check_daily: limit(LINKEDIN_LIMIT_CEILINGS.reply_check_daily).optional(),
   })
   .strict();
 export type LinkedinLimits = z.infer<typeof LinkedinLimits>;
@@ -256,7 +284,20 @@ export const LinkedinSettingsView = LinkedinSettingsBase.extend({
   paused_at: IsoDateTime.nullable(),
   kill_switch: z.boolean(),
   /** What the screen shows next to each field; the ceilings are enforced by the schema above and again by the server. */
-  ceilings: z.object({ ...LINKEDIN_LIMIT_CEILINGS, min_gap_floor: z.literal(LINKEDIN_MIN_GAP_FLOOR) }),
+  ceilings: z.object({
+    message_daily: z.literal(LINKEDIN_LIMIT_CEILINGS.message_daily),
+    message_hourly: z.literal(LINKEDIN_LIMIT_CEILINGS.message_hourly),
+    min_gap_minutes: z.literal(LINKEDIN_LIMIT_CEILINGS.min_gap_minutes),
+    connect_daily: z.literal(LINKEDIN_LIMIT_CEILINGS.connect_daily),
+    connect_hourly: z.literal(LINKEDIN_LIMIT_CEILINGS.connect_hourly),
+    connect_weekly: z.literal(LINKEDIN_LIMIT_CEILINGS.connect_weekly),
+    check_daily: z.literal(LINKEDIN_LIMIT_CEILINGS.check_daily),
+    /** CR-018 F2/F3, optional (absent in answers written before): the server sends them; the screen falls back to `LINKEDIN_LIMIT_CEILINGS`. */
+    search_daily: z.literal(LINKEDIN_LIMIT_CEILINGS.search_daily).optional(),
+    search_hourly: z.literal(LINKEDIN_LIMIT_CEILINGS.search_hourly).optional(),
+    reply_check_daily: z.literal(LINKEDIN_LIMIT_CEILINGS.reply_check_daily).optional(),
+    min_gap_floor: z.literal(LINKEDIN_MIN_GAP_FLOOR),
+  }),
   /** Active devices (not revoked). */
   devices: Count,
   updated_at: IsoDateTime.nullable(),
@@ -309,7 +350,7 @@ export const LINKEDIN_POLL_MIN_SECONDS = 30;
 // Tasks (K2). Three kinds in one queue.
 // ---------------------------------------------------------------------------------------------------------------------
 
-export const TASK_KINDS = ["CONNECT", "CHECK_CONNECTION", "MESSAGE"] as const;
+export const TASK_KINDS = ["CONNECT", "CHECK_CONNECTION", "MESSAGE", "FIND_CONTACTS", "CHECK_REPLY"] as const;
 export const TaskKind = z.enum(TASK_KINDS);
 export type TaskKind = z.infer<typeof TaskKind>;
 
@@ -326,7 +367,8 @@ export const TASK_FINAL_STATES: readonly TaskState[] = ["COMPLETED", "FAILED", "
 export const TASK_TRANSITIONS: Readonly<Record<TaskState, readonly TaskState[]>> = {
   QUEUED: ["CLAIMED", "CANCELLED"],
   WAITING_FOR_CONNECTION: ["QUEUED", "CANCELLED"],
-  CLAIMED: ["COMPLETED", "FAILED", "NEEDS_PERSON", "QUEUED"], // QUEUED: a rehearsal, or the lease ran out with attempts left
+  // QUEUED: a rehearsal, or the lease of a CONNECT or CHECK ran out with attempts left. The lease of a MESSAGE that ran out ends NEEDS_PERSON (DELIVERY_UNKNOWN), never QUEUED.
+  CLAIMED: ["COMPLETED", "FAILED", "NEEDS_PERSON", "QUEUED"],
   COMPLETED: [],
   FAILED: [],
   CANCELLED: [],
@@ -336,7 +378,10 @@ export function taskMoveAllowed(from: TaskState, to: TaskState): boolean {
   return TASK_TRANSITIONS[from].includes(to);
 }
 
-/** A lease lasts this long; a lease that ran out returns the task to QUEUED, or ends it FAILED after LINKEDIN_MAX_ATTEMPTS claims. */
+/**
+ * A lease lasts this long. A CONNECT or CHECK whose lease ran out returns to QUEUED (FAILED after LINKEDIN_MAX_ATTEMPTS claims). A MESSAGE whose lease ran out
+ * ends NEEDS_PERSON with DELIVERY_UNKNOWN and pauses sending: it may already be in the person's inbox, so it is never handed out twice.
+ */
 export const LINKEDIN_LEASE_SECONDS = 300;
 export const LINKEDIN_MAX_ATTEMPTS = 2;
 /**
@@ -356,6 +401,10 @@ export const QueueTaskInput = z.discriminatedUnion("kind", [
       follow_up_days: z.union([z.literal(OUTREACH_FOLLOW_UP_QUICK_PICKS[0]), z.literal(OUTREACH_FOLLOW_UP_QUICK_PICKS[1]), z.literal(OUTREACH_FOLLOW_UP_QUICK_PICKS[2])]).nullable().optional(),
     })
     .strict(),
+  /** CR-018 F2: look for people to write to at one company (Reviewer or Admin; Autopilot queues it itself). */
+  z.object({ kind: z.literal("FIND_CONTACTS"), company_id: z.uuid() }).strict(),
+  /** CR-018 F3: read the conversation with one contact once (Reviewer or Admin; Autopilot queues it itself). */
+  z.object({ kind: z.literal("CHECK_REPLY"), contact_id: z.uuid() }).strict(),
 ]);
 export type QueueTaskInput = z.infer<typeof QueueTaskInput>;
 
@@ -371,12 +420,14 @@ export const TaskView = z.object({
   state: TaskState,
   company_id: z.string().min(1),
   company_name: z.string(),
-  contact_id: z.string().min(1),
-  /** Reviewer and Admin only (the list is theirs). Never in a log or an audit row. */
-  contact_name: z.string(),
+  /** Null for a FIND_CONTACTS task (it is about a company, not a person). */
+  contact_id: z.string().min(1).nullable(),
+  /** Reviewer and Admin only (the list is theirs). Never in a log or an audit row. Null for a FIND_CONTACTS task. */
+  contact_name: z.string().nullable(),
   draft_id: z.string().nullable(),
   draft_version: z.number().int().min(1).nullable(),
-  queued_by: z.string().min(1),
+  /** The person who queued it; null when there is none: the Autopilot (CR-018) queued a request or a message, or the server itself made a connection check. */
+  queued_by: z.string().min(1).nullable(),
   queued_at: IsoDateTime,
   /** A waiting message runs at the earliest at this time (set when the contact is CONNECTED). */
   run_after: IsoDateTime.nullable(),
@@ -401,13 +452,47 @@ export const ClaimRequest = z.object({ rehearse: z.boolean().default(false) }).s
 export type ClaimRequest = z.infer<typeof ClaimRequest>;
 
 const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
-const ProfileUrlOut = z.string().regex(LINKEDIN_PROFILE_URL_RE);
+const ProfileUrlOut = z.string().regex(LINKEDIN_PROFILE_URL_RE).refine((u) => !LINKEDIN_PROFILE_SLUG_FORBIDDEN_RE.test(u), "Not a personal profile link");
 const claimedBase = { task_id: z.string().min(1), profile_url: ProfileUrlOut, lease_expires_at: IsoDateTime };
+
+/** CR-018 F2: most cards one people search returns, and the most job-title phrases it is given. */
+export const LINKEDIN_FIND_MAX_CANDIDATES = 5;
+export const LINKEDIN_FIND_MAX_TITLES = 6;
+export const LINKEDIN_FIND_TITLE_MAX_CHARS = 60;
+/** CR-018 F3: most of a contact's recent messages one conversation read returns, and the longest text of one (the same ceiling as a message we send). */
+export const LINKEDIN_REPLY_MAX_MESSAGES = 5;
+export const LINKEDIN_REPLY_TEXT_MAX_CHARS = 2000;
+/** One people-search result card (named PersonCard because `Candidate` is a company candidate of Discover): exactly these three fields (decision A4: "name, headline, profile link, nothing else"). */
+export const PersonCard = z
+  .object({
+    name: z.string().trim().min(1).max(LINKEDIN_CONTACT_NAME_MAX),
+    headline: z.string().trim().max(220),
+    profile_url: ProfileUrlOut,
+  })
+  .strict();
+export type PersonCard = z.infer<typeof PersonCard>;
+/** One message the contact wrote: its text, nothing else (no name, no time, no link: the server keeps its own time). Oldest first in a result. */
+export const IncomingMessage = z.object({ text: z.string().trim().min(1).max(LINKEDIN_REPLY_TEXT_MAX_CHARS) }).strict();
+export type IncomingMessage = z.infer<typeof IncomingMessage>;
 export const ClaimedTask = z.discriminatedUnion("kind", [
   z.object({ ...claimedBase, kind: z.literal("CONNECT") }),
   z.object({ ...claimedBase, kind: z.literal("CHECK_CONNECTION") }),
   /** `text` is the approved draft in its LinkedIn form; `text_hash` is its SHA-256 and the companion echoes it in the result. The contact's name is never sent. */
   z.object({ ...claimedBase, kind: z.literal("MESSAGE"), text: z.string().min(1).max(LINKEDIN_MESSAGE_MAX_CHARS), text_hash: Sha256Hex }),
+  /**
+   * CR-018 F2. Search the people of the company named `company_name` (a business name, not personal data) for the job-title phrases in `title_keywords` (roles from the ICP,
+   * never a person) and return at most `max_results` cards. The task carries no profile link: there is no contact yet.
+   */
+  z.object({
+    task_id: z.string().min(1),
+    lease_expires_at: IsoDateTime,
+    kind: z.literal("FIND_CONTACTS"),
+    company_name: z.string().trim().min(1).max(200),
+    title_keywords: z.array(z.string().trim().min(2).max(LINKEDIN_FIND_TITLE_MAX_CHARS)).min(1).max(LINKEDIN_FIND_MAX_TITLES),
+    max_results: z.literal(LINKEDIN_FIND_MAX_CANDIDATES),
+  }),
+  /** CR-018 F3. Open the conversation with the person at `profile_url` and return up to `max_messages` of THEIR most recent messages (not ours). */
+  z.object({ ...claimedBase, kind: z.literal("CHECK_REPLY"), max_messages: z.literal(LINKEDIN_REPLY_MAX_MESSAGES) }),
 ]);
 export type ClaimedTask = z.infer<typeof ClaimedTask>;
 
@@ -434,10 +519,16 @@ export type ClaimResponse = z.infer<typeof ClaimResponse>;
 export const CONNECT_RESULT_CODES = ["REQUESTED", "ALREADY_PENDING", "ALREADY_CONNECTED"] as const;
 export const CHECK_RESULT_CODES = ["ACCEPTED", "STILL_PENDING", "NOT_CONNECTED", "UNKNOWN"] as const;
 export const MESSAGE_RESULT_CODES = ["DELIVERED"] as const;
+/** CR-018 F2: FOUND carries 1 to 5 cards; NONE_FOUND means the page was fine and no person matched (or the company page was not found). */
+export const FIND_RESULT_CODES = ["FOUND", "NONE_FOUND"] as const;
+/** CR-018 F3: NEW_MESSAGES carries 1 to 5 texts; NO_NEW_MESSAGES means the thread exists and the contact wrote nothing; NO_THREAD means there is no conversation with this person yet. */
+export const REPLY_RESULT_CODES = ["NEW_MESSAGES", "NO_NEW_MESSAGES", "NO_THREAD"] as const;
 export const DONE_CODES_BY_KIND: Readonly<Record<TaskKind, readonly string[]>> = {
   CONNECT: CONNECT_RESULT_CODES,
   CHECK_CONNECTION: CHECK_RESULT_CODES,
   MESSAGE: MESSAGE_RESULT_CODES,
+  FIND_CONTACTS: FIND_RESULT_CODES,
+  CHECK_REPLY: REPLY_RESULT_CODES,
 };
 
 /** The companion stopped and a person must act on LinkedIn (D6). Any of these pauses the organization's sending and records a notice. */
@@ -449,9 +540,23 @@ export const NEEDS_PERSON_CODES = [
   "PAGE_NOT_AS_EXPECTED",
   "MESSAGE_BOX_NOT_FOUND",
   "CONTACT_NOT_FOUND",
+  /**
+   * The message may or may not have gone out. The companion reports it when it pressed Send but could not confirm the message in the thread; the SERVER sets it
+   * when the lease of a MESSAGE ran out with no result. A person looks at the conversation on LinkedIn and, if the message is there, marks the draft as sent
+   * by hand. A MESSAGE is never claimed a second time (it could reach the person twice).
+   */
+  "DELIVERY_UNKNOWN",
 ] as const;
 export const NeedsPersonCode = z.enum(NEEDS_PERSON_CODES);
 export type NeedsPersonCode = z.infer<typeof NeedsPersonCode>;
+/**
+ * FAILED means "certainly nothing happened on LinkedIn". For a CONNECT or CHECK_CONNECTION the server accepts any of these codes (a repeat is harmless). For a
+ * MESSAGE a TIMEOUT or UNEXPECTED_ERROR cannot prove that nothing was sent (the failure may come after the Send click), so the SERVER treats FAILED with
+ * either code on a MESSAGE as DELIVERY_UNKNOWN (NEEDS_PERSON, the organization pauses, the draft is not queued again). The companion reports FAILED for a MESSAGE
+ * only when it stopped BEFORE it pressed Send, and reports NEEDS_PERSON/DELIVERY_UNKNOWN itself once it pressed Send and cannot confirm the message. For a MESSAGE the one code the
+ * server keeps as plain FAILED is LEASE_LOST: the companion noticed its lease had ended and stopped before Send (so the draft may be queued again). A lease that ran out with no
+ * result at all is ended DELIVERY_UNKNOWN by the server itself.
+ */
 export const FAILURE_CODES = ["TIMEOUT", "UNEXPECTED_ERROR", "LEASE_LOST"] as const;
 export const FailureCode = z.enum(FAILURE_CODES);
 export type FailureCode = z.infer<typeof FailureCode>;
@@ -461,7 +566,17 @@ export type FailureCode = z.infer<typeof FailureCode>;
  * is the hash it sent. A rehearsal changes nothing. No free text and no page content ever travels in a result.
  */
 export const CompanionResult = z.discriminatedUnion("outcome", [
-  z.object({ outcome: z.literal("DONE"), code: z.enum([...CONNECT_RESULT_CODES, ...CHECK_RESULT_CODES, ...MESSAGE_RESULT_CODES]), text_hash: Sha256Hex.optional() }).strict(),
+  z
+    .object({
+      outcome: z.literal("DONE"),
+      code: z.enum([...CONNECT_RESULT_CODES, ...CHECK_RESULT_CODES, ...MESSAGE_RESULT_CODES, ...FIND_RESULT_CODES, ...REPLY_RESULT_CODES]),
+      text_hash: Sha256Hex.optional(),
+      /** FIND_CONTACTS with FOUND only (see `doneShapeFitsKind`). */
+      candidates: z.array(PersonCard).max(LINKEDIN_FIND_MAX_CANDIDATES).optional(),
+      /** CHECK_REPLY with NEW_MESSAGES only (see `doneShapeFitsKind`). */
+      messages: z.array(IncomingMessage).max(LINKEDIN_REPLY_MAX_MESSAGES).optional(),
+    })
+    .strict(),
   z.object({ outcome: z.literal("REHEARSED") }).strict(),
   z.object({ outcome: z.literal("NEEDS_PERSON"), code: NeedsPersonCode }).strict(),
   z.object({ outcome: z.literal("FAILED"), code: FailureCode }).strict(),
@@ -473,14 +588,27 @@ export function doneCodeFitsKind(kind: TaskKind, code: string): boolean {
   return DONE_CODES_BY_KIND[kind].includes(code);
 }
 
+/**
+ * True when a DONE result carries exactly what its kind and code allow (CR-018): FIND_CONTACTS FOUND has 1 to 5 `candidates` and no `messages`; any other FIND code has none;
+ * CHECK_REPLY NEW_MESSAGES has 1 to 5 `messages` and no `candidates`; any other CHECK_REPLY code has none; every other kind carries neither. The server refuses the result
+ * (and writes a LINKEDIN_RESULT_REFUSED row with the reason code) when this is false.
+ */
+export function doneShapeFitsKind(kind: TaskKind, r: { code: string; candidates?: readonly unknown[]; messages?: readonly unknown[] }): boolean {
+  const c = r.candidates?.length ?? 0;
+  const m = r.messages?.length ?? 0;
+  if (kind === "FIND_CONTACTS") return m === 0 && (r.code === "FOUND" ? c >= 1 && c <= LINKEDIN_FIND_MAX_CANDIDATES : c === 0);
+  if (kind === "CHECK_REPLY") return c === 0 && (r.code === "NEW_MESSAGES" ? m >= 1 && m <= LINKEDIN_REPLY_MAX_MESSAGES : m === 0);
+  return c === 0 && m === 0;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Numbers
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** GET /api/linkedin/usage: what the companion did today, this hour and this week against the limits; no names. */
 export const LinkedinUsage = z.object({
-  day: z.object({ connect: Count, message: Count, check: Count }),
-  hour: z.object({ connect: Count, message: Count }),
+  day: z.object({ connect: Count, message: Count, check: Count, search: Count, reply_check: Count }),
+  hour: z.object({ connect: Count, message: Count, search: Count }),
   week: z.object({ connect: Count }),
   limits: LinkedinLimits,
   /** The earliest time the next task may be handed out, when a limit or the window is holding it back. */
@@ -489,6 +617,26 @@ export const LinkedinUsage = z.object({
   contacts: z.object({ total: Count, connected: Count, pending: Count }),
 });
 export type LinkedinUsage = z.infer<typeof LinkedinUsage>;
+
+/**
+ * CR-016 phase E2, optional `linkedin` on GET /api/dashboard/summary: the companion's numbers for Home (numbers only, never a name). Companies are counted once
+ * however many contacts they have. `requested_companies` = companies with a contact whose connection request went out (`last_request_at` set); `connected_companies`
+ * = companies with a CONNECTED contact; `waiting_tasks` = tasks QUEUED or WAITING_FOR_CONNECTION; `needs_person_tasks` = tasks NEEDS_PERSON; `delivered_today` =
+ * messages the companion delivered today in the settings time zone. The acceptance rate is computed in the UI (connected / requested, null when nothing was requested).
+ * Present for every role that can open Home; absent in answers written before this phase.
+ */
+export const LinkedinHomeNumbers = z.object({
+  enabled: z.boolean(),
+  paused: z.boolean(),
+  /** The kill switch is set (an Admin stopped the companion; it shows as "Stopped" on Home). Independent of `paused`. */
+  kill_switch: z.boolean(),
+  requested_companies: z.number().int().min(0),
+  connected_companies: z.number().int().min(0),
+  waiting_tasks: z.number().int().min(0),
+  needs_person_tasks: z.number().int().min(0),
+  delivered_today: z.number().int().min(0),
+});
+export type LinkedinHomeNumbers = z.infer<typeof LinkedinHomeNumbers>;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Fixed texts (set by the server) and audit
@@ -536,8 +684,17 @@ export const LINKEDIN_AUDIT_ACTIONS = [
   "LINKEDIN_NEEDS_PERSON",
   "LINKEDIN_CONNECT_REQUESTED",
   "LINKEDIN_CONNECTION_ACCEPTED",
+  /** A pending request, or a contact left UNKNOWN, ran past `request_expiry_days` (counts only when it is the housekeeping summary row). */
   "LINKEDIN_CONNECTION_EXPIRED",
   "LINKEDIN_CHECK_DONE",
   "LINKEDIN_MESSAGE_DELIVERED",
+  /** A device with a valid token sent a result the server refused (not its task, wrong kind, wrong hash): ids and the reason code only. */
+  "LINKEDIN_RESULT_REFUSED",
+  /** Phase E4: a member was removed from the organization: counts of devices revoked and queued tasks cancelled only. */
+  "LINKEDIN_MEMBER_OFFBOARDED",
+  /** CR-018 F2: a people search finished: company id, how many cards came back, whether one was saved (counts only; never a name, headline or link). */
+  "LINKEDIN_PEOPLE_SEARCHED",
+  /** CR-018 F2: the server saved one found person as a contact (contact id and company id only). */
+  "LINKEDIN_CONTACT_FOUND",
 ] as const;
 export type LinkedinAuditAction = (typeof LINKEDIN_AUDIT_ACTIONS)[number];

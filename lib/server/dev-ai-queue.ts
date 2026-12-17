@@ -67,7 +67,7 @@ export interface PersonaTaskContext {
   draft_version: number;
 }
 
-export type AiTaskKind = "icp" | "offers" | "insights" | "draft" | "persona_score";
+export type AiTaskKind = "icp" | "offers" | "insights" | "draft" | "persona_score" | "reply_classify" | "reply_answer";
 export type AiTaskStatus = "pending" | "done" | "failed";
 
 export interface AiTask {

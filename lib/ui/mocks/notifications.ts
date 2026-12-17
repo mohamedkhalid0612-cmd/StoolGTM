@@ -15,6 +15,8 @@
  * Follow-up reminders (CR-015 phase B, kind `follow_up_due`) are not stored in the feed. They are worked out on every request from the mock's own
  * sent messages (see `followUpEvents`), as the real server reads them from `outreach_messages`: a message whose follow-up date has arrived and that has
  * no outcome is one item, so marking an outcome, clearing the date or moving it to a later day takes it away at once. `?mock-seed=outreach` has one.
+ * CR-018 phases F3/F4: `reply_needs_you` (a reply that waits for a person) and `meeting_booked` (an outreach record whose outcome is MEETING) are worked out the same way, from `db.replies` and
+ * the mock's own outreach rows (see `replyEvents`); `?mock-seed=replies` and `?mock-seed=linkedin-people` have both.
  * Each set also adds the board's sample companies (Fernhollow Foods, Holtby Cold Chain, Larchmere Logistics …) when the
  * mock has no companies yet, so search and the links in the rows have something to open. Mock builds only.
  */
@@ -216,6 +218,76 @@ export function followUpEvents(db: MockDb, now: number): MockEvent[] {
 }
 
 /**
+ * The LinkedIn companion's events (CR-016 phase E2), worked out on every request from the mock's own companion state, as the real server reads them from `linkedin_tasks` and
+ * `outreach_contacts`: one `linkedin_needs_person` item per task that is NEEDS_PERSON (at `finished_at`, keyed by the task id), and one `linkedin_connection_accepted` item per contact that is
+ * CONNECTED (at `connection_changed_at`, keyed by the contact id). A contact moved out of CONNECTED leaves the bell. They carry the company and a fixed code, never a contact's name or link
+ * (the bell is read by every role). Only events inside the 30-day window are listed. Nobody is the actor.
+ */
+export function linkedinEvents(db: MockDb, now: number): MockEvent[] {
+  const state = db.linkedin;
+  if (!state) return [];
+  const from = now - NOTIFICATION_WINDOW_DAYS * DAY;
+  const events: MockEvent[] = [];
+  for (const t of state.tasks) {
+    if (t.state !== "NEEDS_PERSON" || t.finished_at === null || t.needs_person_code === null) continue;
+    const at = Date.parse(t.finished_at);
+    if (at < from || at > now) continue;
+    events.push({
+      kind: "linkedin_needs_person",
+      key: `linkedin_needs_person:${t.id}`,
+      at: t.finished_at,
+      by: null,
+      company: { id: t.company_id, name: t.company_name },
+      task_id: t.id,
+      task_kind: t.kind,
+      code: t.needs_person_code as Extract<MockEvent, { kind: "linkedin_needs_person" }>["code"],
+    });
+  }
+  for (const c of state.contacts) {
+    if (c.connection_state !== "CONNECTED" || c.connection_changed_at === null) continue;
+    const at = Date.parse(c.connection_changed_at);
+    const company = db.companies.find((x) => x.id === c.company_id);
+    if (!company || at < from || at > now) continue;
+    events.push({ kind: "linkedin_connection_accepted", key: `linkedin_connection_accepted:${c.id}`, at: c.connection_changed_at, by: null, company: { id: company.id, name: company.name }, contact_id: c.id });
+  }
+  return events;
+}
+
+/**
+ * CR-018 F3/F4: one `reply_needs_you` item per reply that waits for a person (state HANDED_OVER; at the time it arrived, keyed by the reply id; it leaves the bell when the reply is closed), and
+ * one `meeting_booked` item per outreach record whose outcome is MEETING (at `outcome_at`, keyed by the outreach id; the actor is null when the system read the confirmation, otherwise a person).
+ * They carry the company and fixed codes, never a reply's text, a contact's name or a link (the bell is read by every role). Only events inside the 30-day window are listed.
+ */
+export function replyEvents(db: MockDb, now: number): MockEvent[] {
+  const from = now - NOTIFICATION_WINDOW_DAYS * DAY;
+  const events: MockEvent[] = [];
+  for (const r of db.replies ?? []) {
+    const at = Date.parse(r.received_at);
+    if (r.state !== "HANDED_OVER" || at < from || at > now) continue;
+    events.push({
+      kind: "reply_needs_you",
+      key: `reply_needs_you:${r.id}`,
+      at: r.received_at,
+      by: null,
+      company: { id: r.company.id, name: r.company.name },
+      reply_id: r.id,
+      reasons: r.hand_over.length > 0 ? [...r.hand_over] : ["UNCLEAR"],
+    });
+  }
+  for (const row of outreachRows(db)) {
+    if (row.outcome !== "MEETING" || row.outcome_at === null) continue;
+    const at = Date.parse(row.outcome_at);
+    const company = db.companies.find((c) => c.id === row.company_id);
+    if (!company || at < from || at > now) continue;
+    events.push({ kind: "meeting_booked", key: `meeting_booked:${row.id}`, at: row.outcome_at, by: row.outcome_source === "autopilot" ? null : row.sent_by, company: { id: company.id, name: company.name }, outreach_id: row.id });
+  }
+  return events;
+}
+
+/** Every event that is worked out from other tables rather than stored: the follow-up reminders, the LinkedIn companion's events, and the replies and meetings of Autopilot. */
+export const derivedEvents = (db: MockDb, now: number): MockEvent[] => [...followUpEvents(db, now), ...linkedinEvents(db, now), ...replyEvents(db, now)];
+
+/**
  * Events inside the 30-day window that have already happened, newest first. `derived` are events worked out from other tables (the follow-up reminders):
  * they are already known to have happened (their own date test passed), so only the sorting applies to them.
  */
@@ -318,7 +390,7 @@ export function notificationsHandlers(db: MockDb, options: NotificationsMockOpti
     return null;
   };
   const person = (f: MockFeed): Person => (f.people[db.user.id] ??= { read_all_at: null, reads: [] });
-  const result = (f: MockFeed): NotificationReadResult => ({ unread_count: viewFor(f, db.user.id, now(), followUpEvents(db, now())).unread, read_all_at: f.people[db.user.id]?.read_all_at ?? null });
+  const result = (f: MockFeed): NotificationReadResult => ({ unread_count: viewFor(f, db.user.id, now(), derivedEvents(db, now())).unread, read_all_at: f.people[db.user.id]?.read_all_at ?? null });
 
   return [
     http.get("*/api/notifications", async ({ request }) => {
@@ -331,7 +403,7 @@ export function notificationsHandlers(db: MockDb, options: NotificationsMockOpti
       if (!parsed.success) return fail(400, "VALIDATION_FAILED", "Check the highlighted fields.");
       const { limit, cursor, unread_only } = parsed.data;
       const t = now();
-      const { items, unread } = viewFor(f, db.user.id, t, followUpEvents(db, t));
+      const { items, unread } = viewFor(f, db.user.id, t, derivedEvents(db, t));
       const pool = unread_only ? items.filter((i) => !i.read) : items;
       const from = cursor ? Math.max(0, Number.parseInt(cursor, 10) || 0) : 0;
       const page = pool.slice(from, from + limit);
@@ -351,7 +423,7 @@ export function notificationsHandlers(db: MockDb, options: NotificationsMockOpti
       const parsed = MarkNotificationsReadInput.safeParse(await request.json().catch(() => ({})));
       if (!parsed.success) return fail(400, "VALIDATION_FAILED", "Choose at least one notification.", { keys: parsed.error.issues[0]?.message ?? "Invalid keys" });
       const f = load();
-      const known = eventsInWindow(f, now(), followUpEvents(db, now()));
+      const known = eventsInWindow(f, now(), derivedEvents(db, now()));
       const events = parsed.data.keys.map((k) => known.find((e) => e.key === k));
       // One unknown key refuses the whole call and writes nothing (the same 404 as the real route).
       if (events.some((e) => !e)) return fail(404, "NOT_FOUND", "We could not find that.");

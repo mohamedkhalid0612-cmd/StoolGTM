@@ -7,6 +7,8 @@
  * NotificationKey does (the pattern uses only syntax that means the same in PostgreSQL and JavaScript), the rest of the function is the CR-012 function word for word, and the
  * security properties are the same (SECURITY DEFINER, empty search_path, not callable by API roles, triggers re-created idempotently). The live proof needs the migration applied
  * (the owner's separate yes): rls-cr012.test.ts then also accepts a follow_up_due key.
+ * CR-016 phase E2: the function is replaced once more by 20261216010000_sec_cr016_bell_guard.sql (twelve kinds, own test file sql-policies-cr016-bell.test.ts). This file keeps proving what
+ * ITS migration did: it lists exactly the ten kinds of that day (a migration that was applied is never edited), and the later file is the one that lists the contract's twelve.
  */
 import { describe, expect, it } from "vitest";
 import { NOTIFICATION_KINDS, NotificationKey } from "@/lib/contracts/notifications";
@@ -14,6 +16,12 @@ import { createdTables, parsePolicies, readMigrations, stripSqlComments } from "
 
 const FILE = "20261215050000_sec_cr015_bell_follow_up_guard.sql";
 const FIRST_FILE = "20261208030100_sec_cr012_notifications_guard.sql";
+const NEXT_FILE = "20261216010000_sec_cr016_bell_guard.sql"; // CR-016 phase E2: replaces the function again, with twelve kinds
+/** The ten kinds of 2026-12-15, as this file's migration lists them (the contract has two more since CR-016 phase E2). */
+const TEN_KINDS = [
+  "research_finished", "discovery_finished", "discovery_failed", "discovery_confirmed", "import_finished", "import_failed", "hold_placed", "hold_released", "offer_selected",
+  "follow_up_due",
+] as const;
 const OUTREACH_GUARD_FILE = "20261215030000_sec_cr015_outreach_guard.sql";
 const OUTREACH_TABLE_FILE = "20261215010000_be_cr015_outreach_messages.sql";
 const migrations = readMigrations();
@@ -29,12 +37,15 @@ const firstPattern = KEY_PATTERN.exec(firstFn)?.[1] ?? "";
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 
 describe("CR-015 phase B migration: the file", () => {
-  it("is a new file that sorts after the CR-012 guard and after phase A's two migrations; the CR-012 guard defines the function once and this file replaces it", () => {
+  it("is a new file that sorts after the CR-012 guard and after phase A's two migrations; the CR-012 guard defines the function once and this file replaces it (and CR-016 phase E2 replaces it again)", () => {
     expect(raw).not.toBe("");
     expect(firstSql).not.toBe("");
     for (const earlier of [FIRST_FILE, OUTREACH_TABLE_FILE, OUTREACH_GUARD_FILE]) expect(earlier < FILE, earlier).toBe(true);
     const definers = migrations.filter((m) => FUNCTION_DEFINITION.test(stripSqlComments(m.sql))).map((m) => m.name);
-    expect(definers).toEqual([FIRST_FILE, FILE]); // the old file is never edited: a later file replaces the function (create or replace)
+    // the old file is never edited: a later file replaces the function (create or replace). CR-018 phase F3 replaces it a fourth time (sql-policies-cr018-f3.test.ts): later definers sort after the CR-016 one.
+    expect(definers.filter((n) => n <= NEXT_FILE)).toEqual([FIRST_FILE, FILE, NEXT_FILE]);
+    for (const later of definers.filter((n) => n > NEXT_FILE)) expect(later, later).toMatch(/_cr018_/);
+    expect(FILE < NEXT_FILE).toBe(true);
   });
 
   it("says in its header that it is NOT APPLIED, why it is a new file, and what it does not check", () => {
@@ -61,22 +72,23 @@ describe("CR-015 phase B migration: the file", () => {
 });
 
 describe("CR-015 phase B migration: the key pattern", () => {
-  it("is applied to notification_reads and lists exactly the contract's kinds, follow_up_due included", () => {
+  it("is applied to notification_reads and lists exactly the ten kinds of that day (the contract's first ten), follow_up_due included", () => {
     expect(fn).not.toBe("");
     expect(fn).toMatch(/tg_table_name = 'notification_reads'/);
     expect(fn).toMatch(/v_row ->> 'event_key' is null/);
     const kinds = /\^\(([^)]+)\)/.exec(keyPattern)?.[1].split("|") ?? [];
-    expect(kinds.sort()).toEqual([...NOTIFICATION_KINDS].sort());
+    expect(kinds.sort()).toEqual([...TEN_KINDS].sort());
     expect(kinds).toContain("follow_up_due");
-    expect(NOTIFICATION_KINDS).toHaveLength(10);
+    expect([...NOTIFICATION_KINDS].slice(0, TEN_KINDS.length)).toEqual([...TEN_KINDS]); // the contract keeps these ten first; its two newer kinds are the later file's (sql-policies-cr016-bell.test.ts)
   });
 
-  it("accepts and refuses exactly what the contract's NotificationKey does", () => {
+  it("accepts and refuses what the contract's NotificationKey does for these ten kinds, and the two newer kinds are not in it (the later file adds them)", () => {
     expect(keyPattern).not.toBe("");
     const re = new RegExp(keyPattern);
     const ID = "0a0a0a0a-0000-4000-8000-000000000001";
+    for (const k of NOTIFICATION_KINDS.filter((x) => !(TEN_KINDS as readonly string[]).includes(x))) expect(re.test(`${k}:${ID}`), k).toBe(false); // that is why the function is replaced again
     const samples = [
-      ...NOTIFICATION_KINDS.map((k) => `${k}:${ID}`),
+      ...TEN_KINDS.map((k) => `${k}:${ID}`),
       `follow_up_due:${ID.toUpperCase()}`, "follow_up_due:msg_1", `follow_up_due:${ID} `, ` follow_up_due:${ID}`, `follow_up_due:${ID}\n`, `follow_up_due:${ID}:x`, `follow_up_due:${ID.slice(0, -1)}`,
       `follow_up_due${ID}`, `Follow_up_due:${ID}`, `follow_up:${ID}`, `follow_up_due_x:${ID}`, `follow_up_dues:${ID}`, `unknown:${ID}`, `follow-up-due:${ID}`, `follow_up_due:${ID.replace(/-/g, "")}`, "follow_up_due:", "",
     ];

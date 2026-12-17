@@ -7,3 +7,13 @@
 | Result | Date | Approved by owner |
 |--------|------|-------------------|
 | — (🟢 PASS / 🟡 PASS WITH NON-BLOCKING ISSUES / 🔴 FAIL) | | |
+
+## CR-016 phase E1 (the server side of the LinkedIn companion): status 2026-12-16
+
+Built and live-green, not yet part of a Green Gate (E2 to E4 are still to be built and the owner decides the gate).
+
+- Contract `lib/contracts/linkedin.ts` (coordinator), back end by WS-BE, live tests by WS-QA, independent security review by WS-SEC (no critical finding; 2 high and 4 medium fixed before the first apply; the rest logged as M5b-I20 to I30).
+- Three migrations applied to the development database on the owner's yes and read back: `20261215150000_be_cr016_linkedin_tables.sql`, `20261215170000_sec_cr016_linkedin_guard.sql`, `20261215190000_be_cr016_claim_clock_fix.sql` (a real race found by the live tests).
+- Live: `rls-cr016` 40, `CR016-E01` 9, `CR016-E02` 22 + 1 skipped by design, `CR016-E03` 23; regression of CR-015 A to D and the no-send probes 335 passed, 0 failed. Evidence: `evidence/phase-e1-live-2026-12-15.md`.
+- Not yet done: the screens and bell notices (E2), the companion program (E3), the independent review of E2 and E3, the owner's rehearsal on a real account (E4). Nothing is committed from CR-016 yet.
+- Open for the owner: the limits (messages, connection requests, checks), waiting days, whether a Researcher may see a contact's name (proposed no), retention of unused contacts, filing the founder's approval and the legal view in `project-docs/cr016/`.

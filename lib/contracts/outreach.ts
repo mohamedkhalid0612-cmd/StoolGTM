@@ -165,6 +165,8 @@ export const OutreachMessageView = z.object({
   sent_by_you: z.boolean(),
   outcome: OutreachOutcome.nullable(),
   outcome_at: IsoDateTime.nullable(),
+  /** CR-018 F3/F4, optional: who set the outcome: a person, or the system after it read the prospect's reply ("autopilot"). Absent before CR-018, and means a person when `outcome` is set. */
+  outcome_source: z.enum(["person", "autopilot"]).nullable().optional(),
   follow_up_on: IsoDate.nullable(),
   /** The follow-up date has arrived (today or earlier) and there is no outcome yet. Computed by the server from its own date. */
   follow_up_due: z.boolean(),

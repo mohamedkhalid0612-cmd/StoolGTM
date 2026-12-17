@@ -9,9 +9,9 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
  * decision 8). The one you are reading is marked, the others open it. CR-015 phase D: the list is the versions of ONE chain (the first message or its
  * follow-up, `chainOf`), and a follow-up says so in the description.
  */
-export function Versions({ versions, currentId, followUp = false }: { versions: readonly DraftHistoryItem[] | null; currentId: string; followUp?: boolean }) {
+export function Versions({ versions, currentId, followUp = false, reply = false }: { versions: readonly DraftHistoryItem[] | null; currentId: string; followUp?: boolean; reply?: boolean }) {
   return (
-    <BentoCard title="Versions" description={followUp ? "Every version of this follow-up. Only the newest can be acted on." : "Every version of this company's draft. Only the newest can be acted on."} bodyClassName="gap-2">
+    <BentoCard title="Versions" description={followUp ? "Every version of this follow-up. Only the newest can be acted on." : reply ? "Every version of this answer. Only the newest can be acted on." : "Every version of this company's draft. Only the newest can be acted on."} bodyClassName="gap-2">
       {versions === null ? (
         <p role="status" className="m-0 text-sm text-ink-muted">
           Reading the versions…

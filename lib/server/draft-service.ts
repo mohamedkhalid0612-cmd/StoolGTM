@@ -3,8 +3,9 @@
  * Route handlers stay thin: they run the role guard and call one function here. The organization id comes from the session, never from input.
  *
  * The model proposes, code decides. The AI only returns a proposal; the six rules (draft-validator.ts), the state machine (DRAFT_TRANSITIONS),
- * the roles, the consent gate and the eligibility checks are plain code in this file and in lib/domain. Nothing here sends anything, approves by itself,
- * approves more than one draft, or moves a draft to SENT.
+ * the roles, the consent gate and the eligibility checks are plain code in this file and in lib/domain. Nothing here sends anything, approves more than one draft
+ * at a time, or moves a draft to SENT. A person approves (`approveDraft`); the system approves only while the Autopilot is on for the organization and only through the code gate in
+ * draft-autopilot.ts, which calls the same shared step (`approveLoaded`). With the Autopilot off, which is the default, nothing approves by itself.
  *
  * Draft text, subjects and quotes are untrusted data: they are stored and returned as text, and NEVER put into an audit event, a log line or an error.
  * Audit details hold ids, the version, the format and rule numbers only.
@@ -22,6 +23,7 @@ import {
   FOLLOW_UP_NOT_NEEDED_MESSAGE,
   formatDraftFailure,
   type ApproveDraftInput,
+  type ApprovedVia,
   type CampaignRef,
   type CompanyDrafts,
   type CopyDraftInput,
@@ -72,8 +74,10 @@ import {
   type DraftRow,
 } from "@/lib/domain/draft-facts";
 import { validateDraft, type DraftValidationContext } from "@/lib/domain/draft-validator";
+import { usagePeriod } from "@/lib/domain/run";
 import { followUpOfOutreach, followUpValidatorFacts } from "@/lib/domain/followup";
 import { clearsFollowUp, draftOutreachOf, type OutreachRow } from "@/lib/domain/outreach";
+import { uid, type ActingContext } from "./actor";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { logEvent, queueRoot, readResult, readTask, rejectResult, updateTask, type DraftTaskContext } from "./dev-ai-queue";
@@ -105,19 +109,22 @@ export const today = (): string => now().toISOString().slice(0, 10);
 
 const conflict = (message: string): ApiError => new ApiError("CONFLICT", message);
 
+/** CR-018 F4: shown when someone tries to edit an answer to a reply (fixed sentence, no text of the reply). */
+const ANSWER_NOT_EDITABLE_MESSAGE = "An answer to a reply cannot be edited here. Reject it and write to the person on LinkedIn yourself, or approve it as it is.";
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Audit (ids, version, format and rule numbers only: never draft text)
 // ---------------------------------------------------------------------------------------------------------------------
 
-export async function audit(ctx: SessionContext, store: Store, action: M5AuditAction | FollowUpAuditAction, target: { type: "draft" | "company"; id: string }, details: Record<string, unknown> = {}): Promise<void> {
-  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action, targetType: target.type, targetId: target.id, details });
+export async function audit(ctx: ActingContext, store: Store, action: M5AuditAction | FollowUpAuditAction, target: { type: "draft" | "company"; id: string }, details: Record<string, unknown> = {}): Promise<void> {
+  await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action, targetType: target.type, targetId: target.id, details });
 }
 
-/** Ids and numbers only. A follow-up's rows say so (`sequence: 2`); a first message's details are exactly as before. */
+/** Ids and numbers only. A follow-up's rows say so (`sequence: 2`) and an answer to a reply too (`sequence: 3`); a first message's details are exactly as before. */
 const draftDetails = (row: Pick<DraftRow, "company_id" | "version" | "sequence">, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   company_id: row.company_id,
   version: row.version,
-  ...(row.sequence === 2 ? { sequence: 2 } : {}),
+  ...(row.sequence === 2 || row.sequence === 3 ? { sequence: row.sequence } : {}),
   ...extra,
 });
 
@@ -129,12 +136,12 @@ const failedRulesOf = (v: DraftValidation): { rule: string; segment: number | nu
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** The draft of the caller's organization, or 404 (another organization's draft is audited as CROSS_ORG_ACCESS_DENIED and looks like a missing one: NFR-SEC-2). */
-async function findDraft(ctx: SessionContext, store: Store, id: string): Promise<DraftRow> {
+async function findDraft(ctx: ActingContext, store: Store, id: string): Promise<DraftRow> {
   if (!UUID.test(id)) throw notFound();
   const row = await store.getDraft(ctx.org.id, id);
   if (row) return row;
   if (await store.existsInOtherOrg("draft", id, ctx.org.id)) {
-    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "draft", targetId: id });
+    await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "CROSS_ORG_ACCESS_DENIED", targetType: "draft", targetId: id });
   }
   throw notFound();
 }
@@ -159,7 +166,7 @@ interface Loaded {
   parent: OutreachRow | null | undefined;
 }
 
-async function loadAround(ctx: SessionContext, store: Store, row: DraftRow): Promise<Loaded> {
+async function loadAround(ctx: ActingContext, store: Store, row: DraftRow): Promise<Loaded> {
   const [company] = await store.getDraftCompanies(ctx.org.id, [row.company_id]);
   if (!company) throw notFound();
   const research = (await store.getDraftResearchSignals(ctx.org.id, [row.company_id])).get(row.company_id) ?? NO_RESEARCH;
@@ -169,7 +176,8 @@ async function loadAround(ctx: SessionContext, store: Store, row: DraftRow): Pro
   const sent = row.state === "EXPORTED" ? await readSentMessage(store, ctx.org.id, row.id) : null; // only an exported draft can have been marked as sent
   const sentCampaign = sent ? campaignFieldOf(await readCampaignRefs(store, ctx.org.id, [sent.campaign_id]), sent.campaign_id) : undefined;
   const parent = row.sequence === 2 && row.parent_draft_id ? await readSentMessage(store, ctx.org.id, row.parent_draft_id) : undefined;
-  return { row, company, research, isNewest: !newest || newest.version <= row.version, persona, sent, sentCampaign, parent };
+  // CR-018 F4: an answer (sequence 3) belongs to ONE reply, not to a chain of versions: every answer is its own newest (a second reply of the same company has its own answer)
+  return { row, company, research, isNewest: row.sequence === 3 ? true : !newest || newest.version <= row.version, persona, sent, sentCampaign, parent };
 }
 
 const viewOf = (ctx: SessionContext, l: Loaded): DraftView => {
@@ -202,7 +210,7 @@ function requireActionable(action: DraftAction, l: Loaded): void {
  * exported (409 with FOLLOW_UP_NOT_NEEDED_MESSAGE); reject and reading still work. The first message's outcome is read again here, strictly (a read that fails fails the request),
  * so the answer never depends on a view that could not be read. A first message is never affected.
  */
-async function requireFollowUpNeeded(ctx: SessionContext, store: Store, l: Loaded): Promise<void> {
+async function requireFollowUpNeeded(ctx: ActingContext, store: Store, l: Loaded): Promise<void> {
   if (l.row.sequence !== 2 || !l.row.parent_draft_id) return;
   const parent = await store.getOutreachByDraft(ctx.org.id, l.row.parent_draft_id);
   if (parent && clearsFollowUp(parent.outcome)) throw conflict(FOLLOW_UP_NOT_NEEDED_MESSAGE);
@@ -219,7 +227,8 @@ export async function getDraftQueue(ctx: SessionContext): Promise<DraftQueue> {
   const waiting = await store.listDraftsInState(org, "DRAFT_READY", QUEUE_LIMIT);
   // one live draft per company AND sequence (a first message and its follow-up may both wait): if two versions of one chain are waiting (a race), only the newest counts
   const newestOf = new Map<string, DraftRow>();
-  const chainKey = (r: DraftRow): string => `${r.company_id}:${r.sequence}`;
+  // an answer (sequence 3) is its own chain: two replies of one company each keep their own waiting answer
+  const chainKey = (r: DraftRow): string => (r.sequence === 3 ? r.id : `${r.company_id}:${r.sequence}`);
   for (const r of waiting) if (!newestOf.has(chainKey(r)) || (newestOf.get(chainKey(r))?.version ?? 0) < r.version) newestOf.set(chainKey(r), r);
   const rows = [...newestOf.values()].sort((a, b) => (a.revoked_at ?? a.created_at).localeCompare(b.revoked_at ?? b.created_at) || a.id.localeCompare(b.id));
   const ids = [...new Set(rows.map((r) => r.company_id))];
@@ -288,7 +297,7 @@ export interface Material {
 const validatorFactsOfMaterial = (m: Material) => (m.followUp ? m.followUp.validatorFacts : validatorFactsOf(m.findings, m.leftOut));
 
 /** Eligibility that needs the evidence (decision 2): a selected offer, and at least DRAFT_MIN_FACTS citable facts. Throws a plain 409 otherwise. */
-async function gatherMaterial(ctx: SessionContext, store: Store, company: CompanyForDraft, readerFeedback: DraftReaderFeedback | null = null): Promise<Material> {
+async function gatherMaterial(ctx: ActingContext, store: Store, company: CompanyForDraft, readerFeedback: DraftReaderFeedback | null = null): Promise<Material> {
   const selected = await requireSelectedOffer(ctx); // 409 "choose an offer first"
   const evidence = await store.loadEvidence(ctx.org.id, company.id);
   const findings = labelledFindings(evidence.rows);
@@ -323,7 +332,7 @@ function requireWritable(company: CompanyForDraft, newest: DraftRow | null): voi
  * Saves a settled draft (DRAFT_READY or NEEDS_RESOLUTION) as the next version of its chain (`newest` is the newest version of THE SAME company and sequence). An older DRAFT_READY
  * version is superseded: only the newest version is live. A follow-up (`m.followUp`) is saved as sequence 2 with its parent; its evidence is a subset of the parent's snapshot.
  */
-export async function saveWritten(ctx: SessionContext, store: Store, m: Material, newest: DraftRow | null, proposal: DraftProposal, validation: DraftValidation, attempts: number): Promise<DraftRow> {
+export async function saveWritten(ctx: ActingContext, store: Store, m: Material, newest: DraftRow | null, proposal: DraftProposal, validation: DraftValidation, attempts: number): Promise<DraftRow> {
   const state: DraftState = validation.passed ? "DRAFT_READY" : "NEEDS_RESOLUTION";
   const saved = await store.insertDraft(ctx.org.id, {
     id: randomUUID(),
@@ -336,9 +345,15 @@ export async function saveWritten(ctx: SessionContext, store: Store, m: Material
     validator_result: validation,
     evidence: m.followUp ? evidenceSubset(proposal, m.followUp.snapshot) : evidenceOf(proposal, m.findings),
     state,
-    requested_by: ctx.user.id,
+    requested_by: uid(ctx),
   });
   if (!saved.ok) throw conflict("Another draft for this company was written at the same moment. Open the newest version.");
+  // The month's draft count (usage_counters 'drafts', CR-018): every saved version counts, whoever asked. Only the Autopilot refuses at the monthly limit (autopilot-tick-service.ts); a person is not blocked by it.
+  try {
+    await store.incrementUsage(ctx.org.id, usagePeriod(now()), "drafts");
+  } catch {
+    // the count is bookkeeping: a failure here never fails a draft that was saved (no log line: this file has none; the store already logged the database error code)
+  }
   // The version this one replaces leaves the queue. EDITED means "replaced by a newer version" (the screens say "Replaced"), here and after an edit.
   if (newest && newest.state === "DRAFT_READY") await store.transitionDraft(ctx.org.id, newest.id, ["DRAFT_READY"], "EDITED");
   if (validation.passed) {
@@ -356,7 +371,7 @@ export type Written = { pending: GenerateDraftPending } | { proposal: DraftPropo
  * The write-and-check loop of a first message AND of a follow-up (the same code, so the one regeneration and the audit rows are the same): ask the AI, check the answer with the
  * rules (V1 to V6, and V7 for a follow-up through `m.vctx.followUp`), and on a failure ask once more with the plain reasons. At most DRAFT_MAX_ATTEMPTS asks. Nothing is saved here.
  */
-export async function writeAndCheck(ctx: SessionContext, store: Store, m: Material, ai: DraftAi, companyId: string): Promise<Written> {
+export async function writeAndCheck(ctx: ActingContext, store: Store, m: Material, ai: DraftAi, companyId: string): Promise<Written> {
   const facts = validatorFactsOfMaterial(m);
   const extra = m.followUp ? { sequence: 2 } : {};
   let previous: DraftRuleFailure[] | undefined;
@@ -380,17 +395,21 @@ export async function writeAndCheck(ctx: SessionContext, store: Store, m: Materi
   return { proposal, validation, attempts: validation.passed ? 1 + (previous ? 1 : 0) : DRAFT_MAX_ATTEMPTS };
 }
 
-/** POST /api/drafts/generate. 201 with the draft (READY, or NEEDS_RESOLUTION after two failed checks), or 202 "waiting_for_ai" through the development queue (CR-004). */
-export async function requestDraft(ctx: SessionContext, input: GenerateDraftInput): Promise<DraftView | GenerateDraftPending> {
-  const { store } = await getDeps();
-  const company = await loadCompany(ctx, store, input.company_id);
+/**
+ * The write step of a first message, shared by a person's request (`requestDraft`) and by the Autopilot (draft-autopilot.ts, through `writeFirstDraft`): the saved row, or the development
+ * queue's "pending". Nothing about WHO asked is decided here: `ctx` is a person or the system, and every row records `uid(ctx)`.
+ */
+async function requestDraftRow(ctx: ActingContext, store: Store, companyId: string, beforeAsk?: () => Promise<boolean>): Promise<{ pending: GenerateDraftPending } | { row: DraftRow } | { declined: true }> {
+  const company = await loadCompany(ctx, store, companyId);
   const newest = (await store.listCompanyDrafts(ctx.org.id, company.id, 1))[0] ?? null;
   requireWritable(company, newest);
   // P-44: a new version learns which of the four reader questions the version it replaces scored lowest. Advisory: no score, no feedback, same draft.
   const readerFeedback = newest ? readerFeedbackOf(await latestPersonaResult(store, ctx.org.id, newest.id), newest.version) : null;
   const m = await gatherMaterial(ctx, store, company, readerFeedback);
-  // Eligibility passed. From here on the AI is asked; before this point nothing was written and nothing was asked of it.
-  const ai = resolveDraftAi({ orgId: ctx.org.id, userId: ctx.user.id, companyId: company.id, companyDomain: company.domain, icpVersion: m.selected.icp_version, runId: m.runId, today: today() });
+  // Eligibility passed. From here on the AI is asked; before this point nothing was written and nothing was asked of it. The Autopilot spends one of its daily places exactly here (`beforeAsk`),
+  // so a company that cannot be written for (too few facts, blocked) costs it nothing and never holds up the next one.
+  if (beforeAsk && !(await beforeAsk())) return { declined: true };
+  const ai = resolveDraftAi({ orgId: ctx.org.id, userId: uid(ctx) ?? "automatic", companyId: company.id, companyDomain: company.domain, icpVersion: m.selected.icp_version, runId: m.runId, today: today() });
   await audit(ctx, store, "DRAFT_REQUESTED", { type: "company", id: company.id }, {
     company_id: company.id,
     icp_version: m.selected.icp_version,
@@ -401,9 +420,23 @@ export async function requestDraft(ctx: SessionContext, input: GenerateDraftInpu
   });
 
   const written = await writeAndCheck(ctx, store, m, ai, company.id);
+  if ("pending" in written) return { pending: written.pending };
+  return { row: await saveWritten(ctx, store, m, newest, written.proposal, written.validation, written.attempts) };
+}
+
+/** POST /api/drafts/generate. 201 with the draft (READY, or NEEDS_RESOLUTION after two failed checks), or 202 "waiting_for_ai" through the development queue (CR-004). */
+export async function requestDraft(ctx: SessionContext, input: GenerateDraftInput): Promise<DraftView | GenerateDraftPending> {
+  const { store } = await getDeps();
+  const written = await requestDraftRow(ctx, store, input.company_id);
   if ("pending" in written) return written.pending;
-  const row = await saveWritten(ctx, store, m, newest, written.proposal, written.validation, written.attempts);
-  return viewOfRow(ctx, store, row);
+  if ("declined" in written) throw new ApiError("INTERNAL", "Something went wrong. Please try again."); // not reachable: a person's request passes no `beforeAsk`
+  return viewOfRow(ctx, store, written.row);
+}
+
+/** The Autopilot's first message (CR-018): the same steps as a person's request, with no person. The saved row (DRAFT_READY, or NEEDS_RESOLUTION after two failed checks), or "pending" (development queue). */
+export async function writeFirstDraft(ctx: ActingContext, companyId: string, beforeAsk?: () => Promise<boolean>): Promise<{ pending: GenerateDraftPending } | { row: DraftRow } | { declined: true }> {
+  const { store } = await getDeps();
+  return requestDraftRow(ctx, store, companyId, beforeAsk);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -539,6 +572,8 @@ function failureFields(failures: readonly DraftRuleFailure[]): Record<string, st
 export async function editDraft(ctx: SessionContext, id: string, input: EditDraftInput): Promise<DraftView> {
   const { store } = await getDeps();
   const l = await loadAround(ctx, store, await findDraft(ctx, store, id));
+  // CR-018 F4: an answer to a reply is checked by the answer rules (A1 to A10), which a person's edit could not meet the same way: it is approved as it is, rejected, or written by hand on LinkedIn
+  if (l.row.sequence === 3) throw conflict(ANSWER_NOT_EDITABLE_MESSAGE);
   requireActionable("edit", l);
   await requireFollowUpNeeded(ctx, store, l);
 
@@ -587,29 +622,51 @@ export async function editDraft(ctx: SessionContext, id: string, input: EditDraf
 const changedWhileDeciding = (): ApiError => conflict("This draft changed while you were deciding. Open it again to see where it stands.");
 
 /**
- * POST /api/drafts/[id]/approve. One draft, one person, one click: there is no bulk approve and nothing approves by itself. A company in Germany needs
- * `consent_confirmed: true` (F5). A Reviewer may approve a draft they requested; the audit row says so (F8). Stores who approved and when.
+ * What the shared approval step records (CR-018). A person's approval is `{ by: <their id>, via: null, consentConfirmed }` (`approveDraft` below: `approved_via` stays null). The only other
+ * caller is the Autopilot's gate (draft-autopilot.ts, `releaseDraftByAutopilot`), which passes no approver; this step then refuses a company in Germany, because the system never confirms consent.
  */
-export async function approveDraft(ctx: SessionContext, id: string, input: ApproveDraftInput): Promise<DraftView> {
-  const { store } = await getDeps();
+export interface ApprovalRecord {
+  by: string | null;
+  via: ApprovedVia | null;
+  consentConfirmed: boolean;
+}
+
+/**
+ * The ONE place a draft moves from DRAFT_READY to APPROVED: the same eligibility for a person and for the system (the newest version in the right state, a follow-up still needed, a company
+ * that is not on hold or blocked, the consent rule for Germany), then a compare-and-set transition. Returns the moved row and what was loaded; the caller makes the answer.
+ */
+export async function approveLoaded(ctx: ActingContext, store: Store, id: string, record: ApprovalRecord): Promise<{ moved: DraftRow; l: Loaded }> {
   const l = await loadAround(ctx, store, await findDraft(ctx, store, id));
   requireActionable("approve", l);
   await requireFollowUpNeeded(ctx, store, l);
   if (isCompanyBlocked(l.company.status)) throw conflict(APPROVE_BLOCKED_MESSAGE);
   const needsConsent = isConsentRequired(l.company.country);
-  if (needsConsent && input.consent_confirmed !== true) {
+  if (needsConsent && record.by === null) throw conflict(CONSENT_REQUIRED_MESSAGE); // the system never confirms consent: a company in Germany needs a person
+  if (needsConsent && !record.consentConfirmed) {
     await audit(ctx, store, "CONSENT_MISSING", { type: "draft", id: l.row.id }, draftDetails(l.row));
     throw conflict(CONSENT_REQUIRED_MESSAGE);
   }
   const at = now().toISOString();
   const moved = await store.transitionDraft(ctx.org.id, l.row.id, ["DRAFT_READY"], "APPROVED", {
-    approved_by: ctx.user.id,
+    approved_by: record.by,
     approved_at: at,
-    ...(needsConsent ? { consent_confirmed_by: ctx.user.id, consent_confirmed_at: at } : {}),
+    ...(record.via ? { approved_via: record.via } : {}),
+    ...(needsConsent ? { consent_confirmed_by: record.by, consent_confirmed_at: at } : {}),
   });
   if (!moved) throw changedWhileDeciding();
-  const selfApproved = l.row.requested_by !== null && l.row.requested_by === ctx.user.id;
-  await audit(ctx, store, "DRAFT_APPROVED", { type: "draft", id: l.row.id }, draftDetails(l.row, { fact_ids: l.row.evidence.map((e) => e.fact_id), self_approved: selfApproved, consent_confirmed: needsConsent }));
+  const selfApproved = l.row.requested_by !== null && l.row.requested_by === record.by;
+  await audit(ctx, store, "DRAFT_APPROVED", { type: "draft", id: l.row.id }, draftDetails(l.row, { fact_ids: l.row.evidence.map((e) => e.fact_id), self_approved: selfApproved, consent_confirmed: needsConsent, ...(record.via ? { approved_via: record.via } : {}) }));
+  return { moved, l };
+}
+
+/**
+ * POST /api/drafts/[id]/approve. One draft, one person, one click: there is no bulk approve. A company in Germany needs `consent_confirmed: true` (F5). A Reviewer may approve a draft
+ * they requested; the audit row says so (F8). Stores who approved and when. (While the Autopilot is on for the organization, the system approves too, one draft at a time, through the gate in
+ * draft-autopilot.ts; with it off, which is the default, nothing approves by itself.)
+ */
+export async function approveDraft(ctx: SessionContext, id: string, input: ApproveDraftInput): Promise<DraftView> {
+  const { store } = await getDeps();
+  const { moved, l } = await approveLoaded(ctx, store, id, { by: ctx.user.id, via: null, consentConfirmed: input.consent_confirmed === true });
   return viewOf(ctx, { ...l, row: moved });
 }
 
@@ -631,7 +688,7 @@ export async function revokeDraft(ctx: SessionContext, id: string): Promise<Draf
   requireActionable("revoke", l);
   const revoked = await store.transitionDraft(ctx.org.id, l.row.id, ["APPROVED"], "REVOKED", { revoked_at: now().toISOString() });
   if (!revoked) throw changedWhileDeciding();
-  const back = await store.transitionDraft(ctx.org.id, l.row.id, ["REVOKED"], "DRAFT_READY", { approved_by: null, approved_at: null, consent_confirmed_by: null, consent_confirmed_at: null });
+  const back = await store.transitionDraft(ctx.org.id, l.row.id, ["REVOKED"], "DRAFT_READY", { approved_by: null, approved_at: null, approved_via: null, consent_confirmed_by: null, consent_confirmed_at: null });
   await audit(ctx, store, "DRAFT_REVOKED", { type: "draft", id: l.row.id }, draftDetails(l.row));
   return viewOf(ctx, { ...l, row: back ?? revoked });
 }

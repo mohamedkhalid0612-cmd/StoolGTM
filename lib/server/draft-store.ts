@@ -8,7 +8,7 @@
  * No method reads or writes anything about a person except the user ids the table already stores (they never leave the server).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DraftValidation, DRAFT_TRANSITIONS, type DraftSegment, type DraftSequence, type DraftState } from "@/lib/contracts";
+import { DraftValidation, DRAFT_TRANSITIONS, type ApprovedVia, type DraftSegment, type DraftSequence, type DraftState } from "@/lib/contracts";
 import type { DraftCompanyInfo, DraftResearchSignal, DraftRow, NewDraft, StoredDraftEvidence } from "@/lib/domain/draft-facts";
 import type { FakeStore } from "./fake-store";
 
@@ -19,6 +19,8 @@ export type EditedVersionResult = { ok: true; row: DraftRow } | { ok: false; rea
 export interface DraftPatch {
   approved_by?: string | null;
   approved_at?: string | null;
+  /** CR-018: who approved, as a kind (never an id). Only the Autopilot writes "autopilot" (draft-autopilot.ts); a person's approval leaves it null. Set only together with the move into APPROVED. */
+  approved_via?: ApprovedVia | null;
   consent_confirmed_by?: string | null;
   consent_confirmed_at?: string | null;
   rejection_reason?: string | null;
@@ -48,6 +50,14 @@ export interface EditedVersion {
  * The narrow columns of a draft that the Outreach list needs (CR-015 phase D): which sequence it is, which first message it follows, its version and state. No text, no evidence, no
  * person. Read for many companies at once so the list never reads a message text.
  */
+/** How `listDraftsInState` narrows its selection (see the port). */
+export interface DraftListOnly {
+  /** Only drafts nobody asked for (`requested_by` is null). */
+  systemOnly?: boolean;
+  approvedVia?: "autopilot" | "person";
+  offset?: number;
+}
+
 export interface DraftHead {
   id: string;
   company_id: string;
@@ -70,8 +80,11 @@ export interface DraftStore {
   listCompanyDraftChains(orgId: string, companyId: string): Promise<DraftRow[]>;
   /** Every draft (any sequence, version and state) of these companies as `DraftHead`s: id, company, version, sequence, parent and state only. */
   listDraftHeads(orgId: string, companyIds: readonly string[]): Promise<DraftHead[]>;
-  /** Drafts in one state, oldest first (the approval queue). */
-  listDraftsInState(orgId: string, state: DraftState, limit: number): Promise<DraftRow[]>;
+  /**
+   * The drafts in one state, oldest first, at most `limit`. `only` narrows the SELECTION itself (in SQL, before the limit): `systemOnly` keeps the drafts nobody asked for (`requested_by` is null:
+   * what the Autopilot wrote), `approvedVia` the drafts approved that way, `offset` skips that many (paging).
+   */
+  listDraftsInState(orgId: string, state: DraftState, limit: number, only?: DraftListOnly): Promise<DraftRow[]>;
   /** Drafts of these companies in these states (suppression voids them). */
   listDraftsOfCompanies(orgId: string, companyIds: readonly string[], states: readonly DraftState[]): Promise<DraftRow[]>;
   /** Compare-and-set: moves the draft to `to` (and sets the patch) only when it is still in one of the `from` states. Null when it is not (it changed meanwhile). */
@@ -91,7 +104,7 @@ export interface DraftStore {
 const REPLACING_RUN_STATUSES = ["RESEARCHED", "NO_EVIDENCE", "NEEDS_RESOLUTION"] as const;
 
 const DRAFT_COLUMNS =
-  "id, company_id, version, sequence, parent_draft_id, subject, segments, validator_result, evidence, state, requested_by, approved_by, approved_at, consent_confirmed_by, consent_confirmed_at, rejection_reason, rejected_by, rejected_at, revoked_at, exported_at, created_at";
+  "id, company_id, version, sequence, parent_draft_id, reply_to_id, subject, segments, validator_result, evidence, state, requested_by, approved_by, approved_at, approved_via, consent_confirmed_by, consent_confirmed_at, rejection_reason, rejected_by, rejected_at, revoked_at, exported_at, created_at";
 
 const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
@@ -102,8 +115,9 @@ export function draftRowOf(r: Record<string, unknown>): DraftRow {
     id: r.id as string,
     company_id: r.company_id as string,
     version: r.version as number,
-    sequence: r.sequence === 2 ? 2 : 1, // a row written before phase D has no sequence: it is a first message
+    sequence: r.sequence === 3 ? 3 : r.sequence === 2 ? 2 : 1, // a row written before phase D has no sequence: it is a first message; 3 is an answer to a reply (CR-018 F4)
     parent_draft_id: text(r.parent_draft_id),
+    reply_to_id: text(r.reply_to_id),
     subject: text(r.subject),
     segments: Array.isArray(r.segments) ? (r.segments as DraftSegment[]) : [],
     validator_result: validation.success ? validation.data : null,
@@ -112,6 +126,7 @@ export function draftRowOf(r: Record<string, unknown>): DraftRow {
     requested_by: text(r.requested_by),
     approved_by: text(r.approved_by),
     approved_at: text(r.approved_at),
+    approved_via: r.approved_via === "autopilot" || r.approved_via === "person" ? r.approved_via : null,
     consent_confirmed_by: text(r.consent_confirmed_by),
     consent_confirmed_at: text(r.consent_confirmed_at),
     rejection_reason: text(r.rejection_reason),
@@ -143,6 +158,7 @@ export function createDraftMethods({ db, fail }: SupabaseDeps): DraftStore {
           version: d.version,
           sequence: d.sequence,
           parent_draft_id: d.parent_draft_id,
+          reply_to_id: d.reply_to_id ?? null,
           subject: d.subject,
           segments: d.segments,
           validator_result: d.validator_result,
@@ -190,14 +206,18 @@ export function createDraftMethods({ db, fail }: SupabaseDeps): DraftStore {
         if (error) fail("listDraftHeads", error);
         for (const r of data ?? []) {
           const x = r as Record<string, unknown>;
-          out.push({ id: x.id as string, company_id: x.company_id as string, version: x.version as number, sequence: x.sequence === 2 ? 2 : 1, parent_draft_id: text(x.parent_draft_id), state: x.state as DraftState });
+          out.push({ id: x.id as string, company_id: x.company_id as string, version: x.version as number, sequence: x.sequence === 3 ? 3 : x.sequence === 2 ? 2 : 1, parent_draft_id: text(x.parent_draft_id), state: x.state as DraftState });
         }
       }
       return out;
     },
 
-    async listDraftsInState(orgId, state, limit) {
-      const { data, error } = await db().from("drafts").select(DRAFT_COLUMNS).eq("org_id", orgId).eq("state", state).order("created_at", { ascending: true }).order("id", { ascending: true }).limit(limit);
+    async listDraftsInState(orgId, state, limit, only) {
+      let q = db().from("drafts").select(DRAFT_COLUMNS).eq("org_id", orgId).eq("state", state);
+      if (only?.systemOnly) q = q.is("requested_by", null);
+      if (only?.approvedVia) q = q.eq("approved_via", only.approvedVia);
+      const from = only?.offset ?? 0;
+      const { data, error } = await q.order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, from + limit - 1);
       if (error) fail("listDraftsInState", error);
       return (data ?? []).map(draftRowOf);
     },
@@ -298,6 +318,8 @@ export function createFakeDraftMethods(store: FakeStore): DraftStore {
   return {
     async insertDraft(orgId, d) {
       if (store.drafts.some((r) => r.company_id === d.company_id && r.sequence === d.sequence && r.version === d.version)) return { ok: false, reason: "version_taken" };
+      // One answer per reply (CR-018 F4): the database has a unique index on reply_to_id, and its refusal reads as the same unique violation.
+      if (d.reply_to_id && store.drafts.some((r) => r.org_id === orgId && r.reply_to_id === d.reply_to_id)) return { ok: false, reason: "version_taken" };
       const row: StoredRow = {
         org_id: orgId,
         id: d.id,
@@ -305,6 +327,7 @@ export function createFakeDraftMethods(store: FakeStore): DraftStore {
         version: d.version,
         sequence: d.sequence,
         parent_draft_id: d.parent_draft_id,
+        reply_to_id: d.reply_to_id ?? null,
         subject: d.subject,
         segments: structuredClone(d.segments),
         validator_result: structuredClone(d.validator_result),
@@ -313,6 +336,7 @@ export function createFakeDraftMethods(store: FakeStore): DraftStore {
         requested_by: d.requested_by,
         approved_by: null,
         approved_at: null,
+        approved_via: null,
         consent_confirmed_by: null,
         consent_confirmed_at: null,
         rejection_reason: null,
@@ -340,8 +364,13 @@ export function createFakeDraftMethods(store: FakeStore): DraftStore {
         .filter((x) => x.org_id === orgId && companyIds.includes(x.company_id))
         .map((x) => ({ id: x.id, company_id: x.company_id, version: x.version, sequence: x.sequence, parent_draft_id: x.parent_draft_id, state: x.state }));
     },
-    async listDraftsInState(orgId, state, limit) {
-      return store.drafts.filter((x) => x.org_id === orgId && x.state === state).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)).slice(0, limit).map(strip);
+    async listDraftsInState(orgId, state, limit, only) {
+      const from = only?.offset ?? 0;
+      return store.drafts
+        .filter((x) => x.org_id === orgId && x.state === state && (!only?.systemOnly || x.requested_by === null) && (!only?.approvedVia || x.approved_via === only.approvedVia))
+        .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+        .slice(from, from + limit)
+        .map(strip);
     },
     async listDraftsOfCompanies(orgId, companyIds, states) {
       return store.drafts.filter((x) => x.org_id === orgId && companyIds.includes(x.company_id) && states.includes(x.state)).map(strip);
@@ -372,6 +401,7 @@ export function createFakeDraftMethods(store: FakeStore): DraftStore {
         requested_by: next.requested_by,
         approved_by: null,
         approved_at: null,
+        approved_via: null,
         consent_confirmed_by: null,
         consent_confirmed_at: null,
         rejection_reason: null,

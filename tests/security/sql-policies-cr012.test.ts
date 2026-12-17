@@ -6,7 +6,8 @@
  * No database needed. Source of truth: project-docs/cr012-kickoff.md decision 4 and lib/contracts/notifications.ts.
  * Live proof: tests/security/rls-cr012.test.ts (skips without credentials).
  * The function private.cr012_check_notification_owner() is defined more than once: first by the CR-012 guard migration (nine kinds), later replaced by a NEW migration whenever a
- * kind is added (CR-015 phase B added follow_up_due: 20261215050000_sec_cr015_bell_follow_up_guard.sql, which has its own test file sql-policies-cr015-bell.test.ts). The key pattern is
+ * kind is added (CR-015 phase B added follow_up_due: 20261215050000_sec_cr015_bell_follow_up_guard.sql, which has its own test file sql-policies-cr015-bell.test.ts; CR-016 phase E2 added
+ * linkedin_needs_person and linkedin_connection_accepted: 20261216010000_sec_cr016_bell_guard.sql, own test file sql-policies-cr016-bell.test.ts). The key pattern is
  * therefore read from the LATEST migration that defines the function and compared with the contract's kinds; the first file's own content is still checked against its own nine kinds.
  */
 import { describe, expect, it } from "vitest";

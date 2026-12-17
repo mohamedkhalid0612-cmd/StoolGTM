@@ -7,7 +7,7 @@
  * shows: `follow_up_draft.can_request` says whether the button is on, `follow_up_draft.reason` says why not, `DraftView.sequence` and `follow_up_to` say
  * which message a draft is and what it follows. This file turns those answers into words and into "which parts are drawn".
  */
-import { DRAFT_RULE_TEXT, DRAFT_RULES_FOLLOW_UP, type DraftHistoryItem, type DraftView } from "@/lib/contracts/draft";
+import { DRAFT_RULE_TEXT, DRAFT_RULES_FOLLOW_UP, DRAFT_RULES_REPLY, type DraftHistoryItem, type DraftView } from "@/lib/contracts/draft";
 import {
   FOLLOW_UP_ALREADY_SENT_MESSAGE,
   FOLLOW_UP_BLOCKED_MESSAGE,
@@ -26,6 +26,12 @@ import { can } from "./permissions";
 
 export const FOLLOW_UP_TAG = "Follow-up";
 export const FOLLOW_UP_TAG_DESCRIPTION = "This message follows up on a first message that was already sent.";
+/** CR-018 phase F4: a draft of sequence 3 answers a reply. The queue and the history tag it like a follow-up is tagged. */
+export const REPLY_TAG = "Reply";
+export const REPLY_TAG_DESCRIPTION = "This message answers a reply from a contact. Autopilot wrote it.";
+/** The line on an answer's approval view. It links to the Replies page: the reply's own text is never shown on the draft view. */
+export const REPLY_NOTE = "This answers a reply. Read it on the Replies page.";
+export const REPLY_NOTE_LINK = "Open the Replies page";
 export const WRITE_FOLLOW_UP_LABEL = "Write a follow-up";
 export const WRITE_FOLLOW_UP_AGAIN_LABEL = "Write it again";
 export const OPEN_FOLLOW_UP_DRAFT_LABEL = "Open follow-up draft";
@@ -58,10 +64,13 @@ export const followUpStateWords = (state: DraftState): string => FOLLOW_UP_STATE
 // Which message is this
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** 1 for a first message, 2 for the follow-up. An answer written before phase D carries none: that is a first message. */
-export const sequenceOf = (x: { sequence?: DraftSequence | undefined }): DraftSequence => (x.sequence === 2 ? 2 : 1);
+/** 1 for a first message, 2 for the follow-up, 3 for an answer to a reply (CR-018 F4). An answer written before phase D carries none: that is a first message. */
+export const sequenceOf = (x: { sequence?: DraftSequence | undefined }): DraftSequence => (x.sequence === 2 || x.sequence === 3 ? x.sequence : 1);
 
 export const isFollowUp = (x: { sequence?: DraftSequence | undefined }): boolean => x.sequence === 2;
+
+/** True for an answer to a reply (sequence 3). */
+export const isReply = (x: { sequence?: DraftSequence | undefined }): boolean => x.sequence === 3;
 
 /**
  * The versions of the chain this draft belongs to: a first message sees only its own versions, a follow-up only its own (versions count per company AND
@@ -80,7 +89,7 @@ export function newestVersionOf(versions: readonly DraftHistoryItem[] | null, se
 
 /** The header of the approval view: "Follow-up to Northwind Logistics" for a follow-up, the company name for a first message. */
 export function draftTitle(view: Pick<DraftView, "sequence" | "company_name">): string {
-  return isFollowUp(view) ? `Follow-up to ${view.company_name}` : view.company_name;
+  return isFollowUp(view) ? `Follow-up to ${view.company_name}` : isReply(view) ? `Answer to a reply from ${view.company_name}` : view.company_name;
 }
 
 /** "First message sent on 12 Dec 2026 by email" (or "by LinkedIn"): what a follow-up says about the message it follows. */
@@ -96,6 +105,11 @@ export function followUpNotNeeded(of: Pick<FollowUpOf, "outcome"> | null | undef
 /** The lines of the checks a follow-up passes before a person sees it: V1 to V7, the six of a first message and the follow-up rule last. */
 export function followUpCheckLines(): { rule: string; text: string }[] {
   return DRAFT_RULES_FOLLOW_UP.map((rule) => ({ rule, text: DRAFT_RULE_TEXT[rule] }));
+}
+
+/** The lines of the checks an answer to a reply passes before it can be released: A1 to A10, in the words of the contract (V1 to V7 do not run on an answer). */
+export function replyCheckLines(): { rule: string; text: string }[] {
+  return DRAFT_RULES_REPLY.map((rule) => ({ rule, text: DRAFT_RULE_TEXT[rule] }));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

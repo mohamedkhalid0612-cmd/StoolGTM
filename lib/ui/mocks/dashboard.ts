@@ -50,6 +50,7 @@ import { CompanyStatus, type Role } from "@/lib/contracts/status";
 import type { CompanyDetail } from "@/lib/contracts/company";
 import { localToday, shortDay } from "../date-range";
 import { seedM4b } from "./discovery";
+import { linkedinNumbers } from "./linkedin";
 import { outreachNumbers } from "./outreach";
 import type { MockDb } from "./state";
 
@@ -213,6 +214,7 @@ export function buildSummary(db: MockDb, now: Date = new Date()): DashboardSumma
     holds_open: by.ON_HOLD,
     research_active: by.QUEUED + by.RESEARCHING,
     outreach: outreachNumbers(db), // CR-015: the Home outreach cards (see mocks/outreach.ts)
+    linkedin: linkedinNumbers(db, now), // CR-016 phase E2: the Home LinkedIn card (see mocks/linkedin.ts); the feature is off until an Admin switches it on
     as_of: now.toISOString(),
   };
 }

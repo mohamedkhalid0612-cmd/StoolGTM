@@ -160,8 +160,20 @@ function sampleText(company: CompanyDetail): { subject: string; plain: Plain[] }
   };
 }
 
+/** The words of a sample ANSWER to a reply (sequence 3, CR-018 F4): short, no fact about the company, only the organization's own booking link. */
+function answerText(): { subject: string; plain: Plain[] } {
+  return {
+    subject: "Re: your reply",
+    plain: [
+      { type: "sender_statement", text: "Thanks for coming back to me.", fact_ids: [] },
+      { type: "sender_statement", text: "Happy to show you how it works in a short call.", fact_ids: [] },
+      { type: "sender_statement", text: "You can pick a time that suits you here: https://cal.com/sample-agency/intro", fact_ids: [] },
+    ],
+  };
+}
+
 export function makeDraft(company: CompanyDetail, over: Partial<MockDraft> & Pick<MockDraft, "id" | "version" | "state">): MockDraft {
-  const { subject, plain } = sampleText(company);
+  const { subject, plain } = over.sequence === 3 ? answerText() : sampleText(company);
   return {
     company_id: company.id,
     subject,
@@ -336,11 +348,13 @@ export function draftsHandlers(db: MockDb) {
       consent_confirmed: d.consent_confirmed,
       requested_by_you: byYou,
       approved_at: d.approved_at,
+      approved_via: d.approved_at ? (d.approved_via ?? "person") : null, // CR-018: who approved this version
       rejection_reason: d.rejection_reason,
       can: permissions(d, c),
       outreach: draftOutreach(db, d, c), // CR-015: an exported draft can be marked as sent (see mocks/outreach.ts)
       sequence: sequenceOfDraft(d), // CR-015 phase D
       follow_up_to: followUpTo(db, d), // CR-015 phase D: the first message a follow-up follows (null for a first message)
+      ...(d.reply_to_id ? { reply_to_id: d.reply_to_id } : {}), // CR-018 F4: the reply an answer answers (the reply's own text is never in a draft view)
       created_at: d.created_at,
     };
   }
@@ -447,7 +461,7 @@ export function draftsHandlers(db: MockDb) {
       const drafts = db.drafts
         .filter((d) => d.company_id === c.id)
         .sort((a, b) => sequenceOfDraft(a) - sequenceOfDraft(b) || b.version - a.version)
-        .map((d) => ({ id: d.id, version: d.version, state: d.state, sequence: sequenceOfDraft(d), created_at: d.created_at }));
+        .map((d) => ({ id: d.id, version: d.version, state: d.state, sequence: sequenceOfDraft(d), created_at: d.created_at, ...(d.approved_at ? { approved_via: d.approved_via ?? "person" } : {}) })); // CR-018: `approved_via` (the contract's DraftHistoryItem field) is sent for an approved version
       return HttpResponse.json({ company_id: c.id, drafts });
     }),
 
@@ -621,6 +635,7 @@ export function draftsHandlers(db: MockDb) {
       if (found.company.country === "DE" && parsed.data.consent_confirmed !== true) return fail(409, "CONFLICT", CONSENT_REFUSAL);
       found.draft.state = "APPROVED";
       found.draft.approved_at = new Date().toISOString();
+      found.draft.approved_via = "person"; // CR-018: a person approved this version
       found.draft.consent_confirmed = found.company.country === "DE";
       saveMockDb();
       return HttpResponse.json(toView(found.draft));
@@ -646,6 +661,7 @@ export function draftsHandlers(db: MockDb) {
       if (found instanceof Response) return found;
       found.draft.state = "DRAFT_READY";
       found.draft.approved_at = null;
+      found.draft.approved_via = null;
       found.draft.consent_confirmed = false;
       saveMockDb();
       return HttpResponse.json(toView(found.draft));

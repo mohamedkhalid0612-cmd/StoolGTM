@@ -46,6 +46,8 @@ announceSkip("CR015-B01", skip);
 
 const sorted = (a: readonly string[]): string[] => [...a].sort();
 const idsOf = (items: readonly FollowUpDueItem[]): string[] => items.map((i) => i.outreach_id);
+/** The unread follow-up reminders of a bell answer. Since CR-018 F3 a MEETING outcome is ALSO a `meeting_booked` item, so `unread_count` can hold more than the reminders. */
+const unreadReminders = (l: NotificationList): number => remindersOf(l).filter((i) => !i.read).length;
 const midnight = (date: string): string => `${date}T00:00:00.000Z`;
 
 describe.skipIf(!!skip)("CR015-B01: the bell's follow-up reminders", () => {
@@ -193,7 +195,8 @@ describe.skipIf(!!skip)("CR015-B01: the bell's follow-up reminders", () => {
       const l = await bellList(c);
       expectBellConsistent(l, role);
       expect(sorted(idsOf(remindersOf(l))), `${role}: the bell still shows only the four due messages`).toEqual(before);
-      for (const id of notDue) expect(JSON.stringify(l), `${role}: ${id} is not in the bell`).not.toContain(id);
+      // reminders only: the MEETING message is a `meeting_booked` item since CR-018 F3 (checked below), never a reminder
+      for (const id of notDue) expect(JSON.stringify(remindersOf(l)), `${role}: ${id} is not among the reminders`).not.toContain(id);
     }
     expect(sorted(await dueListIds(w.reviewer)), "the Due filter does not list them").toEqual(dueBefore);
     expect(await summaryDue(w.reviewer), "Home does not count them").toBe(4);
@@ -201,6 +204,12 @@ describe.skipIf(!!skip)("CR015-B01: the bell's follow-up reminders", () => {
     // the ones with a date and no outcome are still on the Outreach page (not due yet), so the bell is not "missing" them by accident
     const all = (await listOutreach(w.reviewer)).items;
     for (const seed of [made[0].seed, made[1].seed]) expect(all.find((i) => i.id === seed.msg.id), "a future date is a real message that is not due yet").toMatchObject({ outcome: null, follow_up_due: false });
+    // CR-018 F3: the MEETING message is a `meeting_booked` item in the bell (never a reminder). It is taken back here, so the later cases still see reminders only.
+    const meeting = made.find(({ s }) => s.then === "MEETING")!.seed;
+    expect((await bellList(w.reviewer)).notifications.some((i) => i.kind === "meeting_booked" && i.outreach_id === meeting.msg.id), "a MEETING outcome is a meeting_booked item").toBe(true);
+    await setOutcome(w.reviewer, meeting.msg.id, null);
+    expect((await bellList(w.reviewer)).notifications.filter((i) => i.kind === "meeting_booked"), "taken back, it leaves the bell").toEqual([]);
+    expect(sorted(await bellIds(w.reviewer)), "taking the MEETING back does not bring a reminder back (the outcome cleared the date)").toEqual(before);
   }, 600_000);
 
   // ---------------------------------------------------------------------------------------------------------------------
@@ -217,7 +226,9 @@ describe.skipIf(!!skip)("CR015-B01: the bell's follow-up reminders", () => {
       const after = await bellList(reviewer);
       expectBellConsistent(after, tag);
       expect(idsOf(remindersOf(after)), `${tag}: the reminder is gone`).not.toContain(seed.msg.id);
-      expect(after.unread_count, `${tag}: the unread count dropped by one`).toBe(startBell.unread_count - 1);
+      expect(unreadReminders(after), `${tag}: the unread reminders dropped by one`).toBe(unreadReminders(startBell) - 1);
+      if (tag === "MEETING") expect(after.notifications.some((i) => i.kind === "meeting_booked" && i.outreach_id === seed.msg.id), "MEETING: the message is a meeting_booked item now (CR-018 F3)").toBe(true);
+      else expect(after.unread_count, `${tag}: the unread count dropped by one`).toBe(startBell.unread_count - 1);
       expect(await dueListIds(reviewer), `${tag}: also gone from the Due filter`).not.toContain(seed.msg.id);
       for (const [role, c] of roles()) expect(await bellIds(c), `${tag}: gone for ${role}`).not.toContain(seed.msg.id);
     }

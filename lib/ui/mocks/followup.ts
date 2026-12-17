@@ -16,6 +16,7 @@
 import type { CompanyDetail } from "@/lib/contracts/company";
 import type { DraftEvidence, DraftSegmentView, DraftValidation } from "@/lib/contracts/draft";
 import { OUTREACH_CLEARING_OUTCOMES, type FollowUpDraftState, type FollowUpOf } from "@/lib/contracts/outreach";
+import type { DraftSequence } from "@/lib/contracts/status";
 import { followUpRequestCheck } from "../followup";
 import type { MockDb, MockDraft, MockOutreach } from "./state";
 
@@ -64,11 +65,11 @@ export const claimsFalseFamiliarity = (text: string): boolean => V7_PATTERNS.som
 
 const rowsOf = (db: MockDb): MockOutreach[] => db.outreach ?? [];
 
-/** 1 for a first message, 2 for a follow-up. */
-export const sequenceOfDraft = (d: Pick<MockDraft, "sequence">): 1 | 2 => (d.sequence === 2 ? 2 : 1);
+/** 1 for a first message, 2 for a follow-up, 3 for an answer to a reply (CR-018 F4). */
+export const sequenceOfDraft = (d: Pick<MockDraft, "sequence">): DraftSequence => (d.sequence === 2 || d.sequence === 3 ? d.sequence : 1);
 
-/** 1 for a sent first message, 2 for a sent follow-up (the sequence of the draft that was sent). */
-export const rowSequence = (db: MockDb, row: Pick<MockOutreach, "draft_id">): 1 | 2 => sequenceOfDraft(db.drafts.find((d) => d.id === row.draft_id) ?? {});
+/** 1 for a sent first message, 2 for a sent follow-up, 3 for a sent answer (the sequence of the draft that was sent). */
+export const rowSequence = (db: MockDb, row: Pick<MockOutreach, "draft_id">): DraftSequence => sequenceOfDraft(db.drafts.find((d) => d.id === row.draft_id) ?? {});
 
 /** The sent message of a draft, or null. */
 export const rowOfDraft = (db: MockDb, draftId: string): MockOutreach | null => rowsOf(db).find((r) => r.draft_id === draftId) ?? null;

@@ -18,10 +18,13 @@ import { companiesCr012Handlers } from "./companies-cr012";
 import { campaignsHandlers } from "./campaigns";
 import { draftsHandlers } from "./drafts";
 import { evidenceHandlers } from "./evidence";
+import { autopilotHandlers } from "./autopilot";
+import { linkedinHandlers } from "./linkedin";
 import { mentionsHandlers } from "./mentions";
 import { notificationsHandlers } from "./notifications";
 import { outreachHandlers } from "./outreach";
 import { personaHandlers } from "./persona";
+import { repliesHandlers } from "./replies";
 import { icpHandlers } from "./icp";
 import { dashboardHandlers } from "./dashboard";
 import { icpCr012Handlers } from "./icp-cr012";
@@ -102,6 +105,9 @@ export function createHandlers(db: MockDb = mockDb) {
     ...discoverCr012Handlers(db, guard, fail as never),
     ...outreachHandlers(db), // CR-015: Mark as sent, outcomes and the Outreach list
     ...campaignsHandlers(db), // CR-015 phase C: campaigns, their companies and their funnel
+    ...linkedinHandlers(db), // CR-016 phase E2: the LinkedIn companion's settings, computers, contacts and queue
+    ...autopilotHandlers(db), // CR-018 phase F1: Autopilot's settings, control, status, held drafts and daily numbers
+    ...repliesHandlers(db), // CR-018 phases F3 and F4: the replies the companion read, and "I dealt with this"
     ...personaHandlers(db), // the approval view asks for the reader score: the practice set answers "not scored" (see mocks/persona.ts)
     ...draftsHandlers(db), // M5: the drafts routes (`/api/companies/:id/drafts` is matched before the company routes below)
     ...m2Handlers(db),

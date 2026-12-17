@@ -1,0 +1,110 @@
+# StoolGTM: handoff and remaining tasks (written 2026-12-17)
+
+This file is for the engineer or agent who takes the project over (for example Codex). It says what is done, what is half-done, what remains, how to run and test things on this machine, and the rules the owner set. Read it fully before touching anything. Owner: Mohamed Khalid M F (Webverse Arena). They write casually and want plain, simple answers.
+
+## 0. What the product is
+StoolGTM is a research-first B2B prospecting assistant (PRD v2.2: `docs/prd/gtm-mvp-prd-v2.md`; project docs in `project-docs/`). Next.js 16 (Turbopack, `cacheComponents: true`), React 19, TypeScript, Supabase cloud dev project, Zod 4, Vitest. IMPORTANT: this Next.js has breaking changes; read `AGENTS.md` and the guides in `node_modules/next/dist/docs/` before changing routes, pages or `instrumentation.ts`. Route files must not export `runtime`.
+
+Milestones M0 to M5 and the change requests CR-012 to CR-018 are built. Autopilot (CR-018, fully automatic loop from ICP to a booked meeting, off by default per organization) and the LinkedIn companion (CR-016, a Node program that drives the user's own installed Chrome) exist and pass their tests. **Remaining: finish F5 (Autopilot hardening), build M6 (governance and hardening), then M7 (staging release), plus owner decisions and real-account checks.**
+
+## 1. Working folders, state, and how to run things
+- Work ONLY in the worktree `D:\AI GTM Research & Lead Generation Agent\.claude\worktrees\coordinator-main` (branch `main`, HEAD `636a7ac`). The repo root `D:\AI GTM Research & Lead Generation Agent` is on branch `ws/fe/m4b-pages-polish` and holds the owner's untracked `docs/`; do not edit it.
+- **Nothing since commit `636a7ac` is committed (277 changed or new files).** Local `main` is about 55 commits ahead of `origin`; nothing is pushed.
+- The folder name contains `&`, which breaks `npm` and `npx`. Use node directly from the worktree:
+  - tests: `node node_modules/vitest/vitest.mjs run <files>`
+  - types: `node node_modules/typescript/bin/tsc --noEmit` (clean at the time of writing)
+  - lint: `node node_modules/eslint/bin/eslint.js <files> --max-warnings 0`
+  - safety scan: `node scripts/safety-scan/scan.mjs` (passed: 1,619 files, rules S1 to S14, S18 to S28)
+- Shell is Git Bash or PowerShell on Windows. Use absolute paths. In Python or script edits keep line endings (`newline=""`). `companion/src/tasks/common.mjs` MUST stay LF (a security test anchors multi-line text in it).
+- Database helper (read-only unless stated): `node scripts/supabase-cloud.mjs db:query -f <file.sql>`; `db:push:dry` (dry run), `db:push --yes` (APPLIES migrations: owner's separate yes only). Real tables: `outreach_contacts` (column `connection_state`), `linkedin_tasks`, `linkedin_settings`, `companion_devices`, `drafts`, `companies`, `organizations`, `audit_events` (append-only), `usage_counters`, `autopilot_settings`, `autopilot_counters`, `autopilot_decisions`, `replies`.
+- Never read or print `.env` values or secrets (Firecrawl key, Supabase keys, `AUTOPILOT_TICK_SECRET`, the demo user's password in `D:\stoolgtm-demo-work\demo-user.json`, the companion device token in `~/.stoolgtm-companion/settings.json`).
+- C: is low on disk space: use D:.
+
+### Servers (both are DOWN right now; restart after the next build)
+- Build: from the worktree, `node node_modules/next/dist/bin/next build` (needs the repo's `.env`, loaded with `--env-file=.env`; do not print it).
+- 3057 = test server with the mock AI and the Autopilot tick secret: `AI_PROVIDER=mock STOOL_ALLOW_DEV_PROVIDERS=1 RUN_DISPATCHER=inprocess AUTOPILOT_TICK_SECRET=<from scratchpad tick-secret.txt> node --env-file=.env node_modules/next/dist/bin/next start -p 3057`.
+- 3055 = the owner's real-mode app: `AI_PROVIDER=claude-code STOOL_ALLOW_DEV_PROVIDERS=1 RUN_DISPATCHER=inprocess DISCOVERY_PROVIDER=firecrawl DISCOVERY_ALLOW_REAL=1 LAYA_PROVIDER=http LAYA_URL=http://127.0.0.1:8765 node --env-file=.env ... next start -p 3055`. Add `AUTOPILOT_TICK=inprocess` ONLY when the owner wants the Autopilot timer on (it ticks every minute for organizations whose Autopilot is on). The old start script is `C:\Users\ASUS\AppData\Local\Temp\claude\32e1514e681c01d9\a50f58b1-4037-4e73-84e7-a00f7786fe8c\scratchpad\start-servers.sh` (may be cleared; the commands above are the same).
+- NEVER do anything on port 3056. NEVER run Autopilot live tests while 3055 has its in-process timer on (it shares the dev database and would tick test organizations).
+- The local AI queue (`AI_PROVIDER=claude-code`) is answered through `node scripts/ai-tasks.mjs list|show|submit`. It cannot yet answer the kinds `reply_classify` and `reply_answer` (open item, section 4.6).
+
+### Live tests (against the dev database; slow; ONE file at a time because of the Supabase Auth rate limit)
+Pattern (from the scratchpad `f1-live/run-list.sh`):
+`AUTOPILOT_TICK_SECRET=<secret> APP_BASE_URL=http://localhost:3057 M5_READY=1 CR014_READY=1 NODE_OPTIONS=--experimental-websocket node --env-file=.env node_modules/vitest/vitest.mjs run <file> --no-file-parallelism`.
+Live files skip themselves without `APP_BASE_URL`. Live tests create `test_<run>_*` organizations and `qa-<run>-*@qa.example` users and clean up after themselves; an interrupted run leaves leftovers (delete by run id only, never the owner's organization "Webverse Arena", "IntellectArena", or the demo organization). Last known live results on the current code (before the servers went down): CR015-B01 12, CR016-E03 23, CR018-F101 22, F102 20 (+1 skipped), F201 23, F301 15, F401 17, rls-cr018-f24-live 52, rls-cr018-live 19, all passed. **CR018-F501 (8 tests, privacy of replies and the people search) has NOT passed on the final code: its last run found the servers down (all skipped).** It also needs a manual grep of the 3057 server output for the log-line prefixes it prints (test P8), and the owner's real tasks distort some end-of-run "leaves nothing behind" counts.
+
+## 2. Owner rules (binding; keep them)
+- **Never push** without a separate explicit yes. Commits and merges are local and only when told; a new commit needs a new yes. Planned commit order when told: CR-016 E2 to E4, CR-018 F1, then F2 to F4, then M6. Do not commit `docs/engineering/`, `docs/daily-reports/2026-12-10-build-summary.txt` or `docs/demo/` unless asked.
+- Apply migrations only after the owner's separate yes, with a dry run first. Write NEW migration files only; never edit an applied one.
+- Do not delete the demo organization or demo user from the dev database (the owner has not answered).
+- Written documents use counts only for real prospect companies (no prospect names, no third-party page text); do not copy names from the owner's LinkedIn screenshots into any file.
+- Stop only programs you started, by pid, task id or tab id. Downloading files or installing packages needs explicit permission first.
+- Approving drafts or messages is the owner's act, never the assistant's (approval is audited under a person). The product's sanctioned automatic route is Autopilot, which only the owner switches on by typing `START AUTOPILOT` (Admin only).
+- LinkedIn companion rules: never type, handle or store a LinkedIn password or cookie; never solve or bypass CAPTCHAs, rate limits or login checks; no proxies or stealth; do not hide automation; the companion runs no script inside the page and reads no page source; the owner decides every real LinkedIn run; no calendar login is stored until the Google Calendar step has its own security design.
+- Privacy: a contact name, headline, profile link, email or message text never goes into an audit row, a log line, an error message, a bell item, status or summary views, or a test snapshot. Ids, fixed words and counts only.
+- Style: plain English in every user-visible sentence, short, no em dash. Names must not trip the no-send scan (rules S18/S19: avoid the words send, sent, bulk, approve-all).
+
+## 3. Done recently (so you do not redo it)
+- CR-018 F1 to F4 built, applied (migrations up to `20261217060000`), live-tested; independent security review of F2 to F4 found no high-severity issue. Fixes made from the review (all with tests): a follow-up is cancelled if the contact's conversation was closed (`THREAD_CLOSED` in `lib/server/companion-claim-service.ts`); the companion no longer trusts a message box that shows while the browser is still on a real LinkedIn profile page (`inConversationOf` in `companion/src/tasks/common.mjs`); expired reply texts are also purged when the companion checks in, at most once a minute (`lib/server/autopilot-runner.ts`).
+- Old live-test expectations updated to the current contract (13 hold reasons, 13 day counters, 8-field status, three audit-row counts).
+- Real LinkedIn: the companion is paired ("My laptop"); one real connection request to the owner's friend was sent and confirmed. Profile, invitation pop-up and messaging-page selectors were rewritten from owner-run console printouts (`companion/src/selectors.mjs`). The Message button opens a FULL messaging page (`/messaging/...`), not a pop-up; `message.mjs` was reworked for it. Companion tests: 975 passed.
+- A later rehearsal hit a LinkedIn CAPTCHA after about 9 automated visits in one day. The owner paused real LinkedIn tests. A MESSAGE task is still queued in the owner's dev database and a CHECK is pending; the companion Chrome window (tab c11) may still be open waiting for Enter.
+
+## 4. REMAINING TASKS
+
+### 4.1 Finish F5 (Autopilot hardening) — about half a day of running time
+1. Restart servers (section 1) on a fresh build (the running builds predate the review fixes).
+2. Re-run `tests/acceptance/CR018-F501.test.ts` on 3057 (alone), then grep the 3057 server output for the log prefixes F501 prints (P8). Fix any real defect.
+3. The earlier-milestone live regression: `scratchpad/f1-live/stageA.txt` listed 41 files (acceptance and security files of M1 to M5 and CR-012 to CR-016); one file at a time, 1.5 to 2.5 hours. Regenerate the list from `tests/acceptance/*.test.ts` and `tests/security/*live*.test.ts` if the scratchpad is gone. Do not run it while 3055's Autopilot timer is on.
+4. Clean up leftover `test_*` organizations and `qa-*@qa.example` users by run id (a run was interrupted on 2026-12-16 evening; targeted deletion only).
+5. Open items from the review (owner's call whether to fix now):
+   - old messages written by the contact before our first message are stored as a "new reply" (`companion/src/tasks/check-reply.mjs`, `lib/server/reply-service.ts`: ignore messages older than our delivery);
+   - the answer turn limit (4) can be passed if two replies of one contact are approved at the same instant (`20261217050100` guard counts only approved answers);
+   - a find result is saved without re-checking Germany or blank country (low risk, nothing is sent);
+   - scan rule S24 (audit sink) is a text scan that is easy to get around;
+   - the real-page markers `ownMessage`, `theirMessage`, `threadList`, `closeConversationButton`, `resultEmpty` for the reply check are still guesses (need the owner to run `scratchpad/message-snippet.js`-style read-only printouts on an older chat; no `inspect` command may be built).
+6. `scripts/ai-tasks.mjs` cannot answer `reply_classify` and `reply_answer` task kinds (needed to test the AI reply path with the local `claude-code` queue); the owner has not decided whether to add them.
+7. Offer (owner's call, not built): a "Check now" button for pending LinkedIn connections (today the companion checks a pending request at most once per 20 hours: `LINKEDIN_CHECK_MIN_HOURS`).
+
+### 4.2 Real-account Autopilot check (the owner does it; assist)
+- Wait at least a day after the LinkedIn CAPTCHA before any real LinkedIn visit. The owner completes any security check by hand; the program never does.
+- Verify once on the real page: the MESSAGE rehearsal (message box in a conversation with the right person) and then the real send of the queued MESSAGE (only on the owner's go). Then the CHECK_REPLY flow.
+- Then the owner switches Autopilot on for their organization (Settings, typed `START AUTOPILOT`, Admin) with the first-week numbers: 3 searches, 3 connection requests, 3 messages a day; watch the daily summary and the Approvals "held" list; pause on any doubt. Start `3055` with `AUTOPILOT_TICK=inprocess` only then.
+- Optional no-LinkedIn dry run first: Autopilot on in a test organization with the mock companion; the owner watches the status, held list and summary screens.
+- Owner confirmations still open (CR-018): the hand-over list; the answer turn limit 4; search limit 15/day; reply retention 30 days; the founder's written approval and legal view (the owner says the founder approved removing per-draft approval; the file has not been seen) to be filed in `project-docs/cr018/`; Germany and blank-country companies stay held (consent confirmation).
+
+### 4.3 M6: governance and hardening — NOT FINISHED (partly started)
+Spec: `project-docs/milestone-06-governance-hardening/milestone.md`; the contract I wrote: `lib/contracts/governance.ts` (caps and usage, audit view, cancellation, erase contact, retention result, error codes `CAP_REACHED` and `ORG_READ_ONLY` already added to `lib/contracts/org.ts` and `lib/server/errors.ts`); the split of work and all rules: `project-docs/milestone-06-governance-hardening/worker-rules.md` (written for five parallel workers; a single engineer can follow the same list in order). Requirements: FR-CAP-1..3 and FR-CAP-5, FR-LOG-1/4/5, NFR-PRIV-2..6, NFR-UX-2, acceptance cases AC29, AC32, AC34, AC35.
+
+**State of the code:** five workers were started and then stopped early (2026-12-17). Files they left (all unreviewed, incomplete, uncommitted): `lib/domain/caps.ts`, `lib/server/usage-service.ts`, `lib/server/usage-store.ts`, `lib/ui/governance.ts`, `lib/ui/mocks/governance.ts`, possibly small registration edits in `lib/server/store.ts`, `fake-store.ts`, `supabase-store.ts`. `tsc` was clean when checked. No M6 migration file exists yet. Review these files before reusing them.
+
+To build (in this order):
+1. **Caps and usage (BE-1).** `GET /api/usage` (all roles, numbers only; `UsageView`: five metrics research_runs, drafts, import_rows, active_companies, pages_per_company with used, limit, state OK/WARNING/REACHED, plain-sentence explanation). Enforce: the 200 drafts/month cap refuses a NEW draft for every writer (person or Autopilot) with 409 `CAP_REACHED` (find every place a draft version is saved; `lib/server/draft-service.ts` counts `usage_counters` 'drafts' already; today only the Autopilot refuses at the limit); the 5,000 active-company cap (import and discovery confirm); 1,000 rows per import; the research cap (500/month, `lib/server/research-service.ts` sets company status `CAP_REACHED`) and 10 pages per company move onto one helper (`DEFAULT_CAPS` is in `lib/domain/run.ts`). Warning at 80%. Work already started finishes. One audit row `CAP_REACHED` per organization, metric and day. Autopilot must hold or skip cleanly at the draft cap.
+2. **Audit log (BE-2).** `GET /api/audit` Admin only (others 403), newest first, cursor paging (`AuditQuery`/`AuditPage`), filter by action and date; remove every detail key matching `AUDIT_DETAIL_KEY_RE` before output; the read writes no audit row. `audit_events` is append-only (triggers in migration `20261124030300`); never UPDATE or DELETE it.
+3. **Cancellation (BE-2).** `GET/POST /api/org/cancel`, `POST /api/org/cancel/undo` (Admin): confirmed twice (the typed phrase `CANCEL MY ORGANIZATION`), read-only 30 days (reads and exports still work), then deletion of everything except one deletion record. New migration adds `organizations.cancelled_at` and `organizations.delete_after`. ONE read-only guard where all writes pass (`requireRole` and `handle` in `lib/server/auth.ts` and `http.ts`, the companion device routes, the Autopilot tick and timers) refusing with 409 `ORG_READ_ONLY`. Cancelling also pauses Autopilot and cancels unclaimed LinkedIn tasks; Autopilot ticks and companion claims must skip a cancelled organization (`listActiveAutopilotOrgs`, the claim service).
+4. **Erase and retention (BE-3).** `POST /api/privacy/erase-contact` (Admin; `EraseContactInput` kind OBJECTION or DELETION; removes the contact, its LinkedIn tasks and replies, unlinks drafts, audit row `CONTACT_ERASED` with ids and counts; OBJECTION also suppresses the company with the existing suppression code; another organization's contact is 404). Retention job (`RETENTION_DAYS`: findings 365, drafts and approvals 365 (keep the audit entry), run logs 730, finished LinkedIn tasks 90, contacts unused 365); never the suppression list, client list, active organization's companies or the audit log (its 24-month limit is P1). Delete an organization whose `delete_after` passed, leaving one audit row `ORG_DELETED` (organization id as text in `details`). Secret-protected route `POST /api/privacy/retention` (pattern: `app/api/autopilot/tick/route.ts`, `checkTickSecret` in `lib/server/autopilot-runner.ts`) AND a bounded call from `runAutopilotTick` next to `purgeExpiredReplyTexts` (`lib/server/autopilot-tick-service.ts`). Batches, idempotent, failures log the error kind only.
+5. **Screens (FE).** Pages under `app/(ui)/(protected)/(app)/settings/`: `usage`, `audit` (Admin), `cancel` (Admin); cap banner at 80% and 100%; read-only banner for a cancelled organization ("read-only until DATE; you can still export"); Admin-only Erase button on a saved contact (kind, shows counts after, names only the company); one plain sentence for every status badge (NFR-UX-2); practice-mode mocks in `lib/ui/mocks` so every new screen shows; accessibility pass (WCAG 2.2 AA: labels, focus, keyboard, contrast 4.5:1, nothing by colour alone; open item: bell WCAG).
+6. **Security, docs, tests (SEC).** New scan rules in `scripts/safety-scan/scan.mjs` (new rules only, never weaken): every non-GET route is covered by the read-only guard; no `audit_events` UPDATE or DELETE; no personal-data names in new M6 logs or audit calls. Live files (written to the contract, run later): `tests/acceptance/M6-caps.test.ts` (AC32), `M6-audit.test.ts`, `M6-cancel.test.ts` (AC34), `M6-privacy.test.ts`, `tests/security/rls-m6-live.test.ts`; style: `tests/acceptance/CR018-F101.test.ts` and `tests/support/cr018-live.ts`. Documents in `project-docs/runbooks/`: processor register (Supabase, Firecrawl, Anthropic, Hugging Face, the local companion; what data, where, terms status OPEN where unreviewed), data-subject request runbook (access, deletion, objection, 30 days), cancellation and deletion runbook, retention runbook, market-rules checklist (UK PECR/GDPR, CAN-SPAM, Germany UWG 7, India DPDP, CCPA). Fill `test.md`, `issues.md`, `implementation-report.md` honestly (nothing marked PASS that was not run); update `project-docs/requirements-traceability.md` rows for FR-CAP, FR-LOG, NFR-PRIV, NFR-UX-2 and AC29/32/34/35.
+7. Then: AI pipeline cost metrics per run (tokens, credits) into the run log (listed under M6 WS-AI); performance pass (NFR-PERF-1..4; NFR-PERF-4 throughput not measured; NFR-PERF-3 approval view has a thin margin).
+8. Gate: `node scripts/safety-scan/scan.mjs`, tsc, eslint, full offline vitest, rebuild, restart servers, run the M6 live files and `rls-m6-live` one at a time, an independent security review of the M6 code (fresh reviewer, read-only), write `validation-report.md`, then ask the owner: apply migrations (dry run first), commit locally, never push.
+
+### 4.4 Owner decisions that block or shape M6
+Cap defaults (decision F7, provisional), retention periods (F6, proposed; legal review later), who may manage campaigns (kickoff decision), the audit log's 24-month deletion (P1, append-only table makes it a design question), reply retention of 30 days.
+
+### 4.5 M7: staging release and alpha readiness (not started)
+`project-docs/milestone-07-*` (create from `project-docs/implementation.md`): a SECOND Supabase project for staging (CR-001), deployment and hosting setup and keys (HF Space), HTTPS, end-to-end demo, runbooks, daily Supabase backups with a tested restore (NFR-REL-4), availability target (NFR-REL-1), pilot survey (NFR-UX-3). Deploying is an outward-facing act: ask the owner first. Deploying without M6 is possible only as a private test with Autopilot off (no caps, no retention, no erase route).
+
+### 4.6 Other open items
+- Bento redesign CR-012 gate G6 "not yet 100%": bell WCAG, Home speed, Lighthouse (`docs/qa/cr012-g6-batch-test-report.md`); owner decisions open.
+- M5: the owner's usability timing check is still open; five demo drafts wait in Approvals; the demo organization and user stay in the dev database (do not delete without the owner's yes).
+- CR-015 follow-ups: independent review of the final build and the owner's confirmations; Home chart metrics.
+- CR-016: three E1 migrations applied; leftovers and a half-run regression were noted earlier; docs and commit not done.
+- Google Calendar (F4b) needs its own security design before any calendar login is stored; for now meeting times are shared as a booking link (Cal.com or Calendly, https only).
+- Laya qualified-lead score is kept (CR-017); the formula is to be improved later. The Laya service (127.0.0.1:8765) is not running.
+- Commits: nothing since `636a7ac` is committed; ask the owner for a yes before each commit; never push.
+
+## 5. Suggested order for one working day
+1. Build and restart both servers; run F501; delete leftover test data (about 1 hour).
+2. Build M6 sections 4.3.1 to 4.3.4 (back end) and 4.3.5 (screens) in parallel if you have several workers, else back end first (5 to 7 hours).
+3. SEC scans, live M6 files, runbooks (2 hours), rebuild, run live M6 files one by one (1 to 1.5 hours), the regression list in the background where possible (not while Autopilot timers run).
+4. Independent review, fixes, final offline checks, validation report (1.5 hours).
+5. Ask the owner for: apply the migrations (dry run output first), commit locally, then the real Autopilot check when LinkedIn has calmed down.

@@ -19,6 +19,8 @@ import { MAX_SELECTED_OFFERS, OfferKind } from "./offers";
 import { OutreachChannel } from "./outreach";
 import { ResearchOutcome } from "./run";
 import { ActorKind, HoldReason } from "./status";
+import { NeedsPersonCode, TaskKind } from "./linkedin";
+import { HAND_OVER_REASONS, HandOverReason } from "./replies";
 
 /** How far back the bell looks (G4-2). */
 export const NOTIFICATION_WINDOW_DAYS = 30;
@@ -47,6 +49,16 @@ export const NOTIFICATION_PAGE_MAX = 50;
  *   so a date that is moved later makes the item unread again and a message that gets an outcome, or whose date is cleared or moved
  *   to the future, leaves the bell. Only dates inside the bell's window are listed (an older due date stays on the Outreach page).
  *   Reminders only: nothing is sent. Actor null (the date arriving is nobody's action).
+ * - `linkedin_needs_person` (CR-016 phase E2): the companion stopped and a person must act on LinkedIn (`linkedin_tasks.state` NEEDS_PERSON, at `finished_at`).
+ *   One item per task, keyed by the task row id. It carries the company, the task kind and the fixed code (never a contact name or link: the bell is read by every
+ *   role). It stays in the bell while the task is NEEDS_PERSON and inside the bell's window. Actor null (the companion is not a person).
+ * - `linkedin_connection_accepted` (CR-016 phase E2): a contact's connection request was accepted (`outreach_contacts.connection_state` CONNECTED, at
+ *   `connection_changed_at`, whether the companion saw it or a person corrected it). One item per contact, keyed by the contact row id; it carries the company only
+ *   (never the contact's name or link). A contact that is later moved out of CONNECTED leaves the bell. Actor null.
+ * - `reply_needs_you` (CR-018 phase F3/F4): a reply is HANDED_OVER (`replies.state`, at the time it was handed over). One item per reply, keyed by the reply row id; it carries the company and the fixed
+ *   hand-over reason codes, never the reply text, a contact name or a link (the bell is read by every role). It leaves the bell when the reply is CLOSED. Actor null.
+ * - `meeting_booked` (CR-018 phase F4): an outreach record got the outcome MEETING (`outreach_messages.outcome`, at `outcome_at`), by a person or by the system reading a confirmation. One item per outreach
+ *   record, keyed by the outreach row id; it carries the company only. Actor: a person, or null for the system.
  */
 export const NOTIFICATION_KINDS = [
   "research_finished",
@@ -59,6 +71,10 @@ export const NOTIFICATION_KINDS = [
   "hold_released",
   "offer_selected",
   "follow_up_due",
+  "linkedin_needs_person",
+  "linkedin_connection_accepted",
+  "reply_needs_you",
+  "meeting_booked",
 ] as const;
 export const NotificationKind = z.enum(NOTIFICATION_KINDS);
 export type NotificationKind = z.infer<typeof NotificationKind>;
@@ -110,11 +126,15 @@ export const NotificationItem = z.discriminatedUnion("kind", [
   z.object({ ...base, kind: z.literal("hold_released"), company: CompanyRef, reason: HoldReason }),
   z.object({ ...base, kind: z.literal("offer_selected"), icp_version: z.number().int().min(1), offer_kinds: z.array(OfferKind).min(1).max(MAX_SELECTED_OFFERS) }),
   z.object({ ...base, kind: z.literal("follow_up_due"), company: CompanyRef, outreach_id: z.string().min(1), channel: OutreachChannel, follow_up_on: z.iso.date() }),
+  z.object({ ...base, kind: z.literal("linkedin_needs_person"), company: CompanyRef, task_id: z.string().min(1), task_kind: TaskKind, code: NeedsPersonCode }),
+  z.object({ ...base, kind: z.literal("linkedin_connection_accepted"), company: CompanyRef, contact_id: z.string().min(1) }),
+  z.object({ ...base, kind: z.literal("reply_needs_you"), company: CompanyRef, reply_id: z.string().min(1), reasons: z.array(HandOverReason).min(1).max(HAND_OVER_REASONS.length) }),
+  z.object({ ...base, kind: z.literal("meeting_booked"), company: CompanyRef, outreach_id: z.string().min(1) }),
 ]).superRefine((item, ctx) => {
   const key = parseNotificationKey(item.key);
   if (!key) return; // reported by NotificationKey
   if (key.kind !== item.kind) ctx.addIssue({ code: "custom", message: "The key must start with the item's kind", path: ["key"] });
-  const rowId = "run_id" in item ? item.run_id : "import_id" in item ? item.import_id : "outreach_id" in item ? item.outreach_id : null;
+  const rowId = "run_id" in item ? item.run_id : "import_id" in item ? item.import_id : "outreach_id" in item ? item.outreach_id : "task_id" in item ? item.task_id : "contact_id" in item ? item.contact_id : "reply_id" in item ? item.reply_id : null;
   if (rowId !== null && rowId !== key.rowId) ctx.addIssue({ code: "custom", message: "The key must end with the id of the row the event comes from", path: ["key"] });
 });
 export type NotificationItem = z.infer<typeof NotificationItem>;

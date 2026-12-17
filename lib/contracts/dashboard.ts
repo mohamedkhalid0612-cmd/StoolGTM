@@ -10,6 +10,7 @@
  * Dates are local calendar days (YYYY-MM-DD) in the viewer's time zone `tz`; weeks start on Monday.
  */
 import { z } from "zod";
+import { LinkedinHomeNumbers } from "./linkedin";
 import { OutreachNumbers } from "./outreach";
 import { CompanyStatus } from "./status";
 
@@ -260,6 +261,8 @@ export const DashboardSummary = z
     research_active: Count,
     /** CR-015, optional: the outreach numbers (absent in answers written before the outreach workspace; see outreach.ts). */
     outreach: OutreachNumbers.optional(),
+    /** CR-016 phase E2, optional: the LinkedIn companion's numbers (see `LinkedinHomeNumbers`). */
+    linkedin: LinkedinHomeNumbers.optional(),
     as_of: z.iso.datetime({ offset: true }),
   })
   .refine((s) => sumOf(Object.values(s.companies_by_status)) === s.companies_total, {

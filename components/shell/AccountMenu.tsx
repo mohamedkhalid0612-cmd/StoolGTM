@@ -2,14 +2,17 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { LoaderCircle, LogOut, Users } from "lucide-react";
+import { Bot, LoaderCircle, LogOut, MessageSquareReply, MonitorSmartphone, Users } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
+import { AUTOPILOT_HREF } from "@/lib/ui/autopilot";
+import { LINKEDIN_SETTINGS_HREF } from "@/lib/ui/linkedin";
 import { can } from "@/lib/ui/permissions";
+import { canSeeReplies, REPLIES_HREF, REPLIES_LINK_LABEL } from "@/lib/ui/replies";
 import { initials, roleWords } from "./nav";
 
 /**
  * The account button (your initials) and its menu: organisation, email, your roles as words, Members and roles (admins
- * only) and Sign out (shell board row 9). Laptops and desktops only; phones have these in the Menu. Opens with Enter or
+ * only), the LinkedIn companion settings (every role reads them; CR-016 phase E2), Autopilot (every role reads it; CR-018 phase F1; the header has no room for another pill), Replies (Reviewer and Admin only; CR-018 phases F3 and F4) and Sign out (shell board row 9). Laptops and desktops only; phones have these in the Menu. Opens with Enter or
  * Space; Tab moves through it; Escape or a click outside closes it and the keyboard goes back to the button.
  */
 export function AccountMenu({
@@ -95,6 +98,32 @@ export function AccountMenu({
               >
                 <Users aria-hidden className="size-4" />
                 Members and roles
+              </Link>
+            ) : null}
+            <Link
+              href={LINKEDIN_SETTINGS_HREF}
+              onClick={() => setOpen(false)}
+              className="flex min-h-11 items-center gap-2.5 rounded-control px-3 text-sm font-medium text-ink no-underline hover:bg-surface-sunken hover:text-ink"
+            >
+              <MonitorSmartphone aria-hidden className="size-4" />
+              LinkedIn companion settings
+            </Link>
+            <Link
+              href={AUTOPILOT_HREF}
+              onClick={() => setOpen(false)}
+              className="flex min-h-11 items-center gap-2.5 rounded-control px-3 text-sm font-medium text-ink no-underline hover:bg-surface-sunken hover:text-ink"
+            >
+              <Bot aria-hidden className="size-4" />
+              Autopilot
+            </Link>
+            {canSeeReplies(roles) ? (
+              <Link
+                href={REPLIES_HREF}
+                onClick={() => setOpen(false)}
+                className="flex min-h-11 items-center gap-2.5 rounded-control px-3 text-sm font-medium text-ink no-underline hover:bg-surface-sunken hover:text-ink"
+              >
+                <MessageSquareReply aria-hidden className="size-4" />
+                {REPLIES_LINK_LABEL}
               </Link>
             ) : null}
             <button

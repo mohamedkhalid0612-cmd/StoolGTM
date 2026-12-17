@@ -96,10 +96,11 @@ describe("rule V7 and the two rule lists (decision 12)", () => {
 });
 
 describe("views stay readable before phase D (optional fields)", () => {
-  it("DraftSequence is 1 or 2", () => {
+  it("DraftSequence is 1, 2 or 3 (3 = an answer to a reply, CR-018 F4)", () => {
     expect(DraftSequence.safeParse(1).success).toBe(true);
     expect(DraftSequence.safeParse(2).success).toBe(true);
-    expect(DraftSequence.safeParse(3).success).toBe(false);
+    expect(DraftSequence.safeParse(3).success).toBe(true);
+    expect(DraftSequence.safeParse(4).success).toBe(false);
     expect(DraftSequence.safeParse(0).success).toBe(false);
   });
 
@@ -107,7 +108,8 @@ describe("views stay readable before phase D (optional fields)", () => {
     const history = { id: ID, version: 1, state: "DRAFT_READY", created_at: at };
     expect(DraftHistoryItem.safeParse(history).success).toBe(true);
     expect(DraftHistoryItem.safeParse({ ...history, sequence: 2 }).success).toBe(true);
-    expect(DraftHistoryItem.safeParse({ ...history, sequence: 3 }).success).toBe(false);
+    expect(DraftHistoryItem.safeParse({ ...history, sequence: 3 }).success).toBe(true);
+    expect(DraftHistoryItem.safeParse({ ...history, sequence: 4 }).success).toBe(false);
     const queue = { id: ID, company_id: ID2, company_name: "Northwind", domain: "northwind.example", country: "GB", version: 1, state: "DRAFT_READY", score: null, flags: [], waiting_since: at };
     expect(DraftQueueItem.safeParse(queue).success).toBe(true);
     expect(DraftQueueItem.safeParse({ ...queue, sequence: 2 }).success).toBe(true);

@@ -16,7 +16,7 @@ const NAME_LINK = "relative font-semibold text-link underline underline-offset-[
 
 /** The outcome: a selector for a person who may change it (Reviewer or Admin), words for everyone else. */
 function Outcome({ message, onSaved }: { message: OutreachMessageView; onSaved: (m: OutreachMessageView) => void }) {
-  return message.can_update ? <OutcomeSelect message={message} onSaved={onSaved} /> : <OutcomeChip outcome={message.outcome} />;
+  return message.can_update ? <OutcomeSelect message={message} onSaved={onSaved} /> : <OutcomeChip outcome={message.outcome} source={message.outcome_source} />;
 }
 
 const draftHref = (m: OutreachMessageView) => `/approvals/${encodeURIComponent(m.draft_id)}`;

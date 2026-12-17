@@ -51,10 +51,12 @@ const MAX_FAILURES = 100;
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** Lowercase without accents, so "Zürich" and "zurich" are the same word. */
-const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** Exported for the answer rules (CR-018 F4). */
+export const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** Letters and digits only, in order (words of a text, apostrophes and hyphens split words). */
-const wordsOf = (s: string): string[] => fold(s.normalize("NFKC")).match(/[\p{L}\p{N}]+/gu) ?? [];
+/** Exported for the answer rules (CR-018 F4). */
+export const wordsOf = (s: string): string[] => fold(s.normalize("NFKC")).match(/[\p{L}\p{N}]+/gu) ?? [];
 
 function removePhrase(text: string, phrase: string): string {
   const p = phrase.trim();
@@ -195,7 +197,8 @@ const STOP = new Set(
   ).split(" "),
 );
 /** Courtesy and glue words that say nothing about an offer; ignored only when checking a sender statement against the offer. */
-const SOCIAL = new Set(
+/** Exported for the answer rules (CR-018 F4). */
+export const SOCIAL = new Set(
   (
     "hello best regards thanks thank kind cheers sincerely hope regarding quick brief reach reaching reached write writing wrote message email note introduce introducing interested happy glad pleased appreciate " +
     "chat talk contact touch time week today tomorrow soon share sharing send sending hear hearing please wondering wonder curious open perhaps maybe welcome reading read forward looking look wishing greetings yours " +
@@ -217,7 +220,8 @@ const FOLLOW_UP_SOCIAL = new Set(
 const stem = (w: string): string => (w.length > 5 ? w.slice(0, 5) : w);
 
 /** The stems of the significant words (4 letters or more, not a stop word, not a digit string) of a text. */
-function significantStems(text: string, skip: ReadonlySet<string>, extraStop?: ReadonlySet<string>): Set<string> {
+/** Exported for the answer rules (CR-018 F4). */
+export function significantStems(text: string, skip: ReadonlySet<string>, extraStop?: ReadonlySet<string>): Set<string> {
   const out = new Set<string>();
   for (const w of wordsOf(text)) {
     if (w.length < 4 || /^\d+$/.test(w) || STOP.has(w) || skip.has(w) || extraStop?.has(w)) continue;
@@ -278,7 +282,8 @@ const TRACK_RECORD: readonly (readonly [string, RegExp])[] = [
   ["proven", /\b(?:proven\s+(?:track\s+record|results|method|system|process|approach|success)|award[- ]winning|market[- ]leading|industry[- ]leading|top[- ]rated|number\s+one|#\s?1)\b/i],
 ];
 
-function claimsOwnResults(text: string): boolean {
+/** Exported for the answer rules (CR-018 F4, rule A8): the same test of a claimed result or track record. */
+export function claimsOwnResults(text: string): boolean {
   if (findOutcomeClaims(text).length > 0) return true;
   return TRACK_RECORD.some(([, re]) => re.test(text));
 }

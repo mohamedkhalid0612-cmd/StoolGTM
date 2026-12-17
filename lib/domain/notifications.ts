@@ -1,9 +1,9 @@
 /**
  * CR-012 notifications (the bell): pure logic. Kickoff decisions 3 and 4, plan 4.3, contract lib/contracts/notifications.ts, AC68.
  *
- * - The events come from rows of the business tables (research runs, company searches, imports, manual holds, offer selections, and the
- *   sent messages whose follow-up date has arrived), never from the audit log. The store reads the rows of the last NOTIFICATION_WINDOW_DAYS
- *   days; this file turns them into items.
+ * - The events come from rows of the business tables (research runs, company searches, imports, manual holds, offer selections, the
+ *   sent messages whose follow-up date has arrived, and, CR-016 phase E2, the LinkedIn companion's tasks that stopped for a person and the contacts
+ *   that accepted a connection, and, CR-018 phase F3, the replies handed to a person and the messages that got the outcome MEETING), never from the audit log. The store reads the rows of the last NOTIFICATION_WINDOW_DAYS days; this file turns them into items.
  * - Read state is per person: a "read all" cursor and per-event read marks. An item is unread when its `at` is after the cursor and no
  *   read mark has the same key and the same `at` (a run tried again keeps its key but gets a new `at`, so it shows as unread again).
  * - Items carry facts only (names, counts, results). The UI writes the words.
@@ -11,14 +11,18 @@
  * No database, no network, no clock: the caller passes the times (and, for the follow-up reminders, the server's day).
  */
 import {
+  HAND_OVER_REASONS,
   ImportCounts,
   MAX_SELECTED_OFFERS,
   NOTIFICATION_WINDOW_DAYS,
+  NeedsPersonCode,
   NotificationKey,
   OfferKind,
   ResearchOutcome,
+  TaskKind,
   notificationKey,
   type ActorKind,
+  type HandOverReason,
   type HoldReason,
   type NotificationItem,
   type NotificationKind,
@@ -95,6 +99,60 @@ export interface OutreachSourceRow {
   follow_up_on: string | null;
 }
 
+/**
+ * `linkedin_tasks` with the company name (CR-016 phase E2): the tasks the companion stopped on (state NEEDS_PERSON). The row carries NO contact: the bell is read by every role and a
+ * contact's name and profile link are personal data for Reviewer and Admin only, so the store never selects them for the bell. The store reads only the tasks in state NEEDS_PERSON
+ * finished inside the window; `buildEvents` applies the state test again.
+ */
+export interface LinkedinTaskSourceRow {
+  id: string;
+  company_id: string;
+  company_name: string;
+  kind: string;
+  state: string;
+  needs_person_code: string | null;
+  finished_at: string | null;
+}
+
+/**
+ * `outreach_contacts` with the company name (CR-016 phase E2): the contacts whose connection is accepted (state CONNECTED). Only the id, the company and the time of the change: never the
+ * contact's name or profile link. The store reads only the CONNECTED contacts changed inside the window; `buildEvents` applies the state test again.
+ */
+export interface LinkedinContactSourceRow {
+  id: string;
+  company_id: string;
+  company_name: string;
+  connection_state: string;
+  connection_changed_at: string | null;
+}
+
+/**
+ * `replies` with the company name (CR-018 phase F3): the replies handed to a person (state HANDED_OVER). The row carries the fixed reason codes and the time it was handed over (`updated_at`): NEVER the
+ * reply text and never a contact's name or link (the bell is read by every role). The store reads only the HANDED_OVER replies handed over inside the window; `buildEvents` applies the state test again.
+ */
+export interface ReplySourceRow {
+  id: string;
+  company_id: string;
+  company_name: string;
+  state: string;
+  hand_over: readonly string[];
+  updated_at: string | null;
+}
+
+/**
+ * `outreach_messages` with the company name (CR-018 phase F3): the messages with the outcome MEETING, by a person or by the system reading a confirmation. The store reads only the ones whose outcome
+ * time is inside the window; `buildEvents` applies the outcome test again. No text, no contact.
+ */
+export interface MeetingSourceRow {
+  id: string;
+  company_id: string;
+  company_name: string;
+  outcome: OutreachOutcome | null;
+  outcome_at: string | null;
+  /** The person who recorded it; null when the system did (or the person's account is gone). */
+  outcome_by: string | null;
+}
+
 export interface NotificationSources {
   research: ResearchSourceRow[];
   discovery: DiscoverySourceRow[];
@@ -103,10 +161,18 @@ export interface NotificationSources {
   selections: SelectionSourceRow[];
   /** Optional so a caller that builds the sources by hand (a test) needs no outreach rows. */
   outreach?: OutreachSourceRow[];
+  /** Optional like `outreach` (CR-016 phase E2). */
+  linkedinTasks?: LinkedinTaskSourceRow[];
+  /** Optional like `outreach` (CR-016 phase E2). */
+  linkedinContacts?: LinkedinContactSourceRow[];
+  /** Optional like `outreach` (CR-018 phase F3). */
+  replies?: ReplySourceRow[];
+  /** Optional like `outreach` (CR-018 phase F3). */
+  meetings?: MeetingSourceRow[];
 }
 
 /** The table each kind's key points into (cross-organization check of an unknown key). */
-export type NotificationSourceTable = "research_runs" | "discovery_runs" | "import_jobs" | "holds" | "offer_selections" | "outreach_messages";
+export type NotificationSourceTable = "research_runs" | "discovery_runs" | "import_jobs" | "holds" | "offer_selections" | "outreach_messages" | "linkedin_tasks" | "outreach_contacts" | "replies";
 export const NOTIFICATION_SOURCE_TABLE: Record<NotificationKind, NotificationSourceTable> = {
   research_finished: "research_runs",
   discovery_finished: "discovery_runs",
@@ -118,6 +184,10 @@ export const NOTIFICATION_SOURCE_TABLE: Record<NotificationKind, NotificationSou
   hold_released: "holds",
   offer_selected: "offer_selections",
   follow_up_due: "outreach_messages",
+  linkedin_needs_person: "linkedin_tasks",
+  linkedin_connection_accepted: "outreach_contacts",
+  reply_needs_you: "replies",
+  meeting_booked: "outreach_messages",
 };
 
 // ---------- Read state (notification_cursors, notification_reads) ----------
@@ -183,6 +253,15 @@ const KIND_ORDER = OfferKind.options;
  * - follow_up_due (CR-015 phase B): a sent message that passes `isFollowUpDue(row, today)` (no outcome, follow-up date today or earlier: the same test as the Due
  *   filter and the Home card), at `follow_up_on` as a UTC midnight, so a date moved later makes the item unread again; actor null. Like every other event it is
  *   listed only when its `at` is inside the window. `today` is the server's day (YYYY-MM-DD, the outreach clock): without it there are no reminders.
+ * - linkedin_needs_person (CR-016 phase E2): a LinkedIn task in state NEEDS_PERSON at `finished_at`, keyed by the task id, with the company, the task kind and the fixed code; actor null.
+ *   It leaves the bell when the task is no longer NEEDS_PERSON. No contact name or link is ever in it.
+ * - linkedin_connection_accepted (CR-016 phase E2): a contact whose `connection_state` is CONNECTED at `connection_changed_at`, keyed by the contact id, with the company only; actor null.
+ *   It leaves the bell when the contact is no longer CONNECTED. No contact name or link is ever in it.
+ * - reply_needs_you (CR-018 phase F3): a reply in state HANDED_OVER at `updated_at` (the time it was handed over: a reply in that state is not changed until a person closes it), keyed by the reply id, with
+ *   the company and the fixed reason codes (never the text, a name or a link); a reply with no code in the list gets `UNCLEAR` (the contract needs at least one). It leaves the bell when the reply is
+ *   CLOSED. Actor null.
+ * - meeting_booked (CR-018 phase F3): an outreach record whose outcome is MEETING at `outcome_at`, keyed by the record id, with the company only. Actor: the person who recorded it ("you" or "teammate"),
+ *   null when the system read the confirmation. It leaves the bell when the outcome is no longer MEETING.
  */
 export function buildEvents(src: NotificationSources, viewerId: string, since: Date, today?: string): NotificationEvent[] {
   const from = since.getTime();
@@ -265,6 +344,40 @@ export function buildEvents(src: NotificationSources, viewerId: string, since: D
       const key = keyOf("follow_up_due", m.id);
       push(t, key && t !== null && m.follow_up_on !== null ? { key, kind: "follow_up_due", at: iso(t), actor: null, company: companyRef(m.company_id, m.company_name), outreach_id: m.id, channel: m.channel, follow_up_on: m.follow_up_on } : null);
     }
+  }
+
+  for (const x of src.linkedinTasks ?? []) {
+    if (x.state !== "NEEDS_PERSON") continue; // the task left that state: it leaves the bell
+    const t = ms(x.finished_at);
+    const key = keyOf("linkedin_needs_person", x.id);
+    const task_kind = TaskKind.safeParse(x.kind);
+    const code = NeedsPersonCode.safeParse(x.needs_person_code);
+    if (!task_kind.success || !code.success) continue; // not a kind or code of the contract (cannot happen with database rows): no event rather than a made-up one
+    push(t, key && t !== null ? { key, kind: "linkedin_needs_person", at: iso(t), actor: null, company: companyRef(x.company_id, x.company_name), task_id: x.id, task_kind: task_kind.data, code: code.data } : null);
+  }
+
+  for (const c of src.linkedinContacts ?? []) {
+    if (c.connection_state !== "CONNECTED") continue; // the contact left that state: it leaves the bell
+    const t = ms(c.connection_changed_at);
+    const key = keyOf("linkedin_connection_accepted", c.id);
+    push(t, key && t !== null ? { key, kind: "linkedin_connection_accepted", at: iso(t), actor: null, company: companyRef(c.company_id, c.company_name), contact_id: c.id } : null);
+  }
+
+  const knownReasons = new Set<string>(HAND_OVER_REASONS);
+  for (const r of src.replies ?? []) {
+    if (r.state !== "HANDED_OVER") continue; // a closed reply leaves the bell
+    const t = ms(r.updated_at);
+    const key = keyOf("reply_needs_you", r.id);
+    const codes = HAND_OVER_REASONS.filter((code) => r.hand_over.includes(code) && knownReasons.has(code));
+    const reasons: HandOverReason[] = codes.length > 0 ? codes : ["UNCLEAR"];
+    push(t, key && t !== null ? { key, kind: "reply_needs_you", at: iso(t), actor: null, company: companyRef(r.company_id, r.company_name), reply_id: r.id, reasons } : null);
+  }
+
+  for (const m of src.meetings ?? []) {
+    if (m.outcome !== "MEETING") continue; // the outcome changed: it leaves the bell
+    const t = ms(m.outcome_at);
+    const key = keyOf("meeting_booked", m.id);
+    push(t, key && t !== null ? { key, kind: "meeting_booked", at: iso(t), actor: actorFor(m.outcome_by, viewerId), company: companyRef(m.company_id, m.company_name), outreach_id: m.id } : null);
   }
 
   return out.sort(newestFirst);

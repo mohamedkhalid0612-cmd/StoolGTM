@@ -57,8 +57,10 @@ describe("CR-015 phase C migrations: the files", () => {
       expect(m.sql, m.name).not.toMatch(/\bcampaign_companies\b/);
       expect(stripSqlComments(m.sql), m.name).not.toMatch(/\bpublic\.campaigns\b|\bcreate\s+table[^;]*\bcampaigns\b/i);
     }
-    // the outreach guard is defined in the phase A file (untouched, no campaign rule) and, replaced, in this phase's file: never edited in place
-    const definers = migrations.filter((m) => definition(stripSqlComments(m.sql), outreachFnName) !== "").map((m) => m.name);
+    // the outreach guard is defined in the phase A file (untouched, no campaign rule) and, replaced, in this phase's file: never edited in place. CR-016 phase E1 replaces it once more
+    // (its own file, which sorts after this one: tests/security/sql-policies-cr016.test.ts proves that one), so the list is the two CR-015 files here and the later CR-016 file.
+    // CR-018 phase F3 replaces it again (tests/security/sql-policies-cr018-f3.test.ts proves that one).
+    const definers = migrations.filter((m) => definition(stripSqlComments(m.sql), outreachFnName) !== "" && !/_cr016_|_cr018_/.test(m.name)).map((m) => m.name);
     expect(definers).toEqual([OUTREACH_GUARD_FILE, SEC_FILE]);
     expect(oldOutreachFn).not.toMatch(/campaign/i);
     expect(stripSqlComments(migrations.find((m) => m.name === OUTREACH_TABLE_FILE)?.sql ?? "")).not.toMatch(/references public\.campaigns/i); // phase A's table file keeps no foreign key; this phase adds it in its own file

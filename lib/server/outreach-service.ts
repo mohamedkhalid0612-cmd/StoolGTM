@@ -20,13 +20,16 @@ import {
   OUTREACH_LIST_MAX,
   OUTREACH_NOT_EXPORTED_MESSAGE,
   OUTREACH_SENT_DATE_MESSAGE,
+  type CampaignRef,
   type CompanyOutreach,
   type Cr015AuditAction,
   type DraftSequence,
   type FollowUpDraftState,
   type MarkSentInput,
+  type OutreachChannel,
   type OutreachList,
   type OutreachMessageView,
+  type OutreachSource,
   type OutreachNumbers,
   type OutreachQuery,
   type SetFollowUpInput,
@@ -45,6 +48,7 @@ import {
   type OutreachRow,
   type OutreachViewContext,
 } from "@/lib/domain/outreach";
+import { autopilotActingStore, type AutopilotContext } from "./actor";
 import type { SessionContext } from "./auth";
 import { activeCampaignRefOf, campaignFieldOf, findCampaign, readActiveCampaignRef, readCampaignRefs } from "./campaign-refs";
 import { getDeps } from "./deps";
@@ -241,6 +245,65 @@ export const outreachNumbersOf = (counters: OutreachCounters, leadsTotal: number
 // Mark as sent, outcome, follow-up (Reviewer, Admin)
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** Everything the one place that records a sent message needs: who recorded it (`actorId`: null when no person did, never a made-up id) and how (`source`). */
+export interface RecordSentInput {
+  orgId: string;
+  actorId: string | null;
+  /** The EXPORTED draft that was sent (the caller has checked its state, its company and its date rules). */
+  draft: Pick<DraftRow, "id" | "company_id" | "sequence" | "parent_draft_id">;
+  channel: OutreachChannel;
+  sentOn: string;
+  followUpOn: string | null;
+  source: OutreachSource;
+  /** Ids, kinds and codes only, added to the audit row (never a text, a name or a link). */
+  auditExtra?: Record<string, unknown>;
+}
+
+export type RecordSentResult = { ok: true; row: OutreachRow; campaign: CampaignRef | null; clearedParent: boolean | null } | { ok: false };
+
+/**
+ * The ONE place a sent message is recorded (CR-015 `markSent` and CR-016's companion result both call it, so a message is recorded the same way whoever sent it): the company's ACTIVE
+ * campaign is copied into the row (phase C, decision 9), the row is inserted (the unique draft key refuses a second one: `{ ok: false }`), a sent follow-up answers the first message's
+ * reminder (phase D), and `OUTREACH_MARKED_SENT` is audited. Never checks a role, a state or a date: the callers do (a person's markSent in this file, the companion's result in
+ * companion-result-service.ts, which has just seen the draft EXPORTED and the company not blocked).
+ */
+export async function recordMarkedSent(store: Store, a: RecordSentInput): Promise<RecordSentResult> {
+  // Phase C (decision 9): the company's ACTIVE campaign is copied into the message now, so a later move, removal or archive never rewrites what was sent. If it cannot be read the
+  // request fails: a message saved without its campaign would keep none for good (the database refuses to change it later) and the campaign's numbers would be wrong unseen.
+  const campaign = await activeCampaignRefOf(store, a.orgId, a.draft.company_id);
+  const saved = await store.insertOutreach(a.orgId, {
+    id: randomUUID(),
+    draft_id: a.draft.id,
+    company_id: a.draft.company_id,
+    channel: a.channel,
+    sent_on: a.sentOn,
+    sent_by: a.actorId,
+    follow_up_on: a.followUpOn,
+    campaign_id: campaign?.id ?? null,
+    source: a.source,
+  });
+  if (!saved.ok) return { ok: false };
+  // Phase D: a follow-up that is sent answers the first message's reminder, so the first message's follow-up date is cleared (best effort: the message is saved either way).
+  const clearedParent = a.draft.sequence === 2 && a.draft.parent_draft_id ? await clearParentReminder(store, a.orgId, a.draft.parent_draft_id) : null;
+  await store.audit({
+    orgId: a.orgId,
+    actor: a.actorId,
+    action: "OUTREACH_MARKED_SENT",
+    targetType: "outreach_message",
+    targetId: saved.row.id,
+    details: {
+      ...idsOf(saved.row),
+      channel: saved.row.channel,
+      sent_on: saved.row.sent_on,
+      follow_up_on: saved.row.follow_up_on,
+      ...(a.draft.sequence === 2 ? { sequence: 2, parent_draft_id: a.draft.parent_draft_id, cleared_parent_follow_up: clearedParent === true } : {}),
+      ...(a.source === "companion" ? { source: "companion" } : {}),
+      ...(a.auditExtra ?? {}),
+    },
+  });
+  return { ok: true, row: saved.row, campaign, clearedParent };
+}
+
 /**
  * POST /api/drafts/[id]/sent (Reviewer or Admin). Records that a person sent an EXPORTED draft, by email or on LinkedIn. The draft must exist in the caller's
  * organization (another organization's draft is 404), be EXPORTED and not be marked yet (409 otherwise), and its company must not be on hold, suppressed, an
@@ -262,31 +325,11 @@ export async function markSent(ctx: SessionContext, draftId: string, input: Mark
   const refusal = sentRefusal(company.status);
   if (refusal) throw conflict(refusal);
 
-  // Phase C (decision 9): the company's ACTIVE campaign is copied into the message now, so a later move, removal or archive never rewrites what was sent. If it cannot be read the
-  // request fails: a message saved without its campaign would keep none for good (the database refuses to change it later) and the campaign's numbers would be wrong unseen.
-  const campaign = await activeCampaignRefOf(store, ctx.org.id, draft.company_id);
-  const saved = await store.insertOutreach(ctx.org.id, {
-    id: randomUUID(),
-    draft_id: draft.id,
-    company_id: draft.company_id,
-    channel: input.channel,
-    sent_on: sentOn,
-    sent_by: ctx.user.id,
-    follow_up_on: followUpOn,
-    campaign_id: campaign?.id ?? null,
-  });
-  if (!saved.ok) throw conflict(OUTREACH_ALREADY_SENT_MESSAGE); // a second click or another person got there first (unique draft)
-  // Phase D: a follow-up that is sent answers the first message's reminder, so the first message's follow-up date is cleared (best effort: the message is saved either way).
-  const clearedParent = draft.sequence === 2 && draft.parent_draft_id ? await clearParentReminder(ctx, store, draft.parent_draft_id) : null;
-  await audit(ctx, store, "OUTREACH_MARKED_SENT", saved.row, {
-    ...idsOf(saved.row),
-    channel: saved.row.channel,
-    sent_on: saved.row.sent_on,
-    follow_up_on: saved.row.follow_up_on,
-    ...(draft.sequence === 2 ? { sequence: 2, parent_draft_id: draft.parent_draft_id, cleared_parent_follow_up: clearedParent === true } : {}),
-  });
-  const followUps = await followUpFieldsOf(ctx, store, [saved.row], new Map([[saved.row.company_id, company]]));
-  return { ...toOutreachView(saved.row, company, viewContext(ctx), campaign), ...followUps.get(saved.row.id) };
+  const recorded = await recordMarkedSent(store, { orgId: ctx.org.id, actorId: ctx.user.id, draft, channel: input.channel, sentOn, followUpOn, source: "person" });
+  if (!recorded.ok) throw conflict(OUTREACH_ALREADY_SENT_MESSAGE); // a second click or another person got there first (unique draft)
+  const { row, campaign } = recorded;
+  const followUps = await followUpFieldsOf(ctx, store, [row], new Map([[row.company_id, company]]));
+  return { ...toOutreachView(row, company, viewContext(ctx), campaign), ...followUps.get(row.id) };
 }
 
 /**
@@ -294,11 +337,11 @@ export async function markSent(ctx: SessionContext, draftId: string, input: Mark
  * so a change made meanwhile is never overwritten. True when a date was cleared; false when there was none, the first message changed, or it could not be updated (the error KIND is
  * logged). Never throws: the follow-up's own message is already saved.
  */
-async function clearParentReminder(ctx: SessionContext, store: Store, parentDraftId: string): Promise<boolean> {
+async function clearParentReminder(store: Store, orgId: string, parentDraftId: string): Promise<boolean> {
   try {
-    const parent = await store.getOutreachByDraft(ctx.org.id, parentDraftId);
+    const parent = await store.getOutreachByDraft(orgId, parentDraftId);
     if (!parent || parent.follow_up_on === null) return false;
-    return (await store.updateOutreach(ctx.org.id, parent.id, { follow_up_on: null }, parent.outcome)) !== null;
+    return (await store.updateOutreach(orgId, parent.id, { follow_up_on: null }, parent.outcome)) !== null;
   } catch (e) {
     console.warn(`Follow-up date of the first message could not be cleared: ${kindOf(e)}`);
     return false;
@@ -319,8 +362,8 @@ export async function setOutcome(ctx: SessionContext, id: string, input: SetOutc
   const clearsDate = clearsFollowUp(input.outcome);
   const patch =
     input.outcome === null
-      ? { outcome: null, outcome_at: null, outcome_by: null }
-      : { outcome: input.outcome, outcome_at: now().toISOString(), outcome_by: ctx.user.id, ...(clearsDate ? { follow_up_on: null } : {}) };
+      ? { outcome: null, outcome_at: null, outcome_by: null, outcome_source: null }
+      : { outcome: input.outcome, outcome_at: now().toISOString(), outcome_by: ctx.user.id, outcome_source: "person" as const, ...(clearsDate ? { follow_up_on: null } : {}) };
   const updated = await store.updateOutreach(ctx.org.id, row.id, patch, row.outcome);
   if (!updated) throw conflict(OUTREACH_CHANGED_MESSAGE);
   await audit(ctx, store, "OUTREACH_OUTCOME_SET", row, {
@@ -350,4 +393,33 @@ export async function setFollowUp(ctx: SessionContext, id: string, input: SetFol
   if (!updated) throw conflict(OUTREACH_CHANGED_MESSAGE);
   await audit(ctx, store, "OUTREACH_FOLLOW_UP_SET", row, { ...idsOf(row), previous_follow_up_on: row.follow_up_on, follow_up_on: updated.follow_up_on });
   return viewOfRow(ctx, store, updated, company);
+}
+
+/**
+ * CR-018 phase F3/F4: sets the outcome of an outreach record AS THE SYSTEM (the Autopilot read a reply): REPLIED when the prospect wrote, MEETING when the prospect confirmed a meeting. The same effects
+ * as a person's `setOutcome` (the follow-up date is cleared), with `outcome_source` "autopilot", `outcome_by` null and one audit row with no actor and `details.actor_kind` "autopilot" (ids and the two outcomes
+ * only: never a text, a name or a link; a meeting's reply id is added by the answer step's own audit row).
+ *
+ * Never lowers or overwrites: MEETING stays MEETING; an outcome that is already the one asked for is left as it is (a person's REPLIED stays the person's); a BOUNCED, NO_REPLY or empty record that now has a
+ * reply becomes REPLIED. A compare-and-set on the outcome it read, so a change made meanwhile is never overwritten. True when this call changed the record; false for "nothing to do", for a missing record
+ * and for a record that changed meanwhile. The database guard refuses anything else from the system (only REPLIED or MEETING, never a person's name on it, never lowering a meeting).
+ * `at` is the time of the outcome (the reply read's time); it defaults to the service clock.
+ */
+export async function recordOutcomeAsSystem(ctx: AutopilotContext, store: Store, outreachId: string, outcome: "REPLIED" | "MEETING", at: Date = now()): Promise<boolean> {
+  const orgId = ctx.org.id;
+  const row = await store.getOutreach(orgId, outreachId);
+  if (!row || row.outcome === outcome || row.outcome === "MEETING") return false;
+  const clearsDate = clearsFollowUp(outcome);
+  const patch = { outcome, outcome_at: at.toISOString(), outcome_by: null, outcome_source: "autopilot" as const, ...(clearsDate ? { follow_up_on: null } : {}) };
+  const updated = await store.updateOutreach(orgId, row.id, patch, row.outcome);
+  if (!updated) return false;
+  await autopilotActingStore(ctx, store).audit({
+    orgId,
+    actor: null,
+    action: "OUTREACH_OUTCOME_SET",
+    targetType: "outreach_message",
+    targetId: row.id,
+    details: { ...idsOf(row), previous_outcome: row.outcome, outcome: updated.outcome, ...(clearsDate && row.follow_up_on !== null ? { follow_up_cleared: true } : {}) },
+  });
+  return true;
 }

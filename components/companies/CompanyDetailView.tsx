@@ -23,6 +23,7 @@ import { PublicSourcesPanel } from "@/components/research/PublicSourcesPanel";
 import { useCompanyResearch } from "@/components/research/useCompanyResearch";
 import { EvidencePanel } from "@/components/evidence/EvidencePanel";
 import { CompanyDraftsCard } from "@/components/approvals/CompanyDraftsCard";
+import { LinkedinContactsCard } from "@/components/linkedin/LinkedinContactsCard";
 import { CompanyOutreachCard } from "@/components/outreach/CompanyOutreachCard";
 import { CompanyContactDetails } from "@/components/evidence/CompanyContactDetails";
 import { Banner } from "./Banner";
@@ -212,6 +213,7 @@ function CompanyBody({ company, onChanged, refresh }: { company: CompanyDetail; 
           <EvidencePanel company={company} onCompanyChanged={refresh} />
           <CompanyDraftsCard company={company} />
           <CompanyOutreachCard companyId={company.id} />
+          <LinkedinContactsCard companyId={company.id} companyStatus={company.status} />
           <PublicSourcesPanel company={company} />
         </BentoCell>
         <BentoCell span={{ xl: 4 }}>

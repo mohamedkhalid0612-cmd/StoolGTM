@@ -192,11 +192,17 @@ export function whyOff(action: DraftAction, view: Pick<DraftView, "state" | "ver
   }
   switch (view.state) {
     case "NEEDS_RESOLUTION":
-      return "This draft failed our checks twice, so it needs a person. It can't be approved, edited or copied.";
+      return view.sequence === 3
+        ? "This answer failed our checks, so it needs a person. It can't be approved, edited or copied."
+        : "This draft failed our checks twice, so it needs a person. It can't be approved, edited or copied.";
     case "VOIDED":
       return "This draft is voided because the company was suppressed. It can't be used.";
     case "REJECTED":
-      return view.sequence === 2 ? "This version was rejected. Write the follow-up again from the Outreach page if you still want one." : "This version was rejected. Write a new draft from the company page if you still want one.";
+      return view.sequence === 3
+        ? "This answer was rejected. Answer the person on LinkedIn yourself if you still want to, then mark the reply as dealt with on the Replies page."
+        : view.sequence === 2
+          ? "This version was rejected. Write the follow-up again from the Outreach page if you still want one."
+          : "This version was rejected. Write a new draft from the company page if you still want one.";
     case "EXPORTED":
       return action === "copy" || action === "export" ? "You can't do this with the draft right now." : "This draft was already copied or exported, so it can't be changed.";
     case "APPROVED":
@@ -327,9 +333,11 @@ export function stateNote(view: Pick<DraftView, "state" | "approved_at" | "rejec
         tone: "warn",
         title: "Needs a person: not ready for review",
         text:
-          view.sequence === 2
-            ? "This follow-up failed our checks twice, so it can't be approved or copied. The reasons are below. Write it again from the Outreach page if you still want one."
-            : "This draft failed our checks twice, so it can't be approved or copied. The reasons are below. Write a new draft from the company page if you still want one.",
+          view.sequence === 3
+            ? "This answer failed our checks, so it can't be approved or copied. The reasons are below. Answer the person on LinkedIn yourself if you still want to, then mark the reply as dealt with on the Replies page."
+            : view.sequence === 2
+              ? "This follow-up failed our checks twice, so it can't be approved or copied. The reasons are below. Write it again from the Outreach page if you still want one."
+              : "This draft failed our checks twice, so it can't be approved or copied. The reasons are below. Write a new draft from the company page if you still want one.",
       };
     case "APPROVED":
       return { tone: "ok", title: "Approved", text: "This exact version was approved. You can revoke the approval until you copy or export it. Nothing is sent by this product." };
@@ -448,8 +456,8 @@ export function reasonsFromError(message: string, fields: Readonly<Record<string
   for (const [key, value] of Object.entries(fields)) {
     const seg = /^segments\.(\d+)(?:\.|$)/.exec(key);
     const where = seg ? `Sentence ${Number(seg[1]) + 1}` : key === "subject" ? "Subject" : null;
-    for (const line of value.split(/\s+(?=V[1-7]: )/)) {
-      const text = line.replace(/^V[1-7]:\s*/, "").trim();
+    for (const line of value.split(/\s+(?=(?:V[1-7]|A(?:10|[1-9])): )/)) {
+      const text = line.replace(/^(?:V[1-7]|A(?:10|[1-9])):\s*/, "").trim();
       if (text) out.push({ where, text });
     }
   }

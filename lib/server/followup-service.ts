@@ -13,10 +13,13 @@ import { FOLLOW_UP_ROLE_MESSAGE, type DraftView, type FollowUpDraftInput, type G
 import { DRAFT_WRITER_ROLES } from "@/lib/domain/draft-states";
 import { readerFeedbackOf } from "@/lib/domain/reader-feedback";
 import { hasAnyRole } from "@/lib/domain/roles";
+import { uid, type ActingContext } from "./actor";
 import type { SessionContext } from "./auth";
+import type { Store } from "./store";
 import { getDeps } from "./deps";
 import { resolveDraftAi } from "./draft-ai";
 import { audit, saveWritten, today, viewOfRow, writeAndCheck } from "./draft-service";
+import type { DraftRow } from "@/lib/domain/draft-facts";
 import { ApiError } from "./errors";
 import { gatherFollowUpMaterial, readFollowUpTarget, requireFollowUpEligible } from "./followup-core";
 import { latestPersonaResult } from "./persona-service";
@@ -30,8 +33,19 @@ import { loadCompany } from "./research-service";
  * fact of the first message can still be cited. A call while the newest follow-up version is ready, rejected, revoked, voided or needs resolution writes a NEW version.
  */
 export async function requestFollowUp(ctx: SessionContext, input: FollowUpDraftInput): Promise<DraftView | GenerateDraftPending> {
-  if (!hasAnyRole(ctx.roles, DRAFT_WRITER_ROLES)) throw new ApiError("FORBIDDEN", FOLLOW_UP_ROLE_MESSAGE);
   const { store } = await getDeps();
+  const written = await requestFollowUpRow(ctx, store, input);
+  if ("pending" in written) return written.pending;
+  if ("declined" in written) throw new ApiError("INTERNAL", "Something went wrong. Please try again."); // not reachable: a person's request passes no `beforeAsk`
+  return viewOfRow(ctx, store, written.row);
+}
+
+/**
+ * The write step of a follow-up, shared by a person's request (above) and by the Autopilot (draft-autopilot.ts, which asks ONE follow-up for a first message that was delivered and got no
+ * answer): the saved row, or the development queue's "pending". The eligibility is exactly D4; the actor only changes what the rows record (`uid(ctx)`).
+ */
+export async function requestFollowUpRow(ctx: ActingContext, store: Store, input: FollowUpDraftInput, beforeAsk?: () => Promise<boolean>): Promise<{ pending: GenerateDraftPending } | { row: DraftRow } | { declined: true }> {
+  if (!hasAnyRole(ctx.roles, DRAFT_WRITER_ROLES)) throw new ApiError("FORBIDDEN", FOLLOW_UP_ROLE_MESSAGE);
   const { outreach, parent } = await readFollowUpTarget(ctx, store, input.outreach_id);
   const company = await loadCompany(ctx, store, outreach.company_id);
   const newest = (await store.listCompanyDrafts(ctx.org.id, company.id, 2))[0] ?? null;
@@ -39,10 +53,11 @@ export async function requestFollowUp(ctx: SessionContext, input: FollowUpDraftI
   // A new version learns which reader questions the version it replaces scored lowest (P-44), exactly like a first message. Advisory: no score, no feedback, same note.
   const readerFeedback = newest ? readerFeedbackOf(await latestPersonaResult(store, ctx.org.id, newest.id), newest.version) : null;
   const m = await gatherFollowUpMaterial(ctx, store, { company, parent, outreach, today: today(), readerFeedback });
-  // Eligibility passed. From here on the AI is asked; before this point nothing was written and nothing was asked of it.
+  // Eligibility passed. From here on the AI is asked; before this point nothing was written and nothing was asked of it. The Autopilot spends its daily place here (`beforeAsk`).
+  if (beforeAsk && !(await beforeAsk())) return { declined: true };
   const ai = resolveDraftAi({
     orgId: ctx.org.id,
-    userId: ctx.user.id,
+    userId: uid(ctx) ?? "automatic",
     companyId: company.id,
     companyDomain: company.domain,
     icpVersion: m.selected.icp_version,
@@ -60,7 +75,6 @@ export async function requestFollowUp(ctx: SessionContext, input: FollowUpDraftI
   });
 
   const written = await writeAndCheck(ctx, store, m, ai, company.id);
-  if ("pending" in written) return written.pending;
-  const row = await saveWritten(ctx, store, m, newest, written.proposal, written.validation, written.attempts);
-  return viewOfRow(ctx, store, row);
+  if ("pending" in written) return { pending: written.pending };
+  return { row: await saveWritten(ctx, store, m, newest, written.proposal, written.validation, written.attempts) };
 }

@@ -8,6 +8,10 @@
  *   "Import <b>trade-show-leads.csv</b> finished"                    14 accepted, 2 on hold, … · 1 h ago -> the import
  *   "Discover search finished: <b>22 companies shortlisted</b>"      Shortlist ready to confirm · 1 h ago -> Discover
  *   "Follow-up due: <b>Harbour Cold Chain</b>"                       Email message, follow-up date 14 Dec 2026 · Yesterday -> Outreach, Due filter
+ *   "The LinkedIn companion stopped at <b>Kestrel Freight</b>: a person is needed"   the fixed code in words · 2 h ago -> the LinkedIn queue (CR-016 phase E2)
+ *   "A contact accepted your request at <b>Brightfield Packaging</b>"                1 d ago -> the company page (CR-016 phase E2; never the contact's name)
+ *   "<b>Brightfield Packaging</b> replied and needs you"                             the first reason in words · 3 h ago -> the Replies page (CR-018 F3/F4; never the reply text or a name)
+ *   "A meeting was booked with <b>Brightfield Packaging</b>"                         2 h ago -> the company page (CR-018 F4)
  *
  * Words the boards do not draw (a failed search, a confirmed shortlist, a failed import, a released hold, a search with
  * nothing shortlisted) follow the same pattern and are listed in the builder's report as open questions.
@@ -15,13 +19,19 @@
 import type { ImportCounts } from "@/lib/contracts/company";
 import type { NotificationItem, NotificationKind } from "@/lib/contracts/notifications";
 import { NOTIFICATION_POLL_SECONDS } from "@/lib/contracts/notifications";
+import { HAND_OVER_WORDS } from "@/lib/contracts/replies";
 import type { ActorKind } from "@/lib/contracts/status";
 import { STATUS_INFO } from "@/components/ui/StatusBadge";
 import { longDay } from "./date-range";
+import { linkedinContactsHref, linkedinQueueHref, NEEDS_PERSON_WORDS } from "./linkedin";
 import { channelWords, outreachHref } from "./outreach";
+import { REPLIES_HREF } from "./replies";
 
-/** Which icon a row shows (the shell maps these to lucide icons: research flask, import file, Discover magnifier, hold, offer tag, follow-up calendar). */
-export type NotificationIconKey = "research" | "import" | "discover" | "hold" | "offer" | "follow_up";
+/**
+ * Which icon a row shows (the shell maps these to lucide icons: research flask, import file, Discover magnifier, hold, offer tag, follow-up calendar, and for the LinkedIn companion a
+ * helping hand when a person is needed and a handshake when a contact accepted; CR-018: a speech bubble for a reply that needs a person and a calendar tick for a booked meeting).
+ */
+export type NotificationIconKey = "research" | "import" | "discover" | "hold" | "offer" | "follow_up" | "linkedin_needs_person" | "linkedin_accepted" | "reply" | "meeting";
 
 const ICON: Record<NotificationKind, NotificationIconKey> = {
   research_finished: "research",
@@ -34,6 +44,10 @@ const ICON: Record<NotificationKind, NotificationIconKey> = {
   hold_released: "hold",
   offer_selected: "offer",
   follow_up_due: "follow_up",
+  linkedin_needs_person: "linkedin_needs_person",
+  linkedin_connection_accepted: "linkedin_accepted",
+  reply_needs_you: "reply",
+  meeting_booked: "meeting",
 };
 
 /** A piece of the sentence: plain text, or a name shown in bold. */
@@ -104,6 +118,12 @@ const importHref = (id: string) => `/import/${encodeURIComponent(id)}`;
 
 const joinDetail = (facts: string, ago: string) => [facts, ago].filter(Boolean).join(" · ");
 
+/** The grey line of a reply that needs a person: the first reason in the contract's words, and how many more there are. */
+function handOverBell(reasons: readonly (keyof typeof HAND_OVER_WORDS)[]): string {
+  const first = reasons[0] ? HAND_OVER_WORDS[reasons[0]] : "";
+  return reasons.length > 1 ? `${first} And ${reasons.length - 1} more.` : first;
+}
+
 /** The sentence, grey line and link of one event. */
 export function describeNotification(item: NotificationItem, now: Date): NotificationView {
   const ago = timeAgo(item.at, now);
@@ -162,6 +182,28 @@ export function describeNotification(item: NotificationItem, now: Date): Notific
       parts = [{ text: "Follow-up due: " }, { text: item.company.name, strong: true }];
       detail = joinDetail(`${channelWords(item.channel)} message, follow-up date ${longDay(item.follow_up_on)}`, ago);
       href = outreachHref("due");
+      break;
+    case "linkedin_needs_person":
+      // Facts only, and never a contact's name or link (every role reads the bell). The fixed code is explained in words; the queue says more. The company name is plain text.
+      parts = [{ text: "The LinkedIn companion stopped at " }, { text: item.company.name, strong: true }, { text: ": a person is needed" }];
+      detail = joinDetail(NEEDS_PERSON_WORDS[item.code].bell, ago);
+      href = linkedinQueueHref("finished");
+      break;
+    case "linkedin_connection_accepted":
+      parts = [{ text: "A contact accepted your request at " }, { text: item.company.name, strong: true }];
+      detail = ago;
+      href = linkedinContactsHref(item.company.id);
+      break;
+    case "reply_needs_you":
+      // CR-018: the company and the first hand-over reason in words. Never the reply text, a contact's name or a link (every role reads the bell). The company name is plain text.
+      parts = [{ text: item.company.name, strong: true }, { text: " replied and needs you" }];
+      detail = joinDetail(handOverBell(item.reasons), ago);
+      href = REPLIES_HREF;
+      break;
+    case "meeting_booked":
+      parts = [{ text: "A meeting was booked with " }, { text: item.company.name, strong: true }];
+      detail = ago;
+      href = companyHref(item.company.id);
       break;
   }
 

@@ -19,6 +19,7 @@ import {
   type OutreachMessageView,
   type OutreachNumbers,
   type OutreachOutcome,
+  type OutreachSource,
   type Role,
 } from "@/lib/contracts";
 import { DRAFT_REVIEWER_ROLES } from "./draft-states";
@@ -28,6 +29,15 @@ import { hasAnyRole } from "./roles";
 // ---------------------------------------------------------------------------------------------------------------------
 // Rows
 // ---------------------------------------------------------------------------------------------------------------------
+
+/** CR-018 F3: who set an outcome. */
+export type OutcomeSource = "person" | "autopilot";
+
+/** Who set the row's outcome, for the view: null when there is none; a row written before CR-018 has no stored source, and a person set it (unless that person's account is gone: then nobody is named). */
+export function outcomeSourceOf(row: Pick<OutreachRow, "outcome" | "outcome_by" | "outcome_source">): OutcomeSource | null {
+  if (row.outcome === null) return null;
+  return row.outcome_source ?? (row.outcome_by === null ? null : "person");
+}
 
 /** One sent message as stored (`outreach_messages`). The user ids never leave the server; `sent_on` and `follow_up_on` are plain dates (YYYY-MM-DD). */
 export interface OutreachRow {
@@ -39,10 +49,15 @@ export interface OutreachRow {
   sent_by: string | null;
   outcome: OutreachOutcome | null;
   outcome_at: string | null;
+  /** The person who set it. Null for an outcome the system set (`outcome_source` "autopilot"), and after that person's account was deleted. */
   outcome_by: string | null;
+  /** CR-018 F3: who set the outcome: `person` or `autopilot` (the system read a reply). Null when there is no outcome. Absent on a row written before CR-018 (a person set it). */
+  outcome_source?: OutcomeSource | null;
   follow_up_on: string | null;
   /** Phase C: the company's active campaign when the message was marked as sent. Always null in phase A. */
   campaign_id: string | null;
+  /** CR-016: who recorded it. `person` = a person pressed Mark as sent; `companion` = the LinkedIn companion delivered a message that a person approved and queued. Absent means `person` (a row written before CR-016). */
+  source?: OutreachSource;
   created_at: string;
 }
 
@@ -53,9 +68,12 @@ export interface NewOutreach {
   company_id: string;
   channel: OutreachChannel;
   sent_on: string;
-  sent_by: string;
+  /** Null only for a message the companion delivered for a person whose account was deleted since (CR-016); a person who marks a message sent is always known. */
+  sent_by: string | null;
   follow_up_on: string | null;
   campaign_id?: string | null;
+  /** CR-016: absent means `person`. */
+  source?: OutreachSource;
 }
 
 /** The columns an update may set. An outcome, its time and its person are always set (and cleared) together by the service. */
@@ -63,6 +81,7 @@ export interface OutreachPatch {
   outcome?: OutreachOutcome | null;
   outcome_at?: string | null;
   outcome_by?: string | null;
+  outcome_source?: OutcomeSource | null;
   follow_up_on?: string | null;
 }
 
@@ -200,10 +219,12 @@ export function toOutreachView(
     sent_by_you: row.sent_by !== null && row.sent_by === c.userId,
     outcome: row.outcome,
     outcome_at: row.outcome_at ? iso(row.outcome_at) : null,
+    outcome_source: outcomeSourceOf(row),
     follow_up_on: row.follow_up_on,
     follow_up_due: isFollowUpDue(row, c.today),
     company_note: companyNoteOf(company.status),
     ...(campaign === undefined ? {} : { campaign }),
+    source: row.source ?? "person",
     can_update: hasAnyRole(c.roles, DRAFT_REVIEWER_ROLES),
     created_at: iso(row.created_at),
   };

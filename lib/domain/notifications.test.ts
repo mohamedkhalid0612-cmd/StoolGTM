@@ -1,6 +1,6 @@
 /** CR-012 notifications, pure logic (kickoff decisions 3 and 4, AC68): events from the business tables, read state, paging. */
 import { describe, expect, it } from "vitest";
-import { NotificationItem, NOTIFICATION_KINDS, NOTIFICATION_WINDOW_DAYS, OUTREACH_OUTCOMES, addDays } from "@/lib/contracts";
+import { HAND_OVER_REASONS, NotificationItem, NOTIFICATION_KINDS, NOTIFICATION_WINDOW_DAYS, OUTREACH_OUTCOMES, addDays } from "@/lib/contracts";
 import {
   buildEvents,
   dayOfInstant,
@@ -15,8 +15,12 @@ import {
   unreadCount,
   windowStart,
   withReadFlags,
+  type LinkedinContactSourceRow,
+  type LinkedinTaskSourceRow,
+  type MeetingSourceRow,
   type NotificationSources,
   type OutreachSourceRow,
+  type ReplySourceRow,
 } from "./notifications";
 import { isFollowUpDue } from "./outreach";
 
@@ -240,6 +244,197 @@ describe("follow-up reminders (CR-015 phase B): sent messages whose follow-up da
   it("every kind of the contract has a source table, and follow_up_due points into outreach_messages", () => {
     expect(Object.keys(NOTIFICATION_SOURCE_TABLE).sort()).toEqual([...NOTIFICATION_KINDS].sort());
     expect(NOTIFICATION_SOURCE_TABLE.follow_up_due).toBe("outreach_messages");
+  });
+});
+
+describe("the LinkedIn companion's two kinds (CR-016 phase E2)", () => {
+  const task = (n: number, over: Partial<LinkedinTaskSourceRow> = {}): LinkedinTaskSourceRow => ({
+    id: id(n), company_id: "c1", company_name: "Marigold Dental", kind: "CONNECT", state: "NEEDS_PERSON", needs_person_code: "CHALLENGE_SHOWN", finished_at: ago(10), ...over,
+  });
+  const contact = (n: number, over: Partial<LinkedinContactSourceRow> = {}): LinkedinContactSourceRow => ({
+    id: id(n), company_id: "c1", company_name: "Marigold Dental", connection_state: "CONNECTED", connection_changed_at: ago(10), ...over,
+  });
+  const withLinkedin = (tasks: LinkedinTaskSourceRow[], contacts: LinkedinContactSourceRow[] = []): NotificationSources => ({ ...empty(), linkedinTasks: tasks, linkedinContacts: contacts });
+  const needs = (src: NotificationSources) => buildEvents(src, ME, SINCE).filter((e) => e.kind === "linkedin_needs_person");
+  const accepted = (src: NotificationSources) => buildEvents(src, ME, SINCE).filter((e) => e.kind === "linkedin_connection_accepted");
+
+  it("linkedin_needs_person: one item per NEEDS_PERSON task, keyed by the task id, at finished_at, with the company, the task kind and the fixed code, actor null", () => {
+    expect(needs(withLinkedin([task(1, { kind: "MESSAGE", needs_person_code: "DELIVERY_UNKNOWN", company_id: "c9", company_name: "Inchmore Freight" })]))).toEqual([
+      { key: `linkedin_needs_person:${id(1)}`, kind: "linkedin_needs_person", at: ago(10), actor: null, company: { id: "c9", name: "Inchmore Freight" }, task_id: id(1), task_kind: "MESSAGE", code: "DELIVERY_UNKNOWN" },
+    ]);
+    const events = needs(withLinkedin([task(1, { kind: "CHECK_CONNECTION", needs_person_code: "LOGIN_NEEDED" }), task(2, { kind: "CONNECT", finished_at: ago(5) })]));
+    expect(events.map((e) => e.key)).toEqual([`linkedin_needs_person:${id(2)}`, `linkedin_needs_person:${id(1)}`]); // newest first
+    for (const e of events) expect(NotificationItem.safeParse({ ...e, read: false }).success).toBe(true);
+  });
+
+  it("linkedin_needs_person leaves the bell when the task is no longer NEEDS_PERSON, and is not listed without a finish time, with an unknown kind or code, or outside the window", () => {
+    const rows = [
+      task(1), // listed
+      task(2, { state: "QUEUED", finished_at: null, needs_person_code: null }),
+      task(3, { state: "COMPLETED", needs_person_code: null }),
+      task(4, { state: "CANCELLED", needs_person_code: null }),
+      task(5, { finished_at: null }),
+      task(6, { kind: "SEND" }),
+      task(7, { needs_person_code: "SOMETHING_ELSE" }),
+      task(8, { needs_person_code: null }),
+      task(9, { finished_at: new Date(SINCE.getTime() - 1).toISOString() }),
+      task(10, { finished_at: SINCE.toISOString() }), // the first instant of the window is inside it
+      task(11, { finished_at: "not a time" }),
+    ];
+    expect(needs(withLinkedin(rows)).map((e) => e.key).sort()).toEqual([`linkedin_needs_person:${id(1)}`, `linkedin_needs_person:${id(10)}`].sort());
+    expect(needs(withLinkedin([task(1, { state: "COMPLETED", needs_person_code: null })]))).toEqual([]); // the same row after it left NEEDS_PERSON
+  });
+
+  it("linkedin_connection_accepted: one item per CONNECTED contact, keyed by the contact id, at connection_changed_at, with the company only, actor null", () => {
+    expect(accepted(withLinkedin([], [contact(1, { company_id: "c9", company_name: "Inchmore Freight" })]))).toEqual([
+      { key: `linkedin_connection_accepted:${id(1)}`, kind: "linkedin_connection_accepted", at: ago(10), actor: null, company: { id: "c9", name: "Inchmore Freight" }, contact_id: id(1) },
+    ]);
+    const events = accepted(withLinkedin([], [contact(1), contact(2, { connection_changed_at: ago(2) })]));
+    expect(events.map((e) => e.key)).toEqual([`linkedin_connection_accepted:${id(2)}`, `linkedin_connection_accepted:${id(1)}`]);
+    for (const e of events) expect(NotificationItem.safeParse({ ...e, read: false }).success).toBe(true);
+  });
+
+  it("linkedin_connection_accepted leaves the bell when the contact is no longer CONNECTED, and is not listed without a change time or outside the window", () => {
+    const rows = [
+      contact(1), // listed
+      contact(2, { connection_state: "NOT_CONNECTED" }),
+      contact(3, { connection_state: "REQUEST_PENDING" }),
+      contact(4, { connection_state: "NOT_ACCEPTED" }),
+      contact(5, { connection_state: "UNKNOWN" }),
+      contact(6, { connection_changed_at: null }),
+      contact(7, { connection_changed_at: new Date(SINCE.getTime() - 1).toISOString() }),
+      contact(8, { connection_changed_at: "not a time" }),
+    ];
+    expect(accepted(withLinkedin([], rows)).map((e) => e.key)).toEqual([`linkedin_connection_accepted:${id(1)}`]);
+  });
+
+  it("neither kind ever carries a name or a link: the items hold the company, ids, the task kind and the fixed code, and nothing else (a row with extra columns adds none)", () => {
+    const polluted = { ...task(1), name: "Quentin Zephyrwood", profile_url: "https://www.linkedin.com/in/quentin-z" } as LinkedinTaskSourceRow;
+    const pollutedContact = { ...contact(2), name: "Quentin Zephyrwood", profile_url: "https://www.linkedin.com/in/quentin-z" } as LinkedinContactSourceRow;
+    const text = JSON.stringify(buildEvents(withLinkedin([polluted], [pollutedContact]), ME, SINCE));
+    expect(text).toContain("linkedin_needs_person");
+    expect(text).toContain("linkedin_connection_accepted");
+    for (const secret of ["Quentin", "Zephyrwood", "linkedin.com", "profile_url"]) expect(text).not.toContain(secret);
+  });
+
+  it("they mix with the other kinds in one newest-first list, read flags apply, and the sources are optional (a caller without them gets none)", () => {
+    const src = withLinkedin([task(1, { finished_at: ago(3) })], [contact(2, { connection_changed_at: ago(4) })]);
+    src.research.push({ id: id(3), company_id: "c1", company_name: "x", status: "RESEARCHED", ended_at: ago(5) });
+    const events = buildEvents(src, ME, SINCE);
+    expect(events.map((e) => e.kind)).toEqual(["linkedin_needs_person", "linkedin_connection_accepted", "research_finished"]);
+    const items = withReadFlags(events, { readAllAt: null, reads: [{ event_key: `linkedin_needs_person:${id(1)}`, event_at: ago(3) }] });
+    expect(items.map((i) => i.read)).toEqual([true, false, false]);
+    expect(unreadCount(events, { readAllAt: ago(4), reads: [] })).toBe(1); // the cursor covers the contact (4 minutes ago) and the research run, not the newer task
+    expect(buildEvents(empty(), ME, SINCE)).toEqual([]);
+  });
+
+  it("each kind points into its own table", () => {
+    expect(NOTIFICATION_SOURCE_TABLE.linkedin_needs_person).toBe("linkedin_tasks");
+    expect(NOTIFICATION_SOURCE_TABLE.linkedin_connection_accepted).toBe("outreach_contacts");
+  });
+});
+
+describe("the reply kinds (CR-018 phase F3)", () => {
+  const reply = (n: number, over: Partial<ReplySourceRow> = {}): ReplySourceRow => ({
+    id: id(n), company_id: "c1", company_name: "Marigold Dental", state: "HANDED_OVER", hand_over: ["PRICE_OR_CONTRACT"], updated_at: ago(10), ...over,
+  });
+  const meeting = (n: number, over: Partial<MeetingSourceRow> = {}): MeetingSourceRow => ({
+    id: id(n), company_id: "c1", company_name: "Marigold Dental", outcome: "MEETING", outcome_at: ago(10), outcome_by: null, ...over,
+  });
+  const withReplies = (replies: ReplySourceRow[], meetings: MeetingSourceRow[] = []): NotificationSources => ({ ...empty(), replies, meetings });
+  const needsYou = (src: NotificationSources, viewer = ME) => buildEvents(src, viewer, SINCE).filter((e) => e.kind === "reply_needs_you");
+  const booked = (src: NotificationSources, viewer = ME) => buildEvents(src, viewer, SINCE).filter((e) => e.kind === "meeting_booked");
+
+  it("reply_needs_you: one item per HANDED_OVER reply, keyed by the reply id, at updated_at, with the company and the fixed reason codes in contract order, actor null", () => {
+    expect(needsYou(withReplies([reply(1, { company_id: "c9", company_name: "Inchmore Freight", hand_over: ["LEGAL_OR_PRIVACY", "PRICE_OR_CONTRACT", "COMPLAINT"] })]))).toEqual([
+      { key: `reply_needs_you:${id(1)}`, kind: "reply_needs_you", at: ago(10), actor: null, company: { id: "c9", name: "Inchmore Freight" }, reply_id: id(1), reasons: expect.any(Array) },
+    ]);
+    const [one] = needsYou(withReplies([reply(1, { hand_over: ["LEGAL_OR_PRIVACY", "PRICE_OR_CONTRACT", "COMPLAINT"] })]));
+    expect(one.kind === "reply_needs_you" && one.reasons).toEqual(HAND_OVER_REASONS.filter((r) => ["LEGAL_OR_PRIVACY", "PRICE_OR_CONTRACT", "COMPLAINT"].includes(r)));
+    const events = needsYou(withReplies([reply(1), reply(2, { updated_at: ago(5) })]));
+    expect(events.map((e) => e.key)).toEqual([`reply_needs_you:${id(2)}`, `reply_needs_you:${id(1)}`]); // newest first
+    for (const e of events) expect(NotificationItem.safeParse({ ...e, read: false }).success).toBe(true);
+  });
+
+  it("every hand-over reason of the contract is accepted, including the ones the answer step adds (NOT_ALLOWED, CANNOT_RECORD, ANSWERING_OFF), in the contract's order", () => {
+    const [e] = needsYou(withReplies([reply(1, { hand_over: [...HAND_OVER_REASONS].reverse() })]));
+    expect(e).toMatchObject({ kind: "reply_needs_you", reasons: [...HAND_OVER_REASONS] });
+    expect(NotificationItem.safeParse({ ...e, read: false }).success).toBe(true);
+    for (const reason of ["NOT_ALLOWED", "CANNOT_RECORD", "ANSWERING_OFF"]) {
+      const [only] = needsYou(withReplies([reply(1, { hand_over: [reason] })]));
+      expect(only).toMatchObject({ reasons: [reason] });
+      expect(NotificationItem.safeParse({ ...only, read: false }).success).toBe(true);
+    }
+  });
+
+  it("a reply with no known reason code still shows, with UNCLEAR (the contract needs at least one); unknown codes are dropped", () => {
+    for (const hand_over of [[], ["SOMETHING_ELSE"]]) {
+      const [e] = needsYou(withReplies([reply(1, { hand_over })]));
+      expect(e).toMatchObject({ kind: "reply_needs_you", reasons: ["UNCLEAR"] });
+      expect(NotificationItem.safeParse({ ...e, read: false }).success).toBe(true);
+    }
+    expect(needsYou(withReplies([reply(1, { hand_over: ["PRICE_OR_CONTRACT", "SOMETHING_ELSE"] })]))[0]).toMatchObject({ reasons: ["PRICE_OR_CONTRACT"] });
+  });
+
+  it("reply_needs_you leaves the bell when the reply is no longer HANDED_OVER, and is not listed without a time or outside the window", () => {
+    const rows = [
+      reply(1), // listed
+      reply(2, { state: "CLOSED" }),
+      reply(3, { state: "CLASSIFIED" }),
+      reply(4, { state: "NEW" }),
+      reply(5, { state: "ANSWERED" }),
+      reply(6, { updated_at: null }),
+      reply(7, { updated_at: new Date(SINCE.getTime() - 1).toISOString() }),
+      reply(8, { updated_at: "not a time" }),
+      reply(9, { updated_at: SINCE.toISOString() }), // the first instant of the window is inside it
+    ];
+    expect(needsYou(withReplies(rows)).map((e) => e.key).sort()).toEqual([`reply_needs_you:${id(1)}`, `reply_needs_you:${id(9)}`].sort());
+  });
+
+  it("meeting_booked: one item per outreach record with the outcome MEETING, keyed by the record id, at outcome_at, with the company and the record id, actor you, teammate or null (the system)", () => {
+    expect(booked(withReplies([], [meeting(1, { company_id: "c9", company_name: "Inchmore Freight" })]))).toEqual([
+      { key: `meeting_booked:${id(1)}`, kind: "meeting_booked", at: ago(10), actor: null, company: { id: "c9", name: "Inchmore Freight" }, outreach_id: id(1) },
+    ]);
+    expect(booked(withReplies([], [meeting(1, { outcome_by: ME })]))[0].actor).toBe("you");
+    expect(booked(withReplies([], [meeting(1, { outcome_by: MATE })]))[0].actor).toBe("teammate");
+    const events = booked(withReplies([], [meeting(1), meeting(2, { outcome_at: ago(5) })]));
+    expect(events.map((e) => e.key)).toEqual([`meeting_booked:${id(2)}`, `meeting_booked:${id(1)}`]);
+    for (const e of events) expect(NotificationItem.safeParse({ ...e, read: false }).success).toBe(true);
+  });
+
+  it("meeting_booked leaves the bell when the outcome is not MEETING any more, and is not listed without a time or outside the window", () => {
+    const rows = [
+      meeting(1), // listed
+      meeting(2, { outcome: null }),
+      meeting(3, { outcome: "REPLIED" }),
+      meeting(4, { outcome_at: null }),
+      meeting(5, { outcome_at: new Date(SINCE.getTime() - 1).toISOString() }),
+      meeting(6, { outcome_at: "not a time" }),
+    ];
+    expect(booked(withReplies([], rows)).map((e) => e.key)).toEqual([`meeting_booked:${id(1)}`]);
+  });
+
+  it("neither kind carries a reply text, a name or a link: the items hold the company, ids and fixed codes, and nothing else (a row with extra columns adds none)", () => {
+    const polluted = { ...reply(1), text: "Call my lawyer please. zq-reply-secret", contact_name: "Quentin Zephyrwood", profile_url: "https://www.linkedin.com/in/quentin-z" } as ReplySourceRow;
+    const pollutedMeeting = { ...meeting(2), text: "zq-reply-secret", contact_name: "Quentin Zephyrwood" } as MeetingSourceRow;
+    const text = JSON.stringify(buildEvents(withReplies([polluted], [pollutedMeeting]), ME, SINCE));
+    expect(text).toContain("reply_needs_you");
+    expect(text).toContain("meeting_booked");
+    for (const secret of ["zq-reply-secret", "lawyer", "Quentin", "Zephyrwood", "linkedin.com", "profile_url"]) expect(text).not.toContain(secret);
+  });
+
+  it("they mix with the other kinds, read flags apply, and the sources are optional (a caller without them gets none)", () => {
+    const src = withReplies([reply(1, { updated_at: ago(3) })], [meeting(2, { outcome_at: ago(4) })]);
+    src.research.push({ id: id(3), company_id: "c1", company_name: "x", status: "RESEARCHED", ended_at: ago(5) });
+    const events = buildEvents(src, ME, SINCE);
+    expect(events.map((e) => e.kind)).toEqual(["reply_needs_you", "meeting_booked", "research_finished"]);
+    expect(withReadFlags(events, { readAllAt: null, reads: [{ event_key: `reply_needs_you:${id(1)}`, event_at: ago(3) }] }).map((i) => i.read)).toEqual([true, false, false]);
+    expect(buildEvents(empty(), ME, SINCE)).toEqual([]);
+  });
+
+  it("each kind points into its own table", () => {
+    expect(NOTIFICATION_SOURCE_TABLE.reply_needs_you).toBe("replies");
+    expect(NOTIFICATION_SOURCE_TABLE.meeting_booked).toBe("outreach_messages");
   });
 });
 
