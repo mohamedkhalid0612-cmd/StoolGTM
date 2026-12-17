@@ -146,7 +146,9 @@ class PlaywrightPort {
       const loc = this.#locator(page, name, options);
       const count = await loc.count();
       const first = count > 0 ? loc.first() : null;
-      const visible = first !== null && (await first.isVisible());
+      let visible = first !== null && (await first.isVisible());
+      // the security-check marker may match several elements (some hidden): the check is shown when ANY of the first few is visible
+      if (!visible && name === "challengeMarker") for (let i = 1; i < Math.min(count, 10) && !visible; i += 1) visible = await loc.nth(i).isVisible();
       const enabled = visible && (await first.isEnabled());
       const texts = [];
       if (!countOnly && ELEMENTS[name].text && count > 0) {

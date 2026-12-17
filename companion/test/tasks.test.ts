@@ -35,6 +35,15 @@ const BLOCKERS: [string, NonNullable<FakeScenario["profile"]>, string][] = [
 const KINDS: Kind[] = ["CONNECT", "CHECK_CONNECTION", "MESSAGE"];
 const ACTIONS = ["connectButton", "sendWithoutNoteButton", "messageButton", "sendMessageButton"];
 
+describe("a hidden element with captcha in its id is not a security check", () => {
+  it("CONNECT goes on and sends the request when only a HIDDEN captcha marker is on the page", async () => {
+    const { port, outcome } = run("CONNECT", { profile: "connect", hiddenCaptcha: true });
+    const o = await outcome;
+    expect(o.result).toEqual({ outcome: "DONE", code: "REQUESTED" });
+    expect(port.clicked.length).toBeGreaterThan(0);
+  });
+});
+
 describe("every kind stops at every blocker and does nothing more", () => {
   for (const kind of KINDS) {
     for (const [label, profile, code] of BLOCKERS) {

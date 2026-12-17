@@ -21,6 +21,7 @@ const clipText = (s, max) => (typeof s === "string" && s.length > max ? s.slice(
  *   what the profile link leads to (default "connect"). "feed": the link lands on /feed/ of the same host, a page that shows a Connect button of somebody else. "search" (CR-018): the address opened is the
  *   people-search page; it shows the list and the cards of `cards` (and no profile). Every blocker value works for a search address too (the page is the blocker, whatever was opened).
  * @property {{ name?: string, headline?: string, href?: string | null }[]} [cards]   (search) the result cards of the page, in order. A card with `href: null` has no title link; a missing `name` or `headline` is a card without that part
+ * @property {boolean} [hiddenCaptcha]            the page carries a HIDDEN element with "captcha" in its id (a real LinkedIn page does); the person sees no check, so it must not stop the program
  * @property {boolean} [noList]                 (search) the page shows no result list and no "no results" notice (a page that is not what the program expected)
  * @property {boolean} [emptyNotice]            (search) the page shows the "no results" notice (default: shown when there are no cards; `false` with no cards is a list with no notice)
  * @property {string} [alert]                   (search) an alert box with this text is on the page (a limit message above the cards, for example)
@@ -191,6 +192,7 @@ export class FakeLinkedIn {
       default:
         break;
     }
+    if (sc.hiddenCaptcha) show("challengeMarker", { visible: false, enabled: false });
     if (this.alert !== null) show("noticeText", { texts: [this.alert] });
     if (sc.twice && e[sc.twice]) e[sc.twice] = { ...e[sc.twice], count: 2 };
     return e;

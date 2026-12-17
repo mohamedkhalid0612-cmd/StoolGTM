@@ -157,6 +157,9 @@ export const TIMING = {
   /** After the Message button was clicked the program looks for the message box this many times, this far apart (the messaging page is a new page and builds itself after the click; the blockers are looked for again each time). */
   boxPolls: 8,
   boxPollMs: 1_000,
+  /** After typing: how many times, and how far apart, the Send button is looked at while it becomes enabled (fixed, no random timing). */
+  sendPolls: 5,
+  sendPollMs: 1_000,
 };
 
 /**

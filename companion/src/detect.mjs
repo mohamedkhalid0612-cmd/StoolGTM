@@ -26,7 +26,8 @@ export async function detectBlocker(port, options = {}) {
 
   const seen = await port.read(["loginField", "challengeMarker", "noticeText"]);
   if (seen.loginField.visible) return { code: "LOGIN_NEEDED", reason: "a password field is shown" };
-  if (seen.challengeMarker.present) return { code: "CHALLENGE_SHOWN", reason: "a CAPTCHA is shown" };
+  // A CAPTCHA a person can see stops the program. A hidden element whose id only contains "captcha" (LinkedIn pages carry invisible bot-protection frames) shows the person nothing, so it is not a check (2026-12-17: it stopped the first real message although no check was on screen).
+  if (seen.challengeMarker.visible) return { code: "CHALLENGE_SHOWN", reason: "a CAPTCHA is shown" };
   const notices = seen.noticeText.texts;
   if (notices.some((t) => anyMatch(PHRASES.challenge, t))) return { code: "CHALLENGE_SHOWN", reason: "a security check message is shown" };
   if (notices.some((t) => anyMatch(PHRASES.restriction, t))) return { code: "RESTRICTION_NOTICE", reason: "a restriction message is shown" };

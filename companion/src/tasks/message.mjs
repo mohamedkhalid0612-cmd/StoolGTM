@@ -135,7 +135,12 @@ export async function runMessage(ctx) {
     if (!leaseHolds(ctx)) return failed(ctx, "LEASE_LOST", "The time for this task ran out before the message was written. Nothing was typed or sent.");
     await typeInConversation(ctx, "messageBox", text);
     typed = true;
-    const written = await port.read(["messageBox", "sendMessageButton"]);
+    // LinkedIn enables the Send button a moment AFTER the text appears (the first real run, 2026-12-17, looked at once and found it not ready): look a fixed number of times, a fixed time apart (no random timing)
+    let written = await port.read(["messageBox", "sendMessageButton"]);
+    for (let look = 1; look < TIMING.sendPolls && !(written.sendMessageButton.visible && written.sendMessageButton.enabled); look += 1) {
+      await ctx.sleep(TIMING.sendPollMs);
+      written = await port.read(["messageBox", "sendMessageButton"]);
+    }
     const inBox = lastOf(written.messageBox.texts);
     if (inBox === null || normalize(inBox) !== normalize(text)) {
       await clearBox(ctx);
@@ -143,7 +148,7 @@ export async function runMessage(ctx) {
     }
     if (!written.sendMessageButton.visible || !written.sendMessageButton.enabled) {
       await clearBox(ctx);
-      return needsPerson(ctx, "PAGE_NOT_AS_EXPECTED", "A person is needed: the Send button is not available, so nothing was sent. Look at the browser window that stays open.");
+      return needsPerson(ctx, "PAGE_NOT_AS_EXPECTED", `A person is needed: the Send button is not available, so nothing was sent. Look at the browser window that stays open. (Send button: ${written.sendMessageButton.count} found, ${written.sendMessageButton.visible ? "visible" : "not visible"}, ${written.sendMessageButton.enabled ? "enabled" : "not enabled"}.)`);
     }
 
     // 5. The last look at the lease, then Send. From the next line on, the SEND RULE holds.
