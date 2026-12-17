@@ -94,7 +94,8 @@ export const ELEMENTS = {
   closeConversationButton: { css: '.msg-overlay-bubble-header button[aria-label^="Close your conversation" i]', single: true },
   // CR-018 F2 (FIND_CONTACTS). The people list, the "no results" notice, and the cards with their parts. The parts are COUNTED here (the rehearsal's MATCHES line) and READ through `CARDS` only. The list and the cards come from a real page (2026-12-16); the "no results" notice is still a guess.
   resultList: { css: RESULT_LIST },
-  resultEmpty: { css: "main :is(.search-no-results__container, .artdeco-empty-state)" },
+  // WRITTEN FROM THE REAL PAGE on 2026-12-17 (a screenshot of a search with no match): LinkedIn shows the plain heading "No results found" (with "Try removing filters or rephrasing your search." and an "Edit search" button). The old class names did not match it, so the program stopped with PAGE_NOT_AS_EXPECTED on a perfectly normal "no results" page. The text is LinkedIn's own interface wording, not anything personal.
+  resultEmpty: { css: 'main :is(.search-no-results__container, .artdeco-empty-state), :text-is("No results found")' },
   resultCard: { css: CARD_ITEM },
   resultCardName: { css: `${CARD_ITEM} ${CARD_PARTS.name}` },
   resultCardHeadline: { css: `${CARD_ITEM} ${CARD_PARTS.headline}` },
