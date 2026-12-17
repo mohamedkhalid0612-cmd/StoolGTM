@@ -46,14 +46,16 @@ export function capReachedError(metric: CapMetric, extra?: Record<string, string
   return new ApiError("CAP_REACHED", capReachedMessage(metric), { metric, ...extra });
 }
 
-/** Process-wide memory of the days already recorded, so a burst of refusals does not even read the log. The log check below is the authority across processes. */
-const recorded = new Set<string>();
+/** Memory of the days already recorded (per store), so a burst of refusals does not even read the log. The log check below is the authority across processes. */
+const recordedBy = new WeakMap<object, Set<string>>();
 const RECORDED_MAX = 5000;
 
 /** Writes the one audit row of this organization, metric and day. Bookkeeping: a failure here never changes the refusal. */
 async function recordRefusal(store: Store, who: CapAsker, metric: CapMetric, used: number, limit: number, at: Date): Promise<void> {
   const day = capDay(at);
   const key = `${who.orgId}|${metric}|${day}`;
+  let recorded = recordedBy.get(store);
+  if (!recorded) recordedBy.set(store, (recorded = new Set<string>()));
   if (recorded.has(key)) return;
   try {
     if (!(await store.hasCapRefusalOn(who.orgId, metric, day))) {

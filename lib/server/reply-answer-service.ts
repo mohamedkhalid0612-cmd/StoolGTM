@@ -24,7 +24,6 @@ import { randomUUID } from "node:crypto";
 import { REPLY_ANSWERABLE_CLASSES, AUTOPILOT_REPLY_TURN_LIMIT, REPLY_RETENTION_DAYS, type HandOverReason } from "@/lib/contracts";
 import { ANSWER_SUBJECT, answerSegments, holdsBookingLink, validateAnswer } from "@/lib/domain/answer-rules";
 import { isCompanyBlocked, isConsentRequired, offerContextsOf, type DraftRow } from "@/lib/domain/draft-facts";
-import { AUTOPILOT_MONTHLY_DRAFTS } from "@/lib/domain/draft-gate";
 import { snapshotDraftFacts } from "@/lib/domain/followup";
 import { usagePeriod } from "@/lib/domain/run";
 import { detectInjection } from "@/lib/research/injection";
@@ -35,6 +34,7 @@ import { requireSelectedOffer } from "./offers-service";
 import { recordOutcomeAsSystem } from "./outreach-service";
 import { askReplyAnswer } from "./reply-answer-seam";
 import type { ReplyRow } from "./reply-store";
+import { askerOf, hasRoomFor } from "./usage-service";
 
 /** A reply is asked for at most this many times (the first try and two more on later passes); then it is handed over (AI_UNSURE). */
 export const ANSWER_MAX_TRIES = 3;
@@ -203,7 +203,7 @@ export async function handleClassifiedReply(env: AutopilotStepEnv, reply: ReplyR
 
   if (thread.filter((r) => r.answer_draft_id !== null).length >= AUTOPILOT_REPLY_TURN_LIMIT) return handOver(env, reply, ["TURN_LIMIT"], "TURN_LIMIT");
 
-  if ((await store.getUsage(org, usagePeriod(env.at), "drafts")) >= AUTOPILOT_MONTHLY_DRAFTS) return "waiting"; // the month's drafts are used up: it waits (nothing is handed over for a full month)
+  if (!(await hasRoomFor(store, askerOf(env.ctx), "drafts", { at: env.at }))) return "waiting"; // the month's drafts are used up: it waits (nothing is handed over for a full month)
   if (scope.asks <= 0) return "waiting";
 
   if (scope.selection === undefined) {

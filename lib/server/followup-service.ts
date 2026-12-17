@@ -17,8 +17,9 @@ import { uid, type ActingContext } from "./actor";
 import type { SessionContext } from "./auth";
 import type { Store } from "./store";
 import { getDeps } from "./deps";
+import { askerOf, requireRoom } from "./usage-service";
 import { resolveDraftAi } from "./draft-ai";
-import { audit, saveWritten, today, viewOfRow, writeAndCheck } from "./draft-service";
+import { audit, now, saveWritten, today, viewOfRow, writeAndCheck } from "./draft-service";
 import type { DraftRow } from "@/lib/domain/draft-facts";
 import { ApiError } from "./errors";
 import { gatherFollowUpMaterial, readFollowUpTarget, requireFollowUpEligible } from "./followup-core";
@@ -54,7 +55,11 @@ export async function requestFollowUpRow(ctx: ActingContext, store: Store, input
   const readerFeedback = newest ? readerFeedbackOf(await latestPersonaResult(store, ctx.org.id, newest.id), newest.version) : null;
   const m = await gatherFollowUpMaterial(ctx, store, { company, parent, outreach, today: today(), readerFeedback });
   // Eligibility passed. From here on the AI is asked; before this point nothing was written and nothing was asked of it. The Autopilot spends its daily place here (`beforeAsk`).
-  if (beforeAsk && !(await beforeAsk())) return { declined: true };
+  if (beforeAsk) {
+    if (!(await beforeAsk())) return { declined: true };
+  } else {
+    await requireRoom(store, askerOf(ctx), "drafts", { at: now() }); // M6 (FR-CAP-2): a person's new follow-up counts as a draft and is refused at the month's limit
+  }
   const ai = resolveDraftAi({
     orgId: ctx.org.id,
     userId: uid(ctx) ?? "automatic",

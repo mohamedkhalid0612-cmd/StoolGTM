@@ -11,6 +11,7 @@ import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
 import { resolveRunDispatcher } from "./run-dispatch";
 import type { Store } from "./store";
+import { askerOf, capReachedError, hasRoomFor } from "./usage-service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOG_LIMIT = 500;
@@ -89,13 +90,11 @@ export async function startResearch(ctx: ActingContext, companyId: string): Prom
   }
 
   // 5. Monthly cap.
-  const caps = await store.getOrgCaps(org);
+  // M6: the same cap helper as every other limit (one audit row CAP_REACHED per organization, metric and day). The company is marked so it can be found and started again later.
   const period = usagePeriod(new Date());
-  const used = await store.getUsage(org, period, "research_runs");
-  if (used >= caps.research_runs_per_month) {
+  if (!(await hasRoomFor(store, askerOf(ctx), "research_runs"))) {
     await store.setCompanyStatus(org, company.id, "CAP_REACHED");
-    await store.audit({ orgId: org, actor: uid(ctx), action: "CAP_REACHED", targetType: "company", targetId: company.id, details: { cap: caps.research_runs_per_month, used } });
-    throw new ApiError("CONFLICT", "Your monthly research limit has been reached. It resets next month.");
+    throw capReachedError("research_runs");
   }
 
   // 6. Insert the run, count it, audit it, hand it over.

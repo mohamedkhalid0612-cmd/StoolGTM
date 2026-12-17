@@ -2,13 +2,16 @@
 
 import { useEffect, useId, useRef } from "react";
 import Link from "next/link";
-import { Bot, LoaderCircle, LogOut, MessageSquareReply, MonitorSmartphone, X } from "lucide-react";
+import { Ban, Bot, ChartNoAxesColumn, LoaderCircle, LogOut, MessageSquareReply, MonitorSmartphone, ScrollText, X, type LucideIcon } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
 import { AUTOPILOT_HREF } from "@/lib/ui/autopilot";
+import { governanceLinksFor } from "@/lib/ui/governance";
 import { LINKEDIN_SETTINGS_HREF } from "@/lib/ui/linkedin";
 import { canSeeReplies, REPLIES_HREF, REPLIES_LINK_LABEL } from "@/lib/ui/replies";
 import { Wordmark } from "./Wordmark";
 import { isActive, roleWords, type NavItem } from "./nav";
+
+const GOVERNANCE_ICON: Record<string, LucideIcon> = { "/settings/usage": ChartNoAxesColumn, "/settings/audit": ScrollText, "/settings/cancel": Ban };
 
 /**
  * The Menu below 1,280 px (shell board row 5): a native modal <dialog>, so Tab stays inside and the page behind cannot
@@ -126,6 +129,20 @@ export function MenuSheet({
             <Bot aria-hidden className="size-4" />
             Autopilot
           </Link>
+          {governanceLinksFor(roles).map((l) => {
+            const Icon = GOVERNANCE_ICON[l.href];
+            return (
+              <Link
+                key={l.href}
+                href={l.href}
+                onClick={onClose}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-line bg-surface px-5 text-sm font-semibold text-ink no-underline hover:border-line-strong"
+              >
+                <Icon aria-hidden className="size-4" />
+                {l.label}
+              </Link>
+            );
+          })}
           {canSeeReplies(roles) ? (
             <Link
               href={REPLIES_HREF}

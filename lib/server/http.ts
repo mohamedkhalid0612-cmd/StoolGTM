@@ -2,6 +2,7 @@
 import { unstable_rethrow } from "next/navigation";
 import type { ZodType } from "zod";
 import { ApiError } from "./errors";
+import { runWithMethod } from "./read-only-guard";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -68,11 +69,15 @@ export function parseQuery<T>(req: Request, schema: ZodType<T>): T {
   throw new ApiError("VALIDATION_FAILED", "Some filters are invalid.", fields);
 }
 
-/** Wraps a handler so every failure leaves as an ApiError body. Unknown errors never leak details. */
+/**
+ * Wraps a handler so every failure leaves as an ApiError body. Unknown errors never leak details. The request's HTTP method is recorded for the whole call (even when the handler does not read
+ * the request), so the read-only guard in `auth.ts` can tell a write from a read in ONE place (M6, FR-CAP-5).
+ */
 export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response>) {
   return async (...args: A): Promise<Response> => {
     try {
-      return await fn(...args);
+      const first = args[0] as unknown;
+      return first instanceof Request ? await runWithMethod(first.method, () => fn(...args)) : await fn(...args);
     } catch (e) {
       if (e instanceof ApiError) return Response.json(e.toBody(), { status: e.status, headers: NO_STORE });
       unstable_rethrow(e); // let Next.js internal signals (dynamic rendering) through

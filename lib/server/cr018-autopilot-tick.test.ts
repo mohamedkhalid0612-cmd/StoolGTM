@@ -569,7 +569,7 @@ describe("off and paused do nothing; the numbers hold", () => {
     expect(await store.claimAutopilotTick(ORG, at.toISOString(), until, "owner-4")).toBe(false); // paused: no lease
   });
 
-  it("the month's limit applies when a draft is WRITTEN, not when one is released: at 200 drafts the system writes nothing new, a draft that already exists is released and queued, and a person is not blocked", async () => {
+  it("the month's limit applies when a draft is WRITTEN, not when one is released: at 200 drafts the system writes nothing new, a draft that already exists is released and queued, and a person is refused with CAP_REACHED (M6)", async () => {
     const waiting = await readyCompany({ name: "Waiting Dental" });
     const dWaiting = await systemDraft(waiting.id);
     const fresh = await readyCompany({ name: "Fresh Dental" });
@@ -583,10 +583,15 @@ describe("off and paused do nothing; the numbers hold", () => {
     expect(decisionOf(dWaiting)).toMatchObject({ decision: "RELEASED", reasons: [] }); // never held because the month is full
     expect(store.drafts.find((x) => x.id === dWaiting)).toMatchObject({ state: "APPROVED", approved_via: "autopilot" });
     expect(tasks()).toHaveLength(1);
-    // the human path is not blocked by the limit (M6 decides what happens to a person)
-    const byHand = await personDraft(fresh.id);
-    expect(store.drafts.find((x) => x.id === byHand)).toBeDefined();
-    expect(store.usage.get(`${ORG}|2026-12-01|drafts`)).toBe(AUTOPILOT_MONTHLY_DRAFTS + 1);
+    // M6 (FR-CAP-2): a person's NEW draft is refused at the same limit with CAP_REACHED, and nothing is saved or counted
+    as(store, RESEARCHER);
+    const refused = await postGenerate(request("POST", { company_id: fresh.id }));
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error.code).toBe("CAP_REACHED");
+    expect(draftsOf(fresh.id)).toHaveLength(0);
+    expect(store.usage.get(`${ORG}|2026-12-01|drafts`)).toBe(AUTOPILOT_MONTHLY_DRAFTS);
+    // one audit row for the day, however many refusals (the Autopilot's three ticks and the person's try)
+    expect(store.audits.filter((a) => a.action === "CAP_REACHED" && a.details?.metric === "drafts")).toHaveLength(1);
   });
 
   it("the month's count is the same for every path: a person's draft counts too", async () => {

@@ -26,7 +26,11 @@ export interface ParsedCsv {
   rowProblems: Map<number, string>;
 }
 
-export function parseCsv(text: string): ParsedCsv {
+/**
+ * `maxRows` is the row limit of one file. It defaults to the standard 1,000 (FR-CAP-1). The import service passes no limit here and checks the organization's own number with the cap
+ * helper instead (so a file that is too long is the plain `CAP_REACHED` answer, M6).
+ */
+export function parseCsv(text: string, maxRows: number = IMPORT_MAX_ROWS): ParsedCsv {
   if (new TextEncoder().encode(text).length > IMPORT_MAX_BYTES) throw new CsvFileError(`The file is larger than ${IMPORT_MAX_BYTES / (1024 * 1024)} MB`);
   const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   if (body.trim() === "") throw new CsvFileError("The file is empty");
@@ -46,7 +50,7 @@ export function parseCsv(text: string): ParsedCsv {
     throw new CsvFileError(`Missing required column${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}`, Object.fromEntries(missing.map((m) => [m, "This column is required"])));
   }
   if (res.data.length === 0) throw new CsvFileError("The file has a header row but no company rows");
-  if (res.data.length > IMPORT_MAX_ROWS) throw new CsvFileError(`The file has ${res.data.length} rows; the limit is ${IMPORT_MAX_ROWS} rows per import`);
+  if (res.data.length > maxRows) throw new CsvFileError(`The file has ${res.data.length} rows; the limit is ${maxRows} rows per import`);
 
   const rowProblems = new Map<number, string>();
   for (const e of res.errors) {

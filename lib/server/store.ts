@@ -23,6 +23,9 @@ import type { LinkedinStore } from "./linkedin-store";
 import type { AutopilotStore } from "./autopilot-store";
 import type { ReplyStore } from "./reply-store";
 import type { UsageStore } from "./usage-store";
+import type { PrivacyStore } from "./privacy-store";
+import type { OrgCancelStore } from "./org-cancel-store";
+import type { AuditReadStore } from "./audit-read-store";
 
 export interface AuthUser {
   id: string;
@@ -320,7 +323,7 @@ export interface MentionsStore {
   loadMentions(orgId: string, companyId: string): Promise<MentionsSnapshot>;
 }
 
-export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore, MentionsStore, DashboardStore, NotificationsStore, HeldListStore, InsightsStore, DraftStore, PersonaStore, OutreachStore, CampaignStore, LinkedinStore, AutopilotStore, ReplyStore, UsageStore {
+export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore, MentionsStore, DashboardStore, NotificationsStore, HeldListStore, InsightsStore, DraftStore, PersonaStore, OutreachStore, CampaignStore, LinkedinStore, AutopilotStore, ReplyStore, UsageStore, OrgCancelStore, AuditReadStore, PrivacyStore {
   /** The user's OWN membership that is not removed, including `invited` (service role scoped to the verified user id: RLS hides invited rows). Null: no organization. */
   findOwnMembership(userId: string): Promise<MembershipInfo | null>;
   /** Invited -> active on first sign-in (service role: the user cannot yet pass RLS). */

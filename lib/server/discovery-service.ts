@@ -28,6 +28,7 @@ import { layaEstimatorFromEnv } from "./laya-client";
 import { requireSelectedOffer } from "./offers-service";
 import { startResearch } from "./research-service";
 import type { Store } from "./store";
+import { askerOf, hasRoomFor } from "./usage-service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -219,6 +220,8 @@ export async function confirmDiscovery(ctx: ActingContext, runId: string, opts?:
     const places: Candidate[] = [];
     for (const c of todo) {
       if (!opts.pick(c)) continue;
+      // M6: the Autopilot stops at the company limit instead of failing (a person's confirmation is refused with CAP_REACHED in `decideAndStore`)
+      if (!(await hasRoomFor(store, askerOf(ctx), "active_companies", { adding: places.length + 1 }))) break;
       if (!(await opts.take())) break;
       places.push(c);
     }

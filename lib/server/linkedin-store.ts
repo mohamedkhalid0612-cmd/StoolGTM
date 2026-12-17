@@ -287,7 +287,7 @@ const SETTINGS_COLUMNS =
 const CONTACT_COLUMNS =
   "id, company_id, name, profile_url, connection_state, connection_changed_at, connection_checked_at, last_request_at, added_by, source, do_not_contact, thread_closed_at, reply_checked_at, created_at";
 const DEVICE_COLUMNS = "id, org_id, label, paired_by, created_at, last_seen_at, revoked_at";
-const TASK_COLUMNS =
+export const TASK_COLUMNS =
   "id, kind, state, company_id, contact_id, draft_id, draft_version, text_hash, follow_up_days, queued_by, queued_at, run_after, device_id, claimed_at, lease_expires_at, finished_at, attempts, rehearsed_at, result_code, needs_person_code, outreach_id";
 
 export function settingsRowOf(r: Row): SettingsRow {

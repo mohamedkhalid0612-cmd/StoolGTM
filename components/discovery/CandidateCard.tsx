@@ -3,6 +3,7 @@ import type { Candidate } from "@/lib/contracts/discovery";
 import { cx } from "@/lib/ui/cx";
 import { fitChips, fitCountText, qualifiedLeadScore, removalReason, gateResultLabel, safeHttpUrl, sourceHost } from "@/lib/ui/discovery";
 import { gateTone } from "@/lib/ui/discover-cr012";
+import { REMOVED_CANDIDATE_SENTENCE } from "@/lib/ui/status-text";
 import { ActionButton } from "./ActionButton";
 import { Chip } from "./Chip";
 
@@ -136,7 +137,7 @@ function Rank({ rank }: { rank: number }) {
 
 /** The button column: Remove or Bring back (admin, shortlist waiting), or what the gates decided (after the confirmation). */
 function Action({ c, canEdit, pending, showOutcome, onToggle, block }: RowProps & { c: Candidate; block?: boolean }) {
-  if (c.removed && showOutcome) return <Chip tone="neutral">Removed</Chip>;
+  if (c.removed && showOutcome) return <Chip tone="neutral" description={REMOVED_CANDIDATE_SENTENCE}>Removed</Chip>;
   if (showOutcome) return <Chip tone={gateTone(c.gate_result)} wrap>{gateResultLabel(c.gate_result)}</Chip>;
   if (!canEdit) return null;
   return (
@@ -158,7 +159,7 @@ export function CandidateRow(props: RowProps) {
       <td className={cell}>
         <div className="flex min-w-0 flex-col gap-2.5">
           <Name c={c} />
-          {c.removed && !props.showOutcome ? <Chip tone="neutral" className="self-start">Removed</Chip> : null}
+          {c.removed && !props.showOutcome ? <Chip tone="neutral" className="self-start" description={REMOVED_CANDIDATE_SENTENCE}>Removed</Chip> : null}
           <Quote c={c} />
         </div>
       </td>
@@ -185,7 +186,7 @@ export function CandidateCard(props: RowProps) {
         <Rank rank={c.rank} />
         <div className="min-w-0 flex-1">
           <Name c={c} />
-          {c.removed && !props.showOutcome ? <Chip tone="neutral" className="mt-2">Removed</Chip> : null}
+          {c.removed && !props.showOutcome ? <Chip tone="neutral" className="mt-2" description={REMOVED_CANDIDATE_SENTENCE}>Removed</Chip> : null}
         </div>
       </div>
       <Quote c={c} />

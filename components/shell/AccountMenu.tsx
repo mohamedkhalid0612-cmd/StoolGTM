@@ -2,9 +2,10 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Bot, LoaderCircle, LogOut, MessageSquareReply, MonitorSmartphone, Users } from "lucide-react";
+import { Bot, ChartNoAxesColumn, LoaderCircle, LogOut, MessageSquareReply, MonitorSmartphone, ScrollText, Ban, Users, type LucideIcon } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
 import { AUTOPILOT_HREF } from "@/lib/ui/autopilot";
+import { governanceLinksFor } from "@/lib/ui/governance";
 import { LINKEDIN_SETTINGS_HREF } from "@/lib/ui/linkedin";
 import { can } from "@/lib/ui/permissions";
 import { canSeeReplies, REPLIES_HREF, REPLIES_LINK_LABEL } from "@/lib/ui/replies";
@@ -15,6 +16,8 @@ import { initials, roleWords } from "./nav";
  * only), the LinkedIn companion settings (every role reads them; CR-016 phase E2), Autopilot (every role reads it; CR-018 phase F1; the header has no room for another pill), Replies (Reviewer and Admin only; CR-018 phases F3 and F4) and Sign out (shell board row 9). Laptops and desktops only; phones have these in the Menu. Opens with Enter or
  * Space; Tab moves through it; Escape or a click outside closes it and the keyboard goes back to the button.
  */
+const GOVERNANCE_ICON: Record<string, LucideIcon> = { "/settings/usage": ChartNoAxesColumn, "/settings/audit": ScrollText, "/settings/cancel": Ban };
+
 export function AccountMenu({
   orgName,
   email,
@@ -116,6 +119,20 @@ export function AccountMenu({
               <Bot aria-hidden className="size-4" />
               Autopilot
             </Link>
+            {governanceLinksFor(roles).map((l) => {
+              const Icon = GOVERNANCE_ICON[l.href];
+              return (
+                <Link
+                  key={l.href}
+                  href={l.href}
+                  onClick={() => setOpen(false)}
+                  className="flex min-h-11 items-center gap-2.5 rounded-control px-3 text-sm font-medium text-ink no-underline hover:bg-surface-sunken hover:text-ink"
+                >
+                  <Icon aria-hidden className="size-4" />
+                  {l.label}
+                </Link>
+              );
+            })}
             {canSeeReplies(roles) ? (
               <Link
                 href={REPLIES_HREF}

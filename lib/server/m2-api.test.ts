@@ -156,7 +156,8 @@ describe("AC05 missing data and file limits", () => {
     expect(miss.status).toBe(400);
     expect((await miss.json()).error.message).toContain("country");
     const many = await importCsv(HEADER + "A,a.example,GB,x,2026-10-01,,,\n".repeat(1001));
-    expect(many.status).toBe(400);
+    expect(many.status).toBe(409); // M6: a file over the organization's row limit is CAP_REACHED
+    expect((await many.json()).error.code).toBe("CAP_REACHED");
     const big = await importCsv(HEADER + "x".repeat(5 * 1024 * 1024 + 1));
     expect(big.status).toBe(400);
     expect(store.importJobs).toHaveLength(0);

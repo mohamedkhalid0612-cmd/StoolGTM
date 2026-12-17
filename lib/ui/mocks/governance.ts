@@ -99,7 +99,7 @@ const usedFor = (db: MockDb, seed: string): Record<CapMetric, number> => {
   if (seed === "governance-empty") return { research_runs: 0, drafts: 0, import_rows: 0, active_companies: 0, pages_per_company: 0 };
   if (seed === "governance-warning") return { research_runs: 410, drafts: 170, import_rows: 640, active_companies: 4100, pages_per_company: 8 };
   if (seed === "governance-reached") return { research_runs: CAP_DEFAULTS.research_runs, drafts: CAP_DEFAULTS.drafts, import_rows: 640, active_companies: sample, pages_per_company: 10 };
-  return { research_runs: 142, drafts: 37, import_rows: 640, active_companies: sample, pages_per_company: 8 };
+  return { research_runs: 142, drafts: 37, import_rows: 640, active_companies: sample, pages_per_company: 6 };
 };
 
 const states = new WeakMap<MockDb, MockGovernance>();

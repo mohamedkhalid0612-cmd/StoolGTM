@@ -10,6 +10,7 @@ import type { Role } from "@/lib/contracts";
 import { decideAccess } from "@/lib/domain/guard";
 import { getDeps } from "./deps";
 import { ApiError } from "./errors";
+import { assertOrgWritable, isWriteRequest } from "./read-only-guard";
 import type { AuthUser } from "./store";
 
 export interface SessionContext {
@@ -30,12 +31,20 @@ export async function requireUser(): Promise<SessionContext> {
   return resolve();
 }
 
-/** Admin counts as every role (PRD 5.2). */
+/** Admin counts as every role (PRD 5.2). A write by a member of a cancelled organization is refused with ORG_READ_ONLY (M6, FR-CAP-5: see `read-only-guard.ts`). */
 export async function requireRole(...roles: Role[]): Promise<SessionContext> {
   return resolve(roles);
 }
 
-async function resolve(allowed?: readonly Role[]): Promise<SessionContext> {
+/**
+ * Like `requireRole`, but a write is allowed while the organization is cancelled. ONLY for the routes that must still work then: the cancellation routes (cancel is idempotent, undo is the way back)
+ * and the export of drafts ("reads and exports still work"). Every other route uses `requireRole` or `requireUser`.
+ */
+export async function requireRoleReadOnlyOk(...roles: Role[]): Promise<SessionContext> {
+  return resolve(roles, true);
+}
+
+async function resolve(allowed?: readonly Role[], readOnlyOk = false): Promise<SessionContext> {
   const deps = await getDeps();
   const user = await deps.currentUser();
   if (!user) throw new ApiError("UNAUTHENTICATED", "Please sign in to continue.");
@@ -58,5 +67,7 @@ async function resolve(allowed?: readonly Role[]): Promise<SessionContext> {
     });
     throw new ApiError("FORBIDDEN", "Your role does not allow this action.");
   }
+  // The one read-only guard (M6): a write of a cancelled organization stops here, before any route code runs. Reads never pay for the lookup.
+  if (!readOnlyOk && isWriteRequest()) await assertOrgWritable(deps.store, membership.orgId);
   return { user, org: { id: membership.orgId, name: membership.orgName }, roles: membership.roles };
 }

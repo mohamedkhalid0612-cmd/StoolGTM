@@ -16,6 +16,7 @@ import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
 import type { NewCompany, Store } from "./store";
+import { askerOf, requireImportSize, requireRoom } from "./usage-service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -91,6 +92,8 @@ export async function decideAndStore(store: Store, ctx: ActingContext, inputs: {
   });
 
   const toCreate = planned.filter((p) => p.company);
+  // M6 (FR-CAP-1): the active-company cap. Only rows that become companies count; a batch that would pass the limit is refused whole, before anything is written.
+  if (toCreate.length > 0) await requireRoom(store, askerOf(ctx), "active_companies", { adding: toCreate.length });
   const results = toCreate.length > 0 ? await store.insertCompanies(orgId, toCreate.map((p) => p.company!)) : [];
   const remap = new Map<string, string | null>(); // company id that was refused -> the original that owns the key
   for (let i = 0; i < toCreate.length; i++) {
@@ -118,11 +121,13 @@ export async function importCsv(ctx: SessionContext, input: CreateImportInput): 
   const { store } = await getDeps();
   let parsed;
   try {
-    parsed = parseCsv(input.csv);
+    parsed = parseCsv(input.csv, Number.MAX_SAFE_INTEGER); // the row limit is the organization's own number, checked next with the cap helper
   } catch (e) {
     if (e instanceof CsvFileError) throw new ApiError("VALIDATION_FAILED", e.message, e.fields ?? { csv: e.message });
     throw e;
   }
+
+  await requireImportSize(store, askerOf(ctx), parsed.rows.length); // M6 (FR-CAP-1): too many rows is the plain CAP_REACHED answer, before anything is saved
 
   const attestedAt = new Date().toISOString();
   const job = await store.createImportJob(ctx.org.id, { fileName: input.file_name, attestedBy: ctx.user.id, attestedAt });

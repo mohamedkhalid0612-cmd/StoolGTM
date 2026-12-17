@@ -13,6 +13,7 @@ import { LoadingState } from "@/components/ui/States";
 import { useSession } from "./SessionProvider";
 import { Wordmark } from "./Wordmark";
 import { AccountMenu } from "./AccountMenu";
+import { CapBanner } from "@/components/usage/CapBanner";
 import { MenuSheet } from "./MenuSheet";
 import { NotificationsBell } from "./NotificationsBell";
 import { SearchDialog } from "./SearchDialog";
@@ -181,6 +182,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       />
 
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[90rem] px-4 pt-4 pb-10 sm:px-6 lg:px-8 lg:pt-6">
+        <CapBanner />
         {children}
       </main>
     </div>

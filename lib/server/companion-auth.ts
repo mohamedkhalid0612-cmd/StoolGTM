@@ -12,6 +12,7 @@ import { bearerTokenOf, hashDeviceToken, type DeviceRow } from "@/lib/domain/lin
 import { getDeps } from "./deps";
 import { ApiError } from "./errors";
 import { linkedinNow } from "./linkedin-clock";
+import { assertOrgWritable } from "./read-only-guard";
 import type { Store } from "./store";
 
 export interface DeviceContext {
@@ -30,6 +31,8 @@ export async function requireDevice(req: Request): Promise<DeviceContext> {
   const { store } = await getDeps();
   const device = await store.findDeviceByTokenHash(hashDeviceToken(token));
   if (!device || device.revoked_at !== null) throw unauthenticated();
+  // M6: a cancelled organization is read-only, so its devices get no claim, no heartbeat and no result (ORG_READ_ONLY); nothing is stamped either.
+  await assertOrgWritable(store, device.org_id);
   await store.touchDevice(device.org_id, device.id, linkedinNow().toISOString());
   return { orgId: device.org_id, device, store };
 }

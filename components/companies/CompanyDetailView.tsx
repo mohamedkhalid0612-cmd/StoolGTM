@@ -213,7 +213,7 @@ function CompanyBody({ company, onChanged, refresh }: { company: CompanyDetail; 
           <EvidencePanel company={company} onCompanyChanged={refresh} />
           <CompanyDraftsCard company={company} />
           <CompanyOutreachCard companyId={company.id} />
-          <LinkedinContactsCard companyId={company.id} companyStatus={company.status} />
+          <LinkedinContactsCard companyId={company.id} companyStatus={company.status} companyName={company.name} />
           <PublicSourcesPanel company={company} />
         </BentoCell>
         <BentoCell span={{ xl: 4 }}>

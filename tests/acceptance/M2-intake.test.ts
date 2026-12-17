@@ -49,9 +49,9 @@ describe.skipIf(!!skip)("M2 intake: limits and refusals", () => {
   }, 120_000);
   afterAll(async () => { await h?.cleanup(); }, 120_000);
 
-  it("T-M2-01: 1,001 rows are refused with 400 and nothing is imported", async () => {
+  it("T-M2-01: 1,001 rows are refused with 409 CAP_REACHED (M6) and nothing is imported", async () => {
     const res = await importCsv(ws.admin, csv1001());
-    expectApiError(res, 400, "VALIDATION_FAILED");
+    expectApiError(res, 409, "CAP_REACHED");
     expect(await dbCompanies(h, ws.org.id)).toEqual([]);
     expect(await h.readAdmin("import_jobs", `select=id&org_id=eq.${ws.org.id}&status=eq.completed`)).toEqual([]);
   }, 120_000);

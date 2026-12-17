@@ -31,6 +31,9 @@ import { autopilotActive } from "./actor";
 import { createAutopilotMethods } from "./autopilot-store";
 import { createReplyMethods } from "./reply-store";
 import { createUsageMethods } from "./usage-store";
+import { createPrivacyMethods } from "./privacy-store";
+import { createOrgCancelMethods } from "./org-cancel-store";
+import { createAuditReadMethods } from "./audit-read-store";
 import type { AuditEvent, AuthUser, CompanyRow, ContactRow, GateSnapshot, IcpInsertExtra, InsertCompanyResult, InsertIcpResult, M2Store, M3Store, M4Store, M4bStore, M4dStore, MentionsStore, MemberRow, MembershipInfo, NewCompany, NewListEntry, Store } from "./store";
 
 function env(name: string): string {
@@ -1080,6 +1083,9 @@ export function createStore(): Store {
     ...createLinkedinMethods({ db: serviceClient, fail, fetchAll }), // CR-016 phase E1 LinkedIn companion (linkedin-store.ts): service role, filtered by the verified organization id
     ...createReplyMethods({ db: serviceClient, fail, fetchAll }), // CR-018 phases F3/F4 replies (reply-store.ts): service role, filtered by the verified organization id
     ...createUsageMethods({ db: serviceClient, fail }), // Milestone 6 caps and usage (usage-store.ts): service role, filtered by the verified organization id
+    ...createOrgCancelMethods({ db: serviceClient, fail }), // Milestone 6 cancellation (org-cancel-store.ts): service role, filtered by the verified organization id
+    ...createPrivacyMethods({ db: serviceClient, fail }), // Milestone 6 privacy, erase and retention (privacy-store.ts): service role, filtered by the verified organization id
+    ...createAuditReadMethods({ db: serviceClient, fail }), // Milestone 6 audit read (audit-read-store.ts): service role, select only, filtered by the verified organization id
     ...createAutopilotMethods({ db: serviceClient, fail, fetchAll }), // CR-018 phase F1 Autopilot (autopilot-store.ts): service role, filtered by the verified organization id
 
     async audit(event: AuditEvent) {

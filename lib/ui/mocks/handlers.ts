@@ -19,6 +19,7 @@ import { campaignsHandlers } from "./campaigns";
 import { draftsHandlers } from "./drafts";
 import { evidenceHandlers } from "./evidence";
 import { autopilotHandlers } from "./autopilot";
+import { governanceHandlers } from "./governance";
 import { linkedinHandlers } from "./linkedin";
 import { mentionsHandlers } from "./mentions";
 import { notificationsHandlers } from "./notifications";
@@ -55,6 +56,7 @@ export function createHandlers(db: MockDb = mockDb) {
   const me = () => ({ user: db.user, org: { id: "org_1", name: db.orgName }, roles: db.roles });
 
   return [
+    ...governanceHandlers(db), // M6: usage, audit log, cancellation and erasing a contact; first on purpose, its read-only guard refuses every write of a cancelled organization
     ...importCr012Handlers(db),
     http.get("*/api/me", () => guard(false) ?? HttpResponse.json(me())),
     http.post("*/api/org", async ({ request }) => {

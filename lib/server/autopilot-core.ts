@@ -129,5 +129,5 @@ export function kindOf(e: unknown): string {
   return e instanceof Error ? e.name : "unknown";
 }
 
-/** True for the plain refusals a step expects (a state that says "not now": 409 and 503 from the shared steps): they are skipped quietly, never counted as a failure. */
-export const isExpectedRefusal = (e: unknown): boolean => e instanceof ApiError && (e.code === "CONFLICT" || e.code === "AI_NOT_CONFIGURED" || e.code === "RATE_LIMITED" || e.code === "NOT_FOUND");
+/** True for the plain refusals a step expects (a state that says "not now": 409 and 503 from the shared steps, a reached usage limit included): they are skipped quietly, never counted as a failure. */
+export const isExpectedRefusal = (e: unknown): boolean => e instanceof ApiError && (e.code === "CONFLICT" || e.code === "CAP_REACHED" || e.code === "AI_NOT_CONFIGURED" || e.code === "RATE_LIMITED" || e.code === "NOT_FOUND");

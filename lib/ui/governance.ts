@@ -372,3 +372,18 @@ export function eraseResultLines(r: EraseContactResult): string[] {
   if (r.kind === "OBJECTION") lines.push(r.company_suppressed ? "The company was added to your do-not-contact list." : "The company was already on your do-not-contact list.");
   return lines;
 }
+
+/** The name of the browser event a screen fires after it changed the cancellation, so the banner in the app layout reads the views again. */
+export const GOVERNANCE_CHANGED_EVENT = "stoolgtm:governance-changed";
+
+/** How many entries one page of the audit log holds. */
+export const AUDIT_PAGE_SIZE = 25;
+
+/** The account menu and the Menu list these (usage for every role, the other two for an Admin). */
+export const GOVERNANCE_LINKS = [
+  { href: USAGE_HREF, label: "Usage and limits", adminOnly: false },
+  { href: AUDIT_HREF, label: "Audit log", adminOnly: true },
+  { href: CANCEL_HREF, label: "Cancel organization", adminOnly: true },
+] as const;
+
+export const governanceLinksFor = (roles: readonly string[] | undefined) => GOVERNANCE_LINKS.filter((l) => !l.adminOnly || canCancelOrg(roles));

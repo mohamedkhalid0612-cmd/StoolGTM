@@ -20,6 +20,9 @@ import { createFakeCampaignMethods, type StoredCampaign, type StoredCampaignComp
 import { createFakeAutopilotMethods, type AutopilotDecisionRow, type AutopilotSettingsRow } from "./autopilot-store";
 import { createFakeReplyMethods, type ReplyRow } from "./reply-store";
 import { createFakeUsageMethods } from "./usage-store";
+import { createFakePrivacyMethods } from "./privacy-store";
+import { createFakeOrgCancelMethods, type OrgCancellationRow } from "./org-cancel-store";
+import { createFakeAuditReadMethods } from "./audit-read-store";
 import { createFakeLinkedinMethods, type StoredContact, type StoredDevice, type StoredPairing, type StoredSettings, type StoredTask } from "./linkedin-store";
 import type { DraftRow } from "@/lib/domain/draft-facts";
 
@@ -132,8 +135,11 @@ export class FakeStore implements Store {
     this.icps.push(row);
     return { ok: true, row };
   }
+  /** The time each audit row was written (same index as `audits`), so the audit read has a time to filter on. */
+  auditAt: string[] = [];
   async audit(event: AuditEvent) {
     this.audits.push(event);
+    this.auditAt.push(new Date().toISOString());
   }
 
   // ---------- Milestone 2 ----------
@@ -726,6 +732,28 @@ export class FakeStore implements Store {
   listTasksQueuedBy: Store["listTasksQueuedBy"] = (...a) => this.linkedinMethods.listTasksQueuedBy(...a);
 
   // ---------- Milestone 6 caps and usage (usage-store.ts) ----------
+  // ---------- Milestone 6: cancellation (org-cancel-store.ts) and the audit read (audit-read-store.ts) ----------
+  orgCancel = new Map<string, OrgCancellationRow>();
+  private orgCancelMethods = createFakeOrgCancelMethods(this);
+  getOrgCancellation: Store["getOrgCancellation"] = (...a) => this.orgCancelMethods.getOrgCancellation(...a);
+  markOrgCancelled: Store["markOrgCancelled"] = (...a) => this.orgCancelMethods.markOrgCancelled(...a);
+  clearOrgCancel: Store["clearOrgCancel"] = (...a) => this.orgCancelMethods.clearOrgCancel(...a);
+  listUnclaimedTasks: Store["listUnclaimedTasks"] = (...a) => this.orgCancelMethods.listUnclaimedTasks(...a);
+  private auditReadMethods = createFakeAuditReadMethods(this);
+  listAuditEvents: Store["listAuditEvents"] = (...a) => this.auditReadMethods.listAuditEvents(...a);
+  // ---------- Milestone 6: privacy, erase and retention (privacy-store.ts) ----------
+  private privacyMethods = createFakePrivacyMethods(this);
+  getContactForErase: Store["getContactForErase"] = (...a) => this.privacyMethods.getContactForErase(...a);
+  eraseContactRows: Store["eraseContactRows"] = (...a) => this.privacyMethods.eraseContactRows(...a);
+  retentionDeleteFindings: Store["retentionDeleteFindings"] = (...a) => this.privacyMethods.retentionDeleteFindings(...a);
+  retentionDeleteDrafts: Store["retentionDeleteDrafts"] = (...a) => this.privacyMethods.retentionDeleteDrafts(...a);
+  retentionDeleteRunLogs: Store["retentionDeleteRunLogs"] = (...a) => this.privacyMethods.retentionDeleteRunLogs(...a);
+  retentionDeleteTasks: Store["retentionDeleteTasks"] = (...a) => this.privacyMethods.retentionDeleteTasks(...a);
+  retentionDeleteContacts: Store["retentionDeleteContacts"] = (...a) => this.privacyMethods.retentionDeleteContacts(...a);
+  listOrgsDueForDeletion: Store["listOrgsDueForDeletion"] = (...a) => this.privacyMethods.listOrgsDueForDeletion(...a);
+  deleteOrgCompaniesBatch: Store["deleteOrgCompaniesBatch"] = (...a) => this.privacyMethods.deleteOrgCompaniesBatch(...a);
+  hasDeletionRecord: Store["hasDeletionRecord"] = (...a) => this.privacyMethods.hasDeletionRecord(...a);
+  deleteOrganizationIfDue: Store["deleteOrganizationIfDue"] = (...a) => this.privacyMethods.deleteOrganizationIfDue(...a);
   private usageMethods = createFakeUsageMethods(this);
   readOrgCapsJson: Store["readOrgCapsJson"] = (...a) => this.usageMethods.readOrgCapsJson(...a);
   countCompaniesOf: Store["countCompaniesOf"] = (...a) => this.usageMethods.countCompaniesOf(...a);

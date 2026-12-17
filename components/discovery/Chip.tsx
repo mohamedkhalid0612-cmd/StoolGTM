@@ -8,6 +8,7 @@ import { cx } from "@/lib/ui/cx";
  *
  *   <Chip tone="neutral">Removed</Chip>
  *   <Chip tone="info" icon={User}>From you</Chip>
+ *   <Chip tone="neutral" description="One sentence that says what the chip means">Removed</Chip>    `description` (NFR-UX-2) is a tooltip and is read aloud
  *   <Chip tone="danger" wrap>On your do-not-contact list, added but not researched</Chip>    long words wrap onto lines
  */
 const TONES = {
@@ -21,9 +22,10 @@ const TONES = {
 
 export type ChipTone = keyof typeof TONES;
 
-export function Chip({ tone = "accent", icon: Icon, wrap = false, children, className }: { tone?: ChipTone; icon?: LucideIcon; wrap?: boolean; children: React.ReactNode; className?: string }) {
+export function Chip({ tone = "accent", icon: Icon, wrap = false, children, className, description }: { tone?: ChipTone; icon?: LucideIcon; wrap?: boolean; children: React.ReactNode; className?: string; description?: string }) {
   return (
     <span
+      title={description}
       className={cx(
         "inline-flex items-center gap-[5px] text-xs font-semibold",
         wrap ? "min-h-6 rounded-xl px-2.5 py-[3px] leading-snug" : "h-6 rounded-full px-[9px] whitespace-nowrap",
@@ -33,6 +35,7 @@ export function Chip({ tone = "accent", icon: Icon, wrap = false, children, clas
     >
       {Icon ? <Icon aria-hidden className="size-[13px] shrink-0" /> : null}
       {children}
+      {description ? <span className="sr-only">. {description}</span> : null}
     </span>
   );
 }

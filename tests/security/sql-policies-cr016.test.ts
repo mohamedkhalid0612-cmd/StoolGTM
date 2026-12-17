@@ -127,7 +127,7 @@ describe("CR-016 phase E1 migrations: the files", () => {
     // phase E2 adds exactly one file after these three: the bell's guard for twelve kinds (tests/security/sql-policies-cr016-bell.test.ts proves it); the three E1 files are still the first three
     expect(migrations.filter((m) => /_cr016_/.test(m.name)).map((m) => m.name)).toEqual([BE_FILE, SEC_FILE, CLAIM_FIX_FILE, E2_BELL_GUARD_FILE]);
     // (CR-018 phase F1 adds two files after these; its own test, sql-policies-cr018.test.ts, proves them)
-    expect(migrations.map((m) => m.name).filter((n) => n > BE_FILE && !/_cr018_/.test(n))).toEqual([SEC_FILE, CLAIM_FIX_FILE, E2_BELL_GUARD_FILE]);
+    expect(migrations.map((m) => m.name).filter((n) => n > BE_FILE && !/_cr018_|_m6_/.test(n))).toEqual([SEC_FILE, CLAIM_FIX_FILE, E2_BELL_GUARD_FILE]); // (Milestone 6 adds its own files in 20261218*: they are proved in tests/security/rls-m6-live.test.ts and safety-scan-m6.test.ts)
   });
 
   it("both say in their header that they are NOT APPLIED; both say what they do not check and what they assume; the guard says the replaced function is never edited", () => {

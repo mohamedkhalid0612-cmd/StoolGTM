@@ -1359,9 +1359,178 @@ const S25_REPLY_COMMON = ["AMBIGUOUS_NOTE", "clickNamed", "done", "failed", "fai
   }
 }
 
+// ---------- Rules S29 to S32 (Milestone 6, WS-SEC): the read-only guard, the append-only audit log, personal data in M6 code, and what the privacy code may delete ----------
+// M6 adds caps, an audit read, cancellation (read-only for 30 days, then deletion), the erase of one contact and a retention job. These rules pin the invariants that make that safe so a later change cannot
+// widen them without failing the scan. All are text scans of code as written (a name built at run time or an alias is not seen); the database guards and the live tests (tests/acceptance/M6-*.test.ts,
+// tests/security/rls-m6-live.test.ts) are the backstops. A message names the rule, the file and the reason in plain words; it never prints a line of the file. Fixture tests: tests/security/safety-scan-m6.test.ts.
+//   S29  the read-only guard. Applies once lib/contracts/governance.ts exists (the M6 contract; a project without it has no cancelled state).
+//        a) the entry points every write goes through (lib/server/auth.ts for a person, lib/server/companion-auth.ts for a device) must reach the error ORG_READ_ONLY: the word is in the file, or in a lib/server
+//           file the entry point imports. One shared place, never a check copied into each route.
+//        b) every non-GET handler of app/api/**/route.ts is written `export const POST = handle(` (the one error and status wrapper) and calls requireRole(, requireUser( or requireDevice( (the guarded entry
+//           points), except the routes of S29_EXEMPT, which have no organization to be read-only (a scheduler secret, the creation of the first organization) or are guarded in their own service (the pairing
+//           code). A new write route that skips the entry points fails here; adding to the exemption list needs a coordinator review and an edit of the fixture test.
+//        c) the opt-out entry point requireRoleReadOnlyOk (a request that is let through for a cancelled organization) is named only in auth.ts, the two cancellation routes and the drafts export route.
+//   S30  the audit log is append-only. No code, script or migration updates, upserts, deletes or truncates audit_events, grants UPDATE, DELETE or TRUNCATE on it, or drops or disables its guard trigger.
+//        Tests are not read (the harness itself refuses; a test may try an UPDATE to prove the database says no). The cascade that clears audit_events.org_id when an organization is deleted is the database's own
+//        action and is not a statement in code.
+//   S31  personal data never reaches an audit row, a log line or an error in the M6 files (usage-, audit-, org-cancel-, privacy-, retention- services and stores, lib/domain/caps.ts, the routes of usage, audit,
+//        org/cancel and privacy): the arguments of audit(, record...Audit(, console.*, new Error( / new ApiError( and conflict( / badRequest( / forbidden( name no name, email, headline, link, subject, body or text.
+//        S24 keeps its own list for the reply and companion files; this one is wider on purpose for the new code (ids, fixed words and counts only).
+//   S32  what the privacy code may delete. a) The erase and retention services and their routes (lib/server/privacy-service.ts, lib/server/retention-service.ts, app/api/privacy/**) reach the database only
+//        through a store port: no Supabase import, no .from( .rpc( .delete( call, no "DELETE" method string, no `delete from`. b) Code of the privacy, retention and cancellation files and the M6 migrations
+//        (supabase/migrations/20261218*) never delete from suppression_entries or client_entries (the suppression list and the client list outlive every cleanup; an organization is removed as a whole row and the
+//        database cascade does the rest). A statement that really must carries the comment `-- m6-org-deletion-reviewed` in the same statement and is reviewed by the coordinator.
+const S29_EXEMPT = new Set(["app/api/autopilot/tick/route.ts", "app/api/privacy/retention/route.ts", "app/api/org/route.ts", "app/api/companion/pair/route.ts"]);
+// The ONLY files that may name requireRoleReadOnlyOk (the entry point that does not refuse a cancelled organization): the cancellation routes (they must answer for a cancelled organization) and the export of drafts (exports still work).
+const S29_READ_ONLY_OK = new Set(["lib/server/auth.ts", "app/api/org/cancel/route.ts", "app/api/org/cancel/undo/route.ts", "app/api/drafts/export/route.ts"]);
+const S29_GUARD_ENTRY_FILES = ["lib/server/auth.ts", "lib/server/companion-auth.ts"];
+const S31_FILES = /^(?:lib\/server\/(?:usage|audit|org-cancel|privacy|retention)-[^/]*\.ts|lib\/domain\/caps\.ts|app\/api\/(?:usage|audit|privacy)\/.*route\.ts|app\/api\/org\/cancel\/.*route\.ts)$/;
+const S31_NAMES = ["contact_name", "contactName", "displayName", "display_name", "fullName", "full_name", "email", "emails", "headline", "profile_url", "profileUrl", "subject", "body", "text", "reply_text", "replyText", "snippet", "phone", "markdown"];
+// Words that are also ordinary variable names (a step name, a url helper): flagged only as a property read (`c.name`) or an object key (`{ name: ... }`).
+const S31_PROPERTY_NAMES = ["name", "names", "url", "link", "content"];
+const S32_SERVICE_FILES = /^(?:lib\/server\/privacy-service\.ts|lib\/server\/retention-service\.ts|app\/api\/privacy\/.*route\.ts)$/;
+const S32_DELETE_WATCH_FILES = /^(?:lib\/server\/(?:privacy|retention|org-cancel)-[^/]*\.ts|app\/api\/privacy\/.*route\.ts|supabase\/migrations\/20261218[^/]*\.sql)$/;
+{
+  const seen = new Set();
+  const flag = (rule, f, detail, text, idx) => {
+    const key = `${rule}|${rel(f)}|${detail}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    add(rule, f, text === undefined ? detail : `${detail} (line ${lineOf(text, idx)})`);
+  };
+  const isTestPath = (r) => r.startsWith("tests/") || /\.test\.[cm]?[jt]sx?$/.test(r);
+  const productCode = allCodeFiles.filter((f) => !isTestPath(rel(f)) && !inCompanion(rel(f))).map((f) => {
+    const analysis = analyzeSource(readFileSync(f, "utf8"));
+    return { f, r: rel(f), text: analysis.text, specs: importSpecifiers(analysis) };
+  });
+  const bareOf = (t) => t.replace(/\.(?:[cm]?[jt]sx?)$/, "").replace(/\/index$/, "");
+
+  // ---- S29: the read-only guard ----
+  if (files.some((f) => rel(f) === "lib/contracts/governance.ts")) {
+    const byPath = new Map(productCode.map((x) => [x.r, x]));
+    const hasWord = (x) => /\bORG_READ_ONLY\b/.test(x.text);
+    for (const entryPath of S29_GUARD_ENTRY_FILES) {
+      const entry = byPath.get(entryPath);
+      if (!entry) continue; // a project without this entry point has nothing to guard there
+      const importsGuard = entry.specs.some((t) => {
+        const target = specifierTarget(entry.f, t.value);
+        if (target === null || !/^lib\/server\//.test(target)) return false;
+        const hit = [...byPath.keys()].find((k) => bareOf(k) === bareOf(target));
+        return hit !== undefined && hasWord(byPath.get(hit));
+      });
+      if (!hasWord(entry) && !importsGuard) flag("S29 read-only guard at the entry point", entry.f, `${entryPath} does not reach the error ORG_READ_ONLY (the word is not in the file, nor in a lib/server file it imports): a cancelled organization must be refused at the one place every write passes, not route by route`);
+    }
+    for (const { f, r, text } of productCode) {
+      if (!/^app\/api\/.*\/route\.ts$/.test(r) || S29_EXEMPT.has(r)) continue;
+      for (const m of text.matchAll(/\bexport\s+(?:async\s+function|const|function)\s+(POST|PUT|PATCH|DELETE)\b\s*(=\s*)?([\s\S]{0,40})/g)) {
+        const wrapped = m[2] ? /^handle\s*\(/.test(m[3].trimStart()) : false;
+        if (!wrapped) flag("S29 write routes use handle(", f, `the ${m[1]} handler is not written as \`export const ${m[1]} = handle(...)\`: the one wrapper keeps the error codes (including ORG_READ_ONLY and CAP_REACHED) the same on every route`, text, m.index);
+      }
+      if (/\bexport\s+(?:async\s+function|const|function)\s+(?:POST|PUT|PATCH|DELETE)\b/.test(text) && !/(?<![\w$.])(?:requireRole|requireRoleReadOnlyOk|requireUser|requireDevice)\s*\(/.test(text)) {
+        flag("S29 write routes use a guarded entry point", f, "a write handler calls none of requireRole(, requireUser( or requireDevice(: every write goes through an entry point that knows the organization (and so whether it is cancelled). A route with no organization is listed in S29_EXEMPT after a review");
+      }
+    }
+  }
+
+  for (const { f, r, text } of productCode) {
+    if (S29_READ_ONLY_OK.has(r) || r.startsWith("lib/ui/mocks/")) continue;
+    const m = /(?<![\w$])requireRoleReadOnlyOk(?![\w$])/.exec(text);
+    if (m) flag("S29 read-only opt-out only in the reviewed routes", f, "names requireRoleReadOnlyOk, the entry point that lets a write pass for a cancelled organization: only auth.ts, the two cancellation routes and the drafts export may (a coordinator review adds a file here and in the fixture test)", text, m.index);
+  }
+
+  // ---- S30: the audit log is append-only ----
+  const AUDIT_SQL = /\b(?:update\s+(?:only\s+)?(?:public\s*\.\s*)?"?audit_events\b|delete\s+from\s+(?:only\s+)?(?:public\s*\.\s*)?"?audit_events\b|truncate\s+(?:table\s+)?(?:only\s+)?(?:public\s*\.\s*)?"?audit_events\b)/i;
+  const S30_RULE = "S30 audit log is append-only";
+  for (const { f, r, text } of productCode) {
+    if (r.startsWith("scripts/safety-scan/") || !/audit_events/.test(text)) continue;
+    const sql = AUDIT_SQL.exec(text);
+    if (sql) flag(S30_RULE, f, "a statement updates, deletes from or truncates audit_events: the audit log is only ever added to", text, sql.index);
+    for (const m of text.matchAll(/audit_events/g)) {
+      const after = text.slice(m.index, Math.min(text.length, m.index + 360));
+      const stop = after.indexOf(";");
+      const chain = stop === -1 ? after : after.slice(0, stop);
+      if (/\.\s*(?:update|delete|upsert)\s*\(/.test(chain)) flag(S30_RULE, f, "a call chain on audit_events ends in update(, delete( or upsert(: the audit log is only ever added to", text, m.index);
+      const before = text.slice(Math.max(0, m.index - 80), m.index);
+      if (/["'`](?:PATCH|DELETE|PUT)["'`]\s*,\s*["'`]?\/?\s*$/.test(before)) flag(S30_RULE, f, "a PATCH, PUT or DELETE request names audit_events: the audit log is only ever added to", text, m.index);
+    }
+  }
+  for (const f of migrationFiles) {
+    const sql = stripSqlComments(readFileSync(f, "utf8"));
+    if (!/audit_events/i.test(sql)) continue;
+    const hit = AUDIT_SQL.exec(sql);
+    if (hit) flag(S30_RULE, f, "a statement updates, deletes from or truncates audit_events: the audit log is only ever added to", sql, hit.index);
+    for (const chunk of sql.split(";")) {
+      const stmt = chunk.replace(/\s+/g, " ").trim();
+      if (!/audit_events/i.test(stmt)) continue;
+      if (/^grant\b/i.test(stmt) && /\b(?:update|delete|truncate|all)\b/i.test(stmt.replace(/\bon\b.*$/i, ""))) flag(S30_RULE, f, "a grant gives UPDATE, DELETE, TRUNCATE or ALL on audit_events to a role: the audit log is insert and read only for every role");
+      if (/\bdisable\s+trigger\b/i.test(stmt) || (/^drop\s+trigger\b/i.test(stmt) && !/create\s+(?:or\s+replace\s+)?trigger\b[^;]*\bon\s+(?:public\s*\.\s*)?"?audit_events\b/i.test(sql))) flag(S30_RULE, f, "the guard trigger of audit_events is dropped (and not created again in the same file) or disabled: the database must keep refusing UPDATE and DELETE");
+    }
+  }
+
+  // ---- S31: personal data in the M6 files ----
+  const S31_SINKS = [
+    /(?<![\w$])(?:[\w$]+\s*\.\s*)*(?:audit|record[\w$]*Audit|audit[A-Z][\w$]*)\s*\(/g,
+    /(?<![\w$.])console\s*\.\s*(?:log|info|warn|error|debug|trace)\s*\(/g,
+    /(?<![\w$])new\s+(?:Api|Type|Range)?Error\s*\(/g,
+    /(?<![\w$.])(?:conflict|badRequest|validationFailed|forbidden)\s*\(/g,
+  ];
+  // the code of an argument list: quoted words are dropped, the code inside a ${...} of a template literal is kept
+  const codeOf31 = (src) => withoutStrings(src.replace(/`(?:\\.|[^`\\])*`/g, (t) => [...t.matchAll(/\$\{([^}]*)\}/g)].map((x) => " (" + x[1] + ") ").join("")));
+  const s31Re = new RegExp(`(?<![\\w$])(${S31_NAMES.join("|")})(?![\\w$])`, "g");
+  const s31PropRe = new RegExp(`(?:\\.\\s*(${S31_PROPERTY_NAMES.join("|")})(?![\\w$])|(?<![\\w$.])(${S31_PROPERTY_NAMES.join("|")})\\s*:(?!:))`, "g");
+  for (const { f, r, text } of productCode) {
+    if (!S31_FILES.test(r)) continue;
+    for (const sink of S31_SINKS) {
+      for (const m of text.matchAll(sink)) {
+        if (/(?<![\w$])function\s*\*?\s*$/.test(text.slice(Math.max(0, m.index - 24), m.index))) continue; // a declaration, not a call
+        const args = codeOf31(callArgs(text, m.index + m[0].length - 1));
+        const names = new Set();
+        for (const n of args.matchAll(s31Re)) {
+          if (/^\s*\??\.\s*length(?![\w$])/.test(args.slice(n.index + n[0].length))) continue; // a count
+          names.add(n[1]);
+        }
+        for (const n of args.matchAll(s31PropRe)) names.add(n[1] ?? n[2]);
+        if (names.size) flag("S31 no personal data in an audit row, a log line or an error (M6)", f, `the arguments of ${m[0].replace(/\s*\($/, "").trim()}( name ${[...names].join(", ")}: the M6 code writes ids, fixed words and counts only (never a name, address, headline, link, subject or text)`, text, m.index);
+      }
+    }
+  }
+
+  // ---- S32: what the privacy code may delete ----
+  for (const { f, r, text, specs } of productCode) {
+    if (!S32_SERVICE_FILES.test(r)) continue;
+    const rule = "S32 erase and retention reach the database only through a store";
+    for (const t of specs) {
+      if (/^@supabase\//.test(t.value) || /supabase-(?:store|client|admin)|\/supabase\/(?:server|admin|client)/.test(t.value)) flag(rule, f, `imports "${t.value}": the erase and retention services and their routes call a store port; only the store files talk to the database`, text, t.index);
+    }
+    const call = /(?<!\bArray)\.\s*(?:from|rpc|delete)\s*\(/.exec(text) ?? /["'`]DELETE["'`]/.exec(text) ?? /delete\s+from\b/i.exec(text);
+    if (call) flag(rule, f, "calls .from(, .rpc( or .delete(, or names the DELETE method or `delete from`: deletion goes through a store port so it can be bounded, tested with the Fake store and read in one place", text, call.index);
+  }
+  for (const { f, r, text } of productCode) {
+    if (!S32_DELETE_WATCH_FILES.test(r)) continue;
+    for (const m of text.matchAll(/(?:suppression_entries|client_entries)/g)) {
+      const after = text.slice(m.index, Math.min(text.length, m.index + 300));
+      const stop = after.indexOf(";");
+      if (/\.\s*delete\s*\(/.test(stop === -1 ? after : after.slice(0, stop)) || /delete\s+from\s+(?:public\s*\.\s*)?"?(?:suppression_entries|client_entries)/i.test(text.slice(Math.max(0, m.index - 40), m.index + 40))) {
+        flag("S32 suppression and client lists are never deleted by cleanup", f, "deletes from the suppression list or the client list: both outlive every cleanup (an organization is removed as one row and the cascade does the rest)", text, m.index);
+      }
+    }
+  }
+  for (const f of migrationFiles) {
+    if (!S32_DELETE_WATCH_FILES.test(rel(f))) continue;
+    const raw = readFileSync(f, "utf8");
+    for (const chunk of raw.split(";")) {
+      const stmt = stripSqlComments(chunk).replace(/\s+/g, " ").trim();
+      if (!/delete\s+from\s+(?:only\s+)?(?:public\s*\.\s*)?"?(?:suppression_entries|client_entries)\b/i.test(stmt)) continue;
+      if (/--\s*m6-org-deletion-reviewed\b/.test(chunk)) continue;
+      flag("S32 suppression and client lists are never deleted by cleanup", f, "an M6 migration deletes from the suppression list or the client list without the reviewed marker `-- m6-org-deletion-reviewed`: both outlive every cleanup");
+    }
+  }
+}
+
 if (violations.length) {
   console.error(`Safety scan FAILED: ${violations.length} violation(s)`);
   for (const v of violations) console.error(`  [${v.rule}] ${v.file}: ${v.detail}`);
   process.exit(1);
 }
 console.log(`Safety scan passed: ${files.length} files checked against rules S1–S14, S18–S20, S21, S22, S23 and S24–S28.`);
+console.log(`Milestone 6 rules S29–S32 (read-only guard, append-only audit log, no personal data in M6 code, what the privacy code may delete) also passed.`);

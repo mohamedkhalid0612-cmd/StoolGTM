@@ -62,7 +62,7 @@ describe("CR-015 phase D migrations: the files", () => {
     ]);
     // the guard has to come after the columns it reads, and nothing sorts between this phase's two files
     // (a later phase's files sort after this phase's: CR-016 phase E1 is 20261215150000 and 20261215170000, and CR-018 phase F1 is 20261216030000 and 20261216040000, so they are left out of this list)
-    expect(migrations.map((m) => m.name).filter((n) => n > BE_FILE && !/_cr016_|_cr018_/.test(n))).toEqual([SEC_FILE]);
+    expect(migrations.map((m) => m.name).filter((n) => n > BE_FILE && !/_cr016_|_cr018_|_m6_/.test(n))).toEqual([SEC_FILE]);
   });
 
   it("nothing existing was edited: no older migration mentions the new columns or the new key, and the applied function still has its own definition", () => {

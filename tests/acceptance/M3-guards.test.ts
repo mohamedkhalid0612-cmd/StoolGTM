@@ -112,7 +112,7 @@ describe.skipIf(!!skip)("M3 cap and roles (live)", () => {
   afterAll(async () => { await h?.cleanup(); }, 120_000);
 
   it("M3 cap: with the monthly cap reached, a start is 409 and the company is CAP_REACHED", async () => {
-    expectApiError(await startResearch(ws.admin, capped), 409, "CONFLICT");
+    expectApiError(await startResearch(ws.admin, capped), 409, "CAP_REACHED");
     expect(await dbCompanyStatus(h, ws.org.id, capped)).toBe("CAP_REACHED");
   });
 

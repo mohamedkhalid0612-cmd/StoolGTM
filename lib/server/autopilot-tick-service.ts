@@ -38,10 +38,9 @@ import {
 import { SEARCH_TIMEOUT_MS, isStale, toConfirm } from "@/lib/domain/discovery";
 import { answerProblem } from "@/lib/domain/answer-rules";
 import { isConsentRequired, messageOf, type DraftRow } from "@/lib/domain/draft-facts";
-import { AUTOPILOT_MONTHLY_DRAFTS, isStillWaitingForScore, shouldRewrite } from "@/lib/domain/draft-gate";
+import { isStillWaitingForScore, shouldRewrite } from "@/lib/domain/draft-gate";
 import { sentDaysAgo } from "@/lib/domain/followup";
 import { cleanReadForFollowUp } from "@/lib/domain/reply-schedule";
-import { usagePeriod } from "@/lib/domain/run";
 import { autopilotAuditStore, autopilotContext, runAsAutopilot, type AutopilotContext } from "./actor";
 import { runAnswerStep } from "./autopilot-answer-step";
 import { assessDraft, kindOfDraft, loadOrgFacts, type OrgFacts } from "./autopilot-gate";
@@ -51,6 +50,7 @@ import type { AutopilotStepEnv } from "./autopilot-step-env";
 import { auditAutopilot, cancelAutopilotTasks, contactForDraft, isExpectedRefusal, kindOf, linkedinAndDay } from "./autopilot-core";
 import { AUTOPILOT_NO_LIMIT, type AutopilotDecisionRow, type AutopilotSettingsRow } from "./autopilot-store";
 import { getDeps } from "./deps";
+import { askerOf, hasRoomFor } from "./usage-service";
 import { confirmDiscovery, startDiscovery } from "./discovery-service";
 import { searchForRun } from "./discovery-seam";
 import { writeFirstDraft } from "./draft-service";
@@ -61,7 +61,9 @@ import { requestFollowUpRow } from "./followup-service";
 import { linkedinNow } from "./linkedin-clock";
 import { queueTask } from "./linkedin-queue-service";
 import { requireSelectedOffer } from "./offers-service";
+import { runRetentionFromTick } from "./retention-service";
 import { getPersonaScoreView, requestPersonaScore } from "./persona-service";
+import { isOrgCancelled } from "./read-only-guard";
 import { startResearch } from "./research-service";
 import type { Store } from "./store";
 
@@ -321,7 +323,7 @@ async function stepResearch(r: OrgRun): Promise<void> {
  * exists is never held because the month is full).
  */
 const spendDraftPlace = (r: OrgRun, metric: "drafts_written" | "follow_ups_requested", cap: number) => async (): Promise<boolean> => {
-  if ((await r.store.getUsage(r.ctx.org.id, usagePeriod(r.at), "drafts")) >= AUTOPILOT_MONTHLY_DRAFTS) return false;
+  if (!(await hasRoomFor(r.store, askerOf(r.ctx), "drafts", { at: r.at }))) return false; // M6: the same cap helper a person's request uses; one audit row a day, no error, the rest waits
   return take(r, metric, cap);
 };
 
@@ -543,6 +545,17 @@ async function tickOrg(store: Store, org: { id: string; name: string }, deadline
     return null;
   }
   if (!claimed) return null; // another tick holds it, or it was switched off or paused a moment ago
+  // M6: a cancelled organization is read-only; cancelling also pauses Autopilot, and this check stops a tick that was already past the claim (or a pause that did not finish).
+  try {
+    if (await isOrgCancelled(store, org.id)) {
+      await store.releaseAutopilotTick(org.id, at.toISOString(), owner);
+      return null;
+    }
+  } catch (e) {
+    console.warn(`Autopilot: an organization's cancellation could not be checked (${kindOf(e)}).`);
+    await store.releaseAutopilotTick(org.id, at.toISOString(), owner).catch(() => undefined);
+    return null;
+  }
   try {
     return await runAsAutopilot(async () => {
       const settings = await store.getAutopilotSettings(org.id);
@@ -634,6 +647,9 @@ export async function runAutopilotTick(orgId?: string): Promise<AutopilotTickRes
   } catch (e) {
     console.warn(`Autopilot: the tick could not remove expired reply texts (${kindOf(e)}).`);
   }
+  // Milestone 6 privacy: the retention job (old findings, drafts, logs, finished tasks, unused contacts, and the cancelled organizations whose time is up). Bounded (one batch per step), at most once an hour
+  // for this process, only for the run over every organization (a run for one organization, from the companion's claim, skips it), and a failure is logged by kind and never stops the run.
+  if (orgId === undefined) await runRetentionFromTick(store, linkedinNow());
   for (const org of orgs) {
     if (wallClock() >= deadline) break; // the run's time budget is used up: the organizations not reached are first in line next time (oldest last tick first)
     const counts = await tickOrg(store, org, deadline);

@@ -80,6 +80,7 @@ import { clearsFollowUp, draftOutreachOf, type OutreachRow } from "@/lib/domain/
 import { uid, type ActingContext } from "./actor";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
+import { askerOf, requireRoom } from "./usage-service";
 import { logEvent, queueRoot, readResult, readTask, rejectResult, updateTask, type DraftTaskContext } from "./dev-ai-queue";
 import { resolveDraftAi, type DraftAi } from "./draft-ai";
 import { citableFacts, DraftShapeError, parseDraftAnswer } from "./draft-seam";
@@ -103,7 +104,7 @@ let nowOverride: (() => Date) | null = null;
 export function setDraftClock(fn: (() => Date) | null): void {
   nowOverride = fn;
 }
-const now = (): Date => (nowOverride ? nowOverride() : new Date());
+export const now = (): Date => (nowOverride ? nowOverride() : new Date());
 /** The server's day (UTC), as YYYY-MM-DD, from the same clock (`setDraftClock`): the follow-up service (followup-service.ts) uses it too. */
 export const today = (): string => now().toISOString().slice(0, 10);
 
@@ -348,7 +349,7 @@ export async function saveWritten(ctx: ActingContext, store: Store, m: Material,
     requested_by: uid(ctx),
   });
   if (!saved.ok) throw conflict("Another draft for this company was written at the same moment. Open the newest version.");
-  // The month's draft count (usage_counters 'drafts', CR-018): every saved version counts, whoever asked. Only the Autopilot refuses at the monthly limit (autopilot-tick-service.ts); a person is not blocked by it.
+  // The month's draft count (usage_counters 'drafts', CR-018): every saved version counts, whoever asked. The limit is checked when a new draft is ASKED for (requireRoom / the Autopilot's place), never here, so a draft already started is saved.
   try {
     await store.incrementUsage(ctx.org.id, usagePeriod(now()), "drafts");
   } catch {
@@ -408,7 +409,11 @@ async function requestDraftRow(ctx: ActingContext, store: Store, companyId: stri
   const m = await gatherMaterial(ctx, store, company, readerFeedback);
   // Eligibility passed. From here on the AI is asked; before this point nothing was written and nothing was asked of it. The Autopilot spends one of its daily places exactly here (`beforeAsk`),
   // so a company that cannot be written for (too few facts, blocked) costs it nothing and never holds up the next one.
-  if (beforeAsk && !(await beforeAsk())) return { declined: true };
+  if (beforeAsk) {
+    if (!(await beforeAsk())) return { declined: true };
+  } else {
+    await requireRoom(store, askerOf(ctx), "drafts", { at: now() }); // M6 (FR-CAP-2): a person's new draft is refused at the month's limit (CAP_REACHED); work already started finishes
+  }
   const ai = resolveDraftAi({ orgId: ctx.org.id, userId: uid(ctx) ?? "automatic", companyId: company.id, companyDomain: company.domain, icpVersion: m.selected.icp_version, runId: m.runId, today: today() });
   await audit(ctx, store, "DRAFT_REQUESTED", { type: "company", id: company.id }, {
     company_id: company.id,

@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { Ban, BookOpenCheck, Bot, Pencil, Plus, Search, Send, Trash2 } from "lucide-react";
 import { ContactInput, LINKEDIN_CONNECTION_BUSY_MESSAGE, LINKEDIN_CONTACT_LIMIT_MESSAGE, LINKEDIN_PROFILE_URL_MESSAGE, type ContactView, type TaskView } from "@/lib/contracts/linkedin";
 import { ApiClientError } from "@/lib/ui/api";
+import { canErase } from "@/lib/ui/governance";
 import { linkedinApi } from "@/lib/ui/api-linkedin";
 import {
   activeTaskOf,
@@ -30,6 +31,7 @@ import {
 import { can } from "@/lib/ui/permissions";
 import { Banner } from "@/components/companies/Banner";
 import { Btn } from "@/components/companies/Btn";
+import { EraseContactButton } from "@/components/cancel/EraseContact";
 import { useSession } from "@/components/shell/SessionProvider";
 import { BentoCard } from "@/components/ui/bento/BentoCard";
 import { BentoSkeleton } from "@/components/ui/BentoSkeleton";
@@ -193,6 +195,7 @@ export function ContactRow({
   queueReasonId,
   now,
   onChanged,
+  eraseCompany,
 }: {
   contact: ContactView;
   task: TaskView | null;
@@ -202,6 +205,8 @@ export function ContactRow({
   queueReasonId?: string;
   now: Date;
   onChanged: () => Promise<void>;
+  /** M6: set only for an Admin: the company the Erase dialog names (never the person). Without it no Erase button is drawn; the server checks the role again. */
+  eraseCompany?: string | null;
 }) {
   const idBase = useId();
   const [editing, setEditing] = useState(false);
@@ -399,6 +404,7 @@ export function ContactRow({
           <Trash2 aria-hidden className="size-4" />
           Remove
         </Btn>
+        {eraseCompany ? <EraseContactButton contactId={contact.id} companyName={eraseCompany} onErased={onChanged} /> : null}
         <PillSelect
           label={`Correct the connection state of ${contact.name}`}
           value=""
@@ -445,6 +451,7 @@ export function ContactList({
   queueReasonId,
   now,
   onChanged,
+  eraseCompany,
 }: {
   contacts: readonly ContactView[];
   tasks: readonly TaskView[];
@@ -452,12 +459,13 @@ export function ContactList({
   queueReasonId?: string;
   now: Date;
   onChanged: () => Promise<void>;
+  eraseCompany?: string | null;
 }) {
   if (contacts.length === 0) return <p className="m-0 text-sm leading-[1.55] text-ink">No contact is saved for this company yet. Add the person you want to reach on LinkedIn below.</p>;
   return (
     <ul aria-label="Saved LinkedIn contacts" className="m-0 flex list-none flex-col gap-3 p-0">
       {contacts.map((c) => (
-        <ContactRow key={c.id} contact={c} task={activeTaskOf(c.id, tasks)} queueReason={queueReason} queueReasonId={queueReasonId} now={now} onChanged={onChanged} />
+        <ContactRow key={c.id} contact={c} task={activeTaskOf(c.id, tasks)} queueReason={queueReason} queueReasonId={queueReasonId} now={now} onChanged={onChanged} eraseCompany={eraseCompany} />
       ))}
     </ul>
   );
@@ -520,7 +528,9 @@ export function FindPeopleControl({ companyId, reason, reasonId, task, onQueued 
   );
 }
 
-function ContactsLoaded({ companyId, companyStatus }: { companyId: string; companyStatus: string | null }) {
+function ContactsLoaded({ companyId, companyStatus, companyName }: { companyId: string; companyStatus: string | null; companyName: string | null }) {
+  const { me } = useSession();
+  const eraseCompany = canErase(me?.roles) ? companyName : null;
   const model = useCompanyLinkedin(companyId, true);
   const [now] = useState(() => new Date());
 
@@ -557,7 +567,7 @@ function ContactsLoaded({ companyId, companyStatus }: { companyId: string; compa
             task={model.tasks.find((t) => t.kind === "FIND_CONTACTS" && isActiveTask(t)) ?? null}
             onQueued={model.reload}
           />
-          <ContactList contacts={model.contacts ?? []} tasks={model.tasks} queueReason={queueReason} queueReasonId={queueReason ? QUEUE_REASON_ID : undefined} now={now} onChanged={model.reload} />
+          <ContactList contacts={model.contacts ?? []} tasks={model.tasks} queueReason={queueReason} queueReasonId={queueReason ? QUEUE_REASON_ID : undefined} now={now} onChanged={model.reload} eraseCompany={eraseCompany} />
           <AddContactForm companyId={companyId} full={(model.contacts?.length ?? 0) >= model.max} onAdded={model.reload} />
         </>
       )}
@@ -570,8 +580,8 @@ function ContactsLoaded({ companyId, companyStatus }: { companyId: string; compa
  * the state, a form to add a contact (a name and a pasted link), and (CR-018) "Find people" for the company and "Check for replies" on each contact, with a badge for a contact the companion found
  * and a "Do not contact" tag. Reviewer and Admin only: a Researcher sees one plain note and nothing is requested for them.
  */
-export function LinkedinContactsCard({ companyId, companyStatus }: { companyId: string; companyStatus: string | null }) {
+export function LinkedinContactsCard({ companyId, companyStatus, companyName = null }: { companyId: string; companyStatus: string | null; companyName?: string | null }) {
   const { me } = useSession();
   if (!can(me?.roles, "review")) return <ContactsForReviewersCard />;
-  return <ContactsLoaded companyId={companyId} companyStatus={companyStatus} />;
+  return <ContactsLoaded companyId={companyId} companyStatus={companyStatus} companyName={companyName} />;
 }
