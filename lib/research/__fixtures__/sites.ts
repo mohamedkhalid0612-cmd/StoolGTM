@@ -118,6 +118,16 @@ export const HALF_BLOCKED: FixtureSite = {
   },
 };
 
+/** A good home page and a good /about, and an optional /jobs page that leads to a job board on another site (Bayzat, 2026-12-17). */
+export const JOBS_ELSEWHERE: FixtureSite = {
+  domain: "jobsaway.example",
+  pages: {
+    "/": { markdown: "# Jobs Away\nWe build boats. Founded in 1999." },
+    "/about": { markdown: "# About\nWe build boats in Hull." },
+    "/jobs": { markdown: "# Jobs", finalUrl: "https://jobs.board.example/jobsaway" },
+  },
+};
+
 /** Readable pages that say nothing checkable. */
 export const NOTHING_USEFUL: FixtureSite = {
   domain: "nothing.example",

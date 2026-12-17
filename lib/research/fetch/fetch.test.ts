@@ -110,6 +110,8 @@ describe("blocks => RESTRICTED, no retry, no escalation (FR-RES-4)", () => {
   it("long ordinary pages mentioning 'sign in' are not a login wall", () => {
     expect(detectBlockedContent(`Welcome. ${"We build great things. ".repeat(100)} Customers can sign in to continue.`)).toBe(false);
     expect(detectBlockedContent("Please verify you are human")).toBe(true);
+    expect(detectBlockedContent("Please complete the CAPTCHA to continue")).toBe(true);
+    expect(detectBlockedContent("Contact us. This site is protected by reCAPTCHA and the Google Privacy Policy and Terms of Service apply.")).toBe(false);
     expect(detectBlockedContent("")).toBe(false);
   });
 });

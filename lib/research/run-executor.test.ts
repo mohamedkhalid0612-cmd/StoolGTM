@@ -303,10 +303,10 @@ describe("NFR-REL-2 and NFR-REL-3: temporary problems", () => {
 });
 
 describe("partial site problems", () => {
-  it("a later page blocked after the home page was read: RESTRICTED, stopped", async () => {
+  it("a later page blocked after the home page was read: not RESTRICTED (the pages read count), reading stopped", async () => {
     const f = fakeStore({ domain: "halfblocked.example" });
     await executeRun("run-1", f.store, deps().d);
-    expect(f.finished[0].status).toBe("RESTRICTED");
+    expect(f.finished[0].status).not.toBe("RESTRICTED");
   });
 
   it("a site with no readable pages ends NO_EVIDENCE with a plain message", async () => {

@@ -68,7 +68,10 @@ export function assertBasicProxy(endpoint: string, body: { proxy?: unknown }): v
 }
 
 const BLOCK_PATTERNS: RegExp[] = [
-  /captcha/i,
+  // A page that only MENTIONS a captcha ("protected by reCAPTCHA" in the footer of a short contact page) is not a wall: only wording of a challenge counts (owner decision 2026-12-17: a wrong "restricted" mark is serious).
+  /(complete|solve|pass|finish) (the |this |a )?captcha/i,
+  /captcha (challenge|verification|required|check)/i,
+  /(verify|prove) (that )?you(\u2019|')?re (a )?human/i,
   /verify (that )?you are (a )?human/i,
   /are you a robot/i,
   /checking your browser/i,

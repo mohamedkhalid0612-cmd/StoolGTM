@@ -10,6 +10,7 @@ import {
   FLAKY,
   FORBIDDEN,
   HALF_BLOCKED,
+  JOBS_ELSEWHERE,
   INJECTION,
   LOGIN_WALL,
   NO_CRAWL,
@@ -341,7 +342,22 @@ describe("site outcomes", () => {
     expect(r.extractor.calls.some((c) => c.pageUrl === "https://flaky.example/")).toBe(true);
   });
 
-  it("restricted on a later page: stops, status RESTRICTED, earlier findings are kept", async () => {
+  it("an optional page that leads to another site is skipped: the run is NOT restricted and keeps the findings of the pages it read (Bayzat /jobs)", async () => {
+    const r = rig([JOBS_ELSEWHERE], {
+      "https://jobsaway.example/": {
+        findings: [{ claim: "Founded in 1999", field: "founded_year", snippet: "We build boats. Founded in 1999." }],
+        hypotheses: [],
+        injection_suspected: false,
+      },
+    });
+    const { output } = await run(r, JOBS_ELSEWHERE);
+    expect(output.status).not.toBe("RESTRICTED");
+    expect(output.findings).toHaveLength(1);
+    expect(output.warnings.map((w) => w.code)).toContain("DOMAIN_REDIRECT"); // the redirect is still reported
+    expect(r.scrape.calls.some((c) => String(c).includes("jobs.board.example"))).toBe(false); // and never followed
+  });
+
+  it("a site that blocks ONE page after good pages was read is not restricted: reading stops there, the company keeps what the pages gave (Zoho /news 403)", async () => {
     const r = rig([HALF_BLOCKED], {
       "https://halfblocked.example/": {
         findings: [{ claim: "Founded in 1999", field: "founded_year", snippet: "We build boats. Founded in 1999." }],
@@ -349,8 +365,10 @@ describe("site outcomes", () => {
         injection_suspected: false,
       },
     });
-    const { output } = await run(r, HALF_BLOCKED);
-    expect(output.status).toBe("RESTRICTED");
+    const { output, retryable } = await run(r, HALF_BLOCKED);
+    expect(output.status).not.toBe("RESTRICTED");
+    expect(retryable).toBe(false);
+    expect(output.warnings.map((w) => w.code)).toContain("SITE_INACCESSIBLE"); // the person is still told that a page said no
     expect(output.findings).toHaveLength(1);
     expect(output.findings[0].label).toBe("VERIFIED_SOURCE");
   });
@@ -889,11 +907,12 @@ describe("CR-013 llms fallback: T3, reading stopped partway", () => {
     expect(sourcesOf(output)).toEqual(["https://acme.example/", "https://acme.example/llms.txt"]);
   });
 
-  it("the file gives no usable fact: the run stays RESTRICTED as before, nothing is invented", async () => {
+  it("the file gives no usable fact: the run keeps what its pages gave (no longer a restricted mark, 2026-12-17), nothing is invented", async () => {
     const r = rig([partial], { "https://acme.example/": proposal(INDUSTRY) });
     serveLlms(r, { "/llms.txt": LLMS_TXT });
     const { output } = await run(r, partial);
-    expect(output.status).toBe("RESTRICTED");
+    expect(output.status).not.toBe("RESTRICTED");
+    expect(output.findings.every((f) => !(f.source_url ?? "").includes("llms"))).toBe(true);
   });
 
   it("repeated failed reads after some pages were read start it too (the pages read are kept, the files add facts)", async () => {

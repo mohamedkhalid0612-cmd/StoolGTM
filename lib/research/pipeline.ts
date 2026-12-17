@@ -381,8 +381,15 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
           case "RESTRICTED":
             emit({ step: "fetch", outcome: "stopped", ...base, code: "RESTRICTED", event: "SITE_INACCESSIBLE", httpStatus: e.details.status, ms: took(), retries: e.details.retries ?? 0 });
             addWarning({ code: "SITE_INACCESSIBLE", url });
-            blockedCode = "RESTRICTED";
-            stop = { status: "RESTRICTED", retryable: false };
+            if (pagesRead === 0) {
+              // The site said no before a single page of it was read: that is what RESTRICTED means (the llms.txt fallback below may still help).
+              blockedCode = "RESTRICTED";
+              stop = { status: "RESTRICTED", retryable: false };
+            } else {
+              // A site that said no to ONE page after pages were read is not "restricted": we stop reading it (never retry, never push on: the block is respected), but the company keeps the result its
+              // pages gave (owner decision 2026-12-17, Zoho: /news was 403 after four good pages and the company got a restricted mark). The warning still tells the person.
+              stop = { status: "RESEARCHED", retryable: false };
+            }
             break;
           case "DOMAIN_REDIRECT":
             emit({
@@ -397,7 +404,9 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
               redirectHost: e.details.finalUrl ? hostOnly(e.details.finalUrl) : undefined,
             });
             addWarning({ code: "DOMAIN_REDIRECT", url });
-            stop = { status: "RESTRICTED", retryable: false };
+            // The redirect is never followed. When it is the FIRST page (the company's own domain leads to another site: AC13, parking pages) the run ends RESTRICTED. When pages of the company's own
+            // site were already read, one OPTIONAL page that leads elsewhere (a /jobs page on a job board) is only skipped: the run goes on with what it has (owner decision 2026-12-17, Bayzat: /jobs went to a job board and a run with three good pages ended "restricted").
+            if (pagesRead === 0) stop = { status: "RESTRICTED", retryable: false };
             break;
           case "FETCH_FAILED":
             fetchFailures += 1;
