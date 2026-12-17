@@ -1054,7 +1054,7 @@ describe.skipIf(!!skipCatalog)("CR-016 phase E1: the catalog says what the migra
       companion_pairings: ["SELECT", "INSERT", "UPDATE", "DELETE"],
       companion_pairing_failures: ["SELECT", "INSERT", "DELETE"],
       linkedin_settings: ["SELECT", "INSERT", "UPDATE"],
-      linkedin_tasks: ["SELECT", "INSERT", "UPDATE"],
+      linkedin_tasks: ["SELECT", "INSERT", "UPDATE", "DELETE"], // DELETE: M6 retention (20261218030000)
     };
     for (const r of rows) {
       expect(r.anon, `anon ${r.priv} on ${r.t}`).toBe(false);

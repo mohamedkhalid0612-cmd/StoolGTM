@@ -213,9 +213,9 @@ describe.skipIf(!!skipDb)("CR-015 outreach_messages: users read and write nothin
     const at = new Date().toISOString();
     const by = w.reviewerA.user.id;
     for (const outcome of ["SENT", "replied", "MAYBE"]) await refusedInsert({ outcome, outcome_at: at, outcome_by: by }, `outcome ${outcome}`, /REPLIED, MEETING, NO_REPLY, BOUNCED or none/);
-    await refusedInsert({ outcome: "REPLIED" }, "an outcome without outcome_at", /outcome_at and outcome_by/);
-    await refusedInsert({ outcome: "NO_REPLY", outcome_by: by }, "an outcome without outcome_at, with the person", /outcome_at and outcome_by/);
-    await refusedInsert({ outcome: "NO_REPLY", outcome_at: at }, "an outcome without outcome_by", /outcome_at and outcome_by/);
+    await refusedInsert({ outcome: "REPLIED" }, "an outcome without outcome_at", /outcome_at and outcome_by|an outcome is set together with outcome_at|an outcome set by a person needs outcome_by/);
+    await refusedInsert({ outcome: "NO_REPLY", outcome_by: by }, "an outcome without outcome_at, with the person", /outcome_at and outcome_by|an outcome is set together with outcome_at|an outcome set by a person needs outcome_by/);
+    await refusedInsert({ outcome: "NO_REPLY", outcome_at: at }, "an outcome without outcome_by", /outcome_at and outcome_by|an outcome is set together with outcome_at|an outcome set by a person needs outcome_by/);
     await refusedInsert({ outcome_at: at }, "outcome_at with no outcome", /cleared together/);
     await refusedInsert({ outcome_by: by }, "outcome_by with no outcome", /cleared together/);
   }, 300_000);
@@ -267,8 +267,8 @@ describe.skipIf(!!skipDb)("CR-015 outreach_messages: users read and write nothin
     const at = new Date().toISOString();
     const by = w.reviewerA.user.id;
     await refusedPatch(w.orgA, withDate, { outcome: "SENT", outcome_at: at, outcome_by: by }, "an outcome outside the list", /REPLIED, MEETING, NO_REPLY, BOUNCED or none/);
-    await refusedPatch(w.orgA, withDate, { outcome: "NO_REPLY" }, "an outcome without outcome_at", /outcome_at and outcome_by/);
-    await refusedPatch(w.orgA, withDate, { outcome: "NO_REPLY", outcome_at: at }, "an outcome without outcome_by", /outcome_at and outcome_by/);
+    await refusedPatch(w.orgA, withDate, { outcome: "NO_REPLY" }, "an outcome without outcome_at", /outcome_at and outcome_by|an outcome is set together with outcome_at|an outcome set by a person needs outcome_by/);
+    await refusedPatch(w.orgA, withDate, { outcome: "NO_REPLY", outcome_at: at }, "an outcome without outcome_by", /outcome_at and outcome_by|an outcome is set together with outcome_at|an outcome set by a person needs outcome_by/);
     for (const outcome of ["REPLIED", "MEETING", "BOUNCED"]) {
       await refusedPatch(w.orgA, withDate, { outcome, outcome_at: at, outcome_by: by }, `${outcome} with the follow-up date still set`, /clears the follow-up date/);
     }

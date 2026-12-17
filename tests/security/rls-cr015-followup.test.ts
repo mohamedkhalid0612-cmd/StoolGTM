@@ -218,7 +218,7 @@ describe.skipIf(!!skipDb)("CR-015 phase D: drafts with a sequence and a parent: 
     const c = await chain(orgA, reviewerA, { tag: "shape" });
     // the guard runs before the table checks, so its message is what a person sees; the check constraints are proven in the catalog group
     for (const sequence of [3, 4, 0, -1]) {
-      await refusedInsert(followRow(c, { sequence }), `sequence ${sequence}`, new RegExp(`there is no draft sequence ${sequence}: a draft is a first message or a follow-up|drafts_sequence_chk`));
+      await refusedInsert(followRow(c, { sequence }), `sequence ${sequence}`, new RegExp(`there is no draft sequence ${sequence}: a draft is a first message or a follow-up|drafts_sequence_chk|an answer draft needs the reply it answers`)); // a later guard (CR-018) may name its own rule first; the row is refused either way
     }
     await refusedInsert(followRow(c, { sequence: 1, parent_draft_id: c.first, version: 2 }), "a first message that names a parent", /a first message draft has no parent|drafts_follow_up_chk/);
     await refusedInsert(followRow(c, { parent_draft_id: null }), "a follow-up that names no parent", /a follow-up draft needs the first message it follows|drafts_follow_up_chk/);

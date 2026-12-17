@@ -16,7 +16,7 @@
  *      `companion_devices`, `companion_pairings`, `companion_pairing_failures`, `linkedin_settings`, `linkedin_tasks` (one case per table: SELECT, INSERT, UPDATE and DELETE; rows seeded with the secret
  *      key are not visible; the tables are the same after). The E1 file proves this too; it is repeated here because a migration of the bell must not be able to change it, and it is cheap.
  *   C. "the catalog" (optional, SUPABASE_ACCESS_TOKEN, read-only SELECTs on pg_catalog): the function is still SECURITY DEFINER with an empty search_path, language plpgsql, returns trigger, owned by
- *      the owner of the bell tables, NOT executable by anon, authenticated or PUBLIC, defined once; its key pattern lists exactly the contract's twelve kinds and behaves like `NotificationKey`; both
+ *      the owner of the bell tables, NOT executable by anon, authenticated or PUBLIC, defined once; its key pattern lists exactly the contract's kinds and behaves like `NotificationKey`; both
  *      triggers exist on the right tables, enabled, BEFORE INSERT OR UPDATE, FOR EACH ROW, and no other trigger uses the function; the two bell tables keep row security, no policy and their grants.
  *
  * Everything this file makes is a `test_` organization and `qa-...@qa.example` users (the harness removes them); the rows of the six CR-016 tables are counted before and after (a CR-016 run leaves none
@@ -49,6 +49,7 @@ const GUARD_KINDS = [
   "research_finished", "discovery_finished", "discovery_failed", "discovery_confirmed", "import_finished", "import_failed", "hold_placed", "hold_released", "offer_selected",
   "follow_up_due",
   "linkedin_needs_person", "linkedin_connection_accepted",
+  "reply_needs_you", "meeting_booked", // CR-018: 20261217030300_be_cr018_bell_reply_kinds_guard.sql
 ] as const;
 const NEW_KINDS = ["linkedin_needs_person", "linkedin_connection_accepted"] as const;
 /** What the guard says for a key that is not `kind:uuid` with a known kind and a lower-case uuid, for a person who is not an active member, and for a row that moves. */
@@ -448,7 +449,7 @@ describe.skipIf(!!skipCatalog)("CR-016 phase E2: the catalog says what the migra
     expect(pattern, "the key pattern is in the function body").not.toBe("");
     const kinds = /\^\(([^)]+)\)/.exec(pattern)?.[1].split("|") ?? [];
     expect([...kinds].sort(), "the kinds the live function lists are the contract's").toEqual([...NOTIFICATION_KINDS].sort());
-    expect(kinds, "the earlier kinds keep their order and the two new ones are at the end").toEqual([...GUARD_KINDS]);
+    expect(kinds, "the earlier kinds keep their order and the newer ones are at the end").toEqual([...GUARD_KINDS]);
     const re = new RegExp(pattern);
     const u = "0a0a0a0a-0000-4000-8000-000000000001";
     const samples = [...GUARD_KINDS.flatMap((k) => [`${k}:${u}`, ...nearMisses(k, u).map(([, s]) => s)]), ...UNKNOWN_KINDS.map((k) => `${k}:${u}`), "", "x"];

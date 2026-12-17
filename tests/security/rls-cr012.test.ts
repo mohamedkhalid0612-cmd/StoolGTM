@@ -38,8 +38,9 @@ const GUARD_KINDS = [
   "research_finished", "discovery_finished", "discovery_failed", "discovery_confirmed", "import_finished", "import_failed", "hold_placed", "hold_released", "offer_selected",
   "follow_up_due",
   "linkedin_needs_person", "linkedin_connection_accepted",
+  "reply_needs_you", "meeting_booked", // CR-018: 20261217030300_be_cr018_bell_reply_kinds_guard.sql
 ] as const;
-const LATER_KINDS = { follow_up_due: "20261215050000_sec_cr015_bell_follow_up_guard.sql", linkedin_needs_person: "20261216010000_sec_cr016_bell_guard.sql", linkedin_connection_accepted: "20261216010000_sec_cr016_bell_guard.sql" } as const;
+const LATER_KINDS = { follow_up_due: "20261215050000_sec_cr015_bell_follow_up_guard.sql", linkedin_needs_person: "20261216010000_sec_cr016_bell_guard.sql", linkedin_connection_accepted: "20261216010000_sec_cr016_bell_guard.sql", reply_needs_you: "20261217030300_be_cr018_bell_reply_kinds_guard.sql", meeting_booked: "20261217030300_be_cr018_bell_reply_kinds_guard.sql" } as const;
 
 describe.skipIf(!!skip)("CR-012 bell read state: server only, one person in one organization (live)", () => {
   let h: Harness;
