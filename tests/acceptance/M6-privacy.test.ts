@@ -53,7 +53,7 @@ describe.skipIf(!!skip)("M6 privacy: erase one contact, objection, other organiz
   async function makeSubject(w: M5World, tag: string) {
     const company = await newCompany(w, { name: `Priv ${MARK} ${tag} Ltd` });
     const domain = (await h.readAdmin<{ domain_normalized: string }>("companies", `select=domain_normalized&org_id=eq.${w.org.id}&id=eq.${company.id}`))[0]!.domain_normalized;
-    const contact = await seedContact(w, company.id, tag, { name: `Person ${MARK} ${tag}` });
+    const contact = await seedContact(w, company.id, tag, { name: `Person ${MARK} ${tag}`, state: "REQUEST_QUEUED" }); // a connect task needs a queued request on its contact
     const taskId = await seedTask(w, { kind: "CONNECT", companyId: company.id, contactId: contact.id });
     const replyTexts = [`Reply ${MARK} ${tag} one`, `Reply ${MARK} ${tag} two`];
     for (const text of replyTexts) await seedReplyRow(w, { companyId: company.id, contactId: contact.id, text });

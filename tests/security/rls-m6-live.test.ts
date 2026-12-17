@@ -200,10 +200,14 @@ describe.skipIf(!!skipDb)("Milestone 6: cancellation columns, the audit log, usa
     it("the server role may delete a LinkedIn task; anonymous and signed-in people read and write none", async () => {
       const company = await h.seed<{ id: string }>("companies", { org_id: orgA.id, name: "QA M6 RLS Ltd", domain_normalized: `m6rls-${h.runId.replace(/[^a-z0-9]/gi, "").toLowerCase()}.example`, country: "GB", source_of_record: "Own CRM export", collected_on: "2026-10-01", status: "RESEARCHED" });
       const contact = await h.seed<{ id: string }>("outreach_contacts", { org_id: orgA.id, company_id: company.id, name: "QA M6 Person", profile_url: `https://www.linkedin.com/in/m6rls${h.runId.replace(/[^a-z0-9]/gi, "").toLowerCase()}` });
+      // a contact starts as not connected; a connect task needs a queued request on it
+      await h.service("PATCH", `/outreach_contacts?org_id=eq.${orgA.id}&id=eq.${contact.id}`, { connection_state: "REQUEST_QUEUED", connection_changed_at: new Date().toISOString() }, "return=representation");
       const task = await h.seed<{ id: string }>("linkedin_tasks", { org_id: orgA.id, kind: "CONNECT", state: "QUEUED", company_id: company.id, contact_id: contact.id, queued_by: null });
       for (const [who, c] of [["Admin", adminA], ["Reviewer", reviewerA], ["Admin of another organization", adminB], ["anonymous", anon]] as const) {
         const sel = await c.rest("GET", `/linkedin_tasks?select=id&id=eq.${task.id}`);
-        expect(((sel.json as unknown[] | null) ?? []).length, `${who} reads none of linkedin_tasks (HTTP ${sel.status})`).toBe(0);
+        // a refused read (401 or 403: the table has no grant for signed-in roles) is "reads none" too, and stronger than an empty list
+        const seenRows = Array.isArray(sel.json) ? (sel.json as unknown[]).length : 0;
+        expect(seenRows, `${who} reads none of linkedin_tasks (HTTP ${sel.status})`).toBe(0);
         const del = await c.rest("DELETE", `/linkedin_tasks?id=eq.${task.id}`, undefined, "return=representation");
         expect(refusedOrEmpty(del), `${who} deletes nothing (HTTP ${del.status})`).toBe(true);
       }

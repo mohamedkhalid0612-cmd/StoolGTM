@@ -18,6 +18,7 @@ import {
 import { companionStateOf, effectiveSettings, generateDeviceToken, generatePairingCode, hashDeviceToken, hashPairingCode, toDeviceView } from "@/lib/domain/linkedin";
 import type { SessionContext } from "./auth";
 import { pairingInvalid, type DeviceContext } from "./companion-auth";
+import { isOrgCancelled } from "./read-only-guard";
 import { getDeps } from "./deps";
 import { notFound } from "./errors";
 import { auditLinkedin } from "./linkedin-core";
@@ -69,6 +70,11 @@ export async function pairDevice(input: PairRequest): Promise<PairResponse> {
   const token = generateDeviceToken();
   const paired = await store.completePairing({ codeHash: hashPairingCode(input.code), tokenHash: hashDeviceToken(token), label: input.label, at: linkedinNow().toISOString() });
   if (!paired.ok) throw pairingInvalid();
+  // M6: a code made before the organization was cancelled is useless once it is (read-only for 30 days): the device that was just made is revoked at once and the caller gets the same sentence as for a wrong code
+  if (await isOrgCancelled(store, paired.device.org_id)) {
+    await store.revokeDevice(paired.device.org_id, paired.device.id, linkedinNow().toISOString());
+    throw pairingInvalid();
+  }
   await auditLinkedin(store, paired.device.org_id, paired.device.paired_by, "LINKEDIN_DEVICE_PAIRED", { type: "companion_device", id: paired.device.id }, { device_id: paired.device.id });
   return { device_id: paired.device.id, token, api_version: LINKEDIN_API_VERSION };
 }

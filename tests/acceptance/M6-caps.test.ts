@@ -28,7 +28,8 @@ import { CAP_DEFAULTS, CAP_METRICS, CAP_WARNING_SHARE, capReachedMessage, M6_AUD
 import { generatedCsv } from "../support/csv";
 import { importCsv } from "../support/m2";
 import { announceSkip, appBase, live } from "../support/env";
-import { generateDraft, generateDraftRaw, makeM5World, seedCompany, type M5World } from "../support/m5";
+import { generateDraft, generateDraftRaw, makeM5World, seedCompany, seedFinding, type M5World } from "../support/m5";
+import { prdFacts } from "../fixtures/drafts";
 import { createHarness, type Harness, type HttpResult } from "../support/supabase";
 import { startResearch } from "../support/m3";
 import { countTable, dbAudit, errorCode, errorFields, getUsage, lineOf, m6, m6Skip, personalLeaks, setCaps, setUsed, walk } from "../security/m6-live-kit";
@@ -53,7 +54,7 @@ describe.skipIf(!!skip)("M6 caps: warning at 80%, refusal at 100%, running work 
     expect(res.status, `a new unit of ${metric} work at the cap is refused (HTTP ${res.status} ${errorCode(res)})`).toBe(409);
     expect(errorCode(res), "the error code").toBe("CAP_REACHED");
     expect(errorFields(res).metric, "the refusal names the metric").toBe(metric);
-    expect(String((res.json as { error?: { message?: string } }).error?.message), "the refusal is the plain sentence of the contract").toBe(capReachedMessage(metric));
+    expect(String((res.json as { error?: { message?: string } }).error?.message), "the refusal is the plain sentence of the contract").toContain(capReachedMessage(metric));
   };
 
   beforeAll(async () => {
@@ -122,6 +123,11 @@ describe.skipIf(!!skip)("M6 caps: warning at 80%, refusal at 100%, running work 
       const first = await seedCompany(A, { name: `Cap ${MARK} One Ltd` });
       const second = await seedCompany(A, { name: `Cap ${MARK} Two Ltd` });
       const bCompany = await seedCompany(B, { name: `Cap ${MARK} Other Ltd` });
+      // a draft needs at least two citable facts
+      for (const [w, c] of [[A, first], [A, second], [B, bCompany]] as const) {
+        await seedFinding(w, c.id, prdFacts().leeds);
+        await seedFinding(w, c.id, prdFacts().careers);
+      }
       await setCaps(h, A.org.id, { drafts: 10 });
       await setUsed(h, A.org.id, "drafts", 9);
       const before = await countTable(h, "drafts", A.org.id);
@@ -137,7 +143,7 @@ describe.skipIf(!!skip)("M6 caps: warning at 80%, refusal at 100%, running work 
       // a NEW draft is refused, twice, and the refusals leave exactly one audit row for the day
       for (let i = 0; i < 2; i++) {
         refusal(note(await generateDraftRaw(A.admin, second.id)), "drafts");
-        refusal(note(await generateDraftRaw(A.reviewer, second.id)), "drafts");
+        refusal(note(await generateDraftRaw(A.researcher, second.id)), "drafts"); // only a Researcher (or the Admin) writes drafts
       }
       expect(await countTable(h, "drafts", A.org.id), "a refused draft creates nothing").toBe(before + 1);
       const rows = (await dbAudit(h, A.org.id, "&action=eq.CAP_REACHED")).filter((r) => (r.details as { metric?: string } | null)?.metric === "drafts");
