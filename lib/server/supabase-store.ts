@@ -6,6 +6,8 @@
  *   membership lookup (invited rows are hidden by RLS), reading auth emails, cross-organization existence
  *   checks, and the insert-only audit log.
  */
+import { createOutreachQualificationMethods } from "./outreach-qualification-store";
+import { LyaEvidenceComparison } from "@/lib/contracts/discovery";
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
@@ -712,7 +714,8 @@ function createM4dMethods(): M4dStore {
 }
 
 const DISCOVERY_RUN_COLUMNS = "id, icp_version, offer_id, status, queries, signals, counts, message, created_at, confirmed_at";
-const CANDIDATE_COLUMNS = "id, run_id, rank, name, domain, country, source_url, quote, fit, fit_score, matched_count, checked_count, removed, gate_result, company_id, research_started";
+// Map to Candidate explicitly below. Selecting the row also works before the optional score column is migrated.
+const CANDIDATE_COLUMNS = "*";
 
 const discoveryRunOf = (r: Record<string, unknown>): DiscoveryRun => ({
   id: r.id as string,
@@ -738,6 +741,8 @@ const candidateOf = (r: Record<string, unknown>): Candidate => ({
   quote: r.quote as string,
   fit: r.fit as Candidate["fit"],
   fit_score: Number(r.fit_score),
+  ...(typeof r.lya_qualification_score === "number" ? { lya_qualification_score: r.lya_qualification_score } : {}),
+  lya_evidence_comparison: LyaEvidenceComparison.safeParse(r.lya_evidence_comparison).data,
   matched_count: r.matched_count as number,
   checked_count: r.checked_count as number,
   removed: r.removed as boolean,
@@ -860,6 +865,16 @@ function createM4bMethods(): M4bStore {
       const { data, error } = await db().from("discovery_candidates").update({ fit, removed }).eq("org_id", orgId).eq("run_id", runId).eq("id", candidateId).select(CANDIDATE_COLUMNS).maybeSingle();
       if (error) fail("updateCandidateFit", error);
       return data ? candidateOf(data) : null;
+    },
+    async saveLeadQualificationScore(orgId, runId, candidateId, score) {
+      const { error } = await db().from("discovery_candidates").update({ lya_qualification_score: score })
+        .eq("org_id", orgId).eq("run_id", runId).eq("id", candidateId).is("lya_qualification_score", null);
+      if (error) fail("saveLeadQualificationScore", error);
+    },
+    async saveLyaEvidenceComparison(orgId, runId, candidateId, result) {
+      const { error } = await db().from("discovery_candidates").update({ lya_evidence_comparison: result })
+        .eq("org_id", orgId).eq("run_id", runId).eq("id", candidateId).is("lya_evidence_comparison", null);
+      if (error) fail("saveLyaEvidenceComparison", error);
     },
     async claimDiscoveryConfirm(orgId, runId) {
       const { data, error } = await db().from("discovery_runs").update({ status: "CONFIRMED", confirmed_at: new Date().toISOString() }).eq("org_id", orgId).eq("id", runId).eq("status", "SHORTLISTED").select("id");
@@ -1071,6 +1086,7 @@ export function createStore(): Store {
     ...createM4Methods(),
     ...createM4dMethods(),
     ...createM4bMethods(),
+    ...createOutreachQualificationMethods(serviceClient),
     ...createMentionsMethods(),
     ...createDashboardMethods({ userDb: userClient, fail, fetchAll }),
     ...createSupabaseNotificationsMethods({ db: serviceClient, fail, fetchAll }), // CR-012 bell: service role, filtered by organization and user

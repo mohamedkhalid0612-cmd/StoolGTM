@@ -46,6 +46,7 @@ import { plainIcpPhrases } from "./icp-phrases";
 import { logEvent, queueRoot, readResult, readTask, rejectResult, updateTask } from "./dev-ai-queue";
 import { ApiError, notFound } from "./errors";
 import { requireSelectedOffer } from "./offers-service";
+import { recomputeBand } from "@/lib/domain/draft-gate";
 import { resolvePersonaAi, type PersonaAi, type PersonaRequestContext } from "./persona-ai";
 import { AiTaskPending, parsePersonaAnswer, PERSONA_PROMPT_VERSION, PersonaShapeError } from "./persona-seam";
 import type { PersonaScoreRow } from "./persona-store";
@@ -198,6 +199,13 @@ async function settleStale(store: Store, orgId: string, attempts: PersonaScoreRo
 /** Attempts of one draft row, oldest first, with lost ones ended. */
 async function attemptsOf(store: Store, orgId: string, draftId: string): Promise<PersonaScoreRow[]> {
   return settleStale(store, orgId, await store.listPersonaAttempts(orgId, [draftId]));
+}
+
+/** Delivery checks the exact draft version even if it was approved under an earlier policy. */
+export async function hasHighReaderScore(store: Store, orgId: string, draftId: string, version: number): Promise<boolean> {
+  const attempts = await store.listPersonaAttempts(orgId, [draftId]);
+  const ready = lastReadyOf(attempts.filter((attempt) => attempt.draft_version === version));
+  return recomputeBand(ready?.result ?? null)?.band === "HIGH";
 }
 
 /**

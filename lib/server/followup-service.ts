@@ -13,7 +13,8 @@ import { FOLLOW_UP_ROLE_MESSAGE, type DraftView, type FollowUpDraftInput, type G
 import { DRAFT_WRITER_ROLES } from "@/lib/domain/draft-states";
 import { readerFeedbackOf } from "@/lib/domain/reader-feedback";
 import { hasAnyRole } from "@/lib/domain/roles";
-import { uid, type ActingContext } from "./actor";
+import { isAutopilot, uid, type ActingContext } from "./actor";
+import { loadPublicDecisionMakerActivity, prepareActivityForDraft } from "./autopilot-activity";
 import type { SessionContext } from "./auth";
 import type { Store } from "./store";
 import { getDeps } from "./deps";
@@ -22,7 +23,7 @@ import { resolveDraftAi } from "./draft-ai";
 import { audit, now, saveWritten, today, viewOfRow, writeAndCheck } from "./draft-service";
 import type { DraftRow } from "@/lib/domain/draft-facts";
 import { ApiError } from "./errors";
-import { gatherFollowUpMaterial, readFollowUpTarget, requireFollowUpEligible } from "./followup-core";
+import { followUpContactOf, gatherFollowUpMaterial, readFollowUpTarget, requireFollowUpEligible } from "./followup-core";
 import { latestPersonaResult } from "./persona-service";
 import { loadCompany } from "./research-service";
 
@@ -60,6 +61,11 @@ export async function requestFollowUpRow(ctx: ActingContext, store: Store, input
   } else {
     await requireRoom(store, askerOf(ctx), "drafts", { at: now() }); // M6 (FR-CAP-2): a person's new follow-up counts as a draft and is refused at the month's limit
   }
+  const activity = isAutopilot(ctx) ? await prepareActivityForDraft(
+    m.selected, company, m.job.facts,
+    await loadPublicDecisionMakerActivity(ctx.org.id, company, await followUpContactOf(store, ctx.org.id, outreach), now()),
+  ) : null;
+  if (activity?.topics.length) m.job.professional_topics = activity.topics;
   const ai = resolveDraftAi({
     orgId: ctx.org.id,
     userId: uid(ctx) ?? "automatic",
@@ -75,6 +81,7 @@ export async function requestFollowUpRow(ctx: ActingContext, store: Store, input
     outreach_id: outreach.id,
     parent_draft_id: parent.id,
     facts: m.job.facts.length,
+    ...(activity ? { linkedin_activity: activity.audit } : {}),
     ...(newest ? { previous_version: newest.version } : {}),
     ...(readerFeedback ? { reader_feedback: readerFeedback.weak.map((w) => w.criterion) } : {}),
   });

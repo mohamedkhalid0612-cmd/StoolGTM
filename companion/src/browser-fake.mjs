@@ -44,6 +44,7 @@ const clipText = (s, max) => (typeof s === "string" && s.length > max ? s.slice(
  * @property {string}  [boxPrefill]             the box already holds this text
  * @property {boolean} [boxIgnoresTyping]       typed text does not appear in the box
  * @property {boolean} [sendButtonDisabled]
+ * @property {string} [profileHeadline]  headline at the top of the contact's profile
  * @property {"connectButton"|"pendingButton"|"messageButton"|"messageBox"|"sendMessageButton"|"sendWithoutNoteButton"} [twice]  this element matches TWICE (the program must stop: it cannot tell which one is the contact's)
  * @property {string} [landsOnPath]            the page is on this path after the profile link was opened (the profile page itself, but at another path)
  * @property {string} [movesOnType]             after the program types into the message box the page is on this path
@@ -137,6 +138,9 @@ export class FakeLinkedIn {
       e[name] = { present: true, visible: true, enabled: true, count: 1, texts: [], ...extra };
     };
     const sc = this.scenario;
+    if (sc.profileHeadline && (this.page === "profile" || this.page === "connected")) {
+      show("profileHeadline", { texts: [sc.profileHeadline] });
+    }
     switch (this.page) {
       case "profile":
         show("connectButton");
@@ -151,6 +155,7 @@ export class FakeLinkedIn {
         break;
       case "connected":
         show("messageButton");
+        if (!sc.messageWithoutConnection) show("firstDegree");
         break;
       case "box":
         // On a messaging page the profile's buttons are not there; the card of the conversation is (it is what ties the page to a person).

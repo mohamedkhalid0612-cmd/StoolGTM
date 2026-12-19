@@ -286,6 +286,7 @@ async function work({ say, home, deps }, values, rehearse) {
               await port.close();
             })),
       sentLog: deps.sentLog ?? fileSentLog(home),
+      contactVerification: true,
       rehearse,
       allowOrigin,
       log,

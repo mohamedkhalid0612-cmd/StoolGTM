@@ -5,7 +5,6 @@
 import { describe, expect, it } from "vitest";
 import {
   AUTOPILOT_HOLD_REASONS,
-  AUTOPILOT_MAX_REWRITES,
   LINKEDIN_REREQUEST_BLOCK_DAYS,
   PERSONA_BAND_THRESHOLDS,
   PERSONA_CRITERIA,
@@ -60,7 +59,6 @@ const good = (): GateInput => ({
   research: { endedAt: "2026-12-10T08:00:00.000Z", injectionFlagged: false },
   contact: { connection_state: "CONNECTED", last_request_at: null },
   limits: { releasedToday: 0, releaseDailyCap: 10 },
-  rewritesUsed: 0,
   at: AT,
 });
 const with_ = (over: (i: GateInput) => void): GateInput => {
@@ -79,8 +77,8 @@ describe("the gate releases only when nothing stops it", () => {
     expect(evaluateGate(with_((i) => (i.draft.kind = "FOLLOW_UP"))).release).toBe(true);
   });
 
-  it("Medium is released when the organization's minimum is Medium, and held (BAND_TOO_LOW) when it is High", () => {
-    expect(evaluateGate(with_((i) => { i.persona.result = MEDIUM; i.settings.minBand = "MEDIUM"; }))).toMatchObject({ release: true, band: "MEDIUM" });
+  it("Medium is held even under a legacy Medium setting", () => {
+    expect(evaluateGate(with_((i) => { i.persona.result = MEDIUM; i.settings.minBand = "MEDIUM"; }))).toMatchObject({ release: false, reasons: ["BAND_TOO_LOW"], band: "MEDIUM" });
     expect(evaluateGate(with_((i) => { i.persona.result = MEDIUM; }))).toMatchObject({ release: false, reasons: ["BAND_TOO_LOW"], band: "MEDIUM" });
   });
 });
@@ -104,12 +102,6 @@ describe("every reason alone blocks, and nothing else is reported with it", () =
     expect(r.reasons).toEqual([reason]);
   });
 
-  it("REWRITES_USED never stands alone: it is reported together with BAND_TOO_LOW (a good draft needs no rewrite), and only then", () => {
-    expect(evaluateGate(with_((i) => (i.rewritesUsed = AUTOPILOT_MAX_REWRITES)))).toMatchObject({ release: true, reasons: [] });
-    expect(evaluateGate(with_((i) => { i.persona.result = LOW; i.rewritesUsed = AUTOPILOT_MAX_REWRITES - 1; })).reasons).toEqual(["BAND_TOO_LOW"]);
-    expect(evaluateGate(with_((i) => { i.persona.result = LOW; i.rewritesUsed = AUTOPILOT_MAX_REWRITES; })).reasons).toEqual(["BAND_TOO_LOW", "REWRITES_USED"]);
-  });
-
   it("covers every reason of the contract", () => {
     // NO_BOOKING_LINK and REPLY_TURN_LIMIT belong to the answer gate (CR-018 phase F4): each is proved alone in draft-gate-reply.test.ts
     const covered = new Set<string>([...cases.map(([r]) => r), "REWRITES_USED", "NO_BOOKING_LINK", "REPLY_TURN_LIMIT"]);
@@ -123,7 +115,6 @@ describe("a combination returns ALL the reasons, once each, in the contract's or
       with_((i) => {
         i.draft.validation = { passed: false, failures: [] };
         i.persona = { state: "READY", result: LOW, version: 1 };
-        i.rewritesUsed = 5;
         i.company = { status: "ON_HOLD", country: "DE" };
         i.contact = null;
         i.limits.releasedToday = i.limits.releaseDailyCap;
@@ -132,7 +123,7 @@ describe("a combination returns ALL the reasons, once each, in the contract's or
       }),
     );
     expect(r.release).toBe(false);
-    expect(r.reasons).toEqual(["CHECKS_NOT_PASSED", "BAND_TOO_LOW", "COMPANY_NOT_ALLOWED", "CONSENT_NEEDED", "NO_CONTACT", "LIMIT_REACHED", "COMPANION_NOT_READY", "REWRITES_USED", "RESEARCH_NEEDS_LOOK"]);
+    expect(r.reasons).toEqual(["CHECKS_NOT_PASSED", "BAND_TOO_LOW", "COMPANY_NOT_ALLOWED", "CONSENT_NEEDED", "NO_CONTACT", "LIMIT_REACHED", "COMPANION_NOT_READY", "RESEARCH_NEEDS_LOOK"]);
     expect(new Set(r.reasons).size).toBe(r.reasons.length);
     const order = AUTOPILOT_HOLD_REASONS.filter((x) => r.reasons.includes(x));
     expect(r.reasons).toEqual(order);
@@ -341,6 +332,7 @@ describe("waiting for the score and rewriting", () => {
 
   it("a rewrite is the answer only when the band is the one and only problem", () => {
     expect(shouldRewrite(["BAND_TOO_LOW"])).toBe(true);
+    expect(shouldRewrite(["BAND_TOO_LOW", "COMPANION_NOT_READY", "LIMIT_REACHED"])).toBe(true);
     expect(shouldRewrite(["BAND_TOO_LOW", "REWRITES_USED"])).toBe(false);
     expect(shouldRewrite(["BAND_TOO_LOW", "NO_CONTACT"])).toBe(false);
     expect(shouldRewrite([])).toBe(false);

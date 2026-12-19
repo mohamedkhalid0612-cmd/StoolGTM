@@ -230,7 +230,7 @@ export function RequiredChecklist({ criteria, nothingMissing = false }: { criter
   const m = missingItems(criteria);
   const rows: { label: string; done: boolean; text: string }[] = [
     { label: "Niche", done: !m.niche, text: criteria.niche ?? "Not chosen yet" },
-    { label: "Company size", done: !m.size, text: !m.size ? `${criteria.employees_min?.toLocaleString("en-GB")} to ${criteria.employees_max?.toLocaleString("en-GB")} employees` : "Not chosen yet" },
+    { label: "Company size", done: !m.size, text: criteria.employee_size_mode === "role_selection" ? "Used for contact selection" : !m.size ? `${criteria.employees_min?.toLocaleString("en-GB")} to ${criteria.employees_max?.toLocaleString("en-GB")} employees` : "Not chosen yet" },
   ];
   const tile = "flex min-w-0 items-start gap-3 rounded-[16px] px-4 py-3.5";
   return (

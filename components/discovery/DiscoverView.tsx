@@ -50,6 +50,7 @@ import { ReadyCard } from "./ReadyCard";
 import { SearchSummary } from "./SearchSummary";
 import { SearchesCard } from "./SearchesCard";
 import { ShortlistCard } from "./ShortlistCard";
+import { OutreachQualificationPanel } from "./OutreachQualificationPanel";
 import { SignalPicker } from "./SignalPicker";
 import { EmptyResultCard, FailedCard, NotReadyCard, SearchingCard, StaleCard } from "./StateCards";
 
@@ -344,6 +345,7 @@ export function DiscoverView() {
         <>
           <IcpStepper step="discover" reviewEnabled offersDone={context !== null} />
           <div className="flex flex-col gap-4">
+            {state?.outreach_qualifications?.length ? <OutreachQualificationPanel reviews={state.outreach_qualifications} now={now} /> : null}
             {!isAdmin ? (
               <Banner tone="info" title="View only">
                 Only an admin can find companies, change the shortlist or confirm it.

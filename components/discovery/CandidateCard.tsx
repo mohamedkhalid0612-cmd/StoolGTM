@@ -1,5 +1,5 @@
 import { Check, ExternalLink, Minus, RotateCcw, X } from "lucide-react";
-import type { Candidate } from "@/lib/contracts/discovery";
+import { AUTOPILOT_LEAD_SCORE_CUTOFF, type Candidate } from "@/lib/contracts/discovery";
 import { cx } from "@/lib/ui/cx";
 import { fitChips, fitCountText, qualifiedLeadScore, removalReason, gateResultLabel, safeHttpUrl, sourceHost } from "@/lib/ui/discovery";
 import { gateTone } from "@/lib/ui/discover-cr012";
@@ -109,18 +109,72 @@ function QualifiedScore({ c }: { c: Candidate }) {
   if (!q) return null;
   return (
     <p data-testid="qualified-lead-score" className="m-0 mt-2 text-[12.5px] leading-snug text-ink">
-      <span className="font-semibold">Qualified lead score: {q.score} / 100</span>
+      <span className="font-semibold">Fit and reachability score: {q.score} / 100</span>
       <span className="text-ink-muted"> ({q.fit}% criteria matched × {q.reachable}% reachable)</span>
     </p>
   );
 }
 
+const qualificationCutoff = AUTOPILOT_LEAD_SCORE_CUTOFF.toLocaleString("en", { style: "percent" });
+
+function qualificationPercent(score: number | null | undefined): string {
+  if (score == null) return "Unavailable";
+  const percent = score.toLocaleString("en", { style: "percent", maximumFractionDigits: 2 });
+  if (percent !== qualificationCutoff || score === AUTOPILOT_LEAD_SCORE_CUTOFF) return percent;
+  return `${score >= AUTOPILOT_LEAD_SCORE_CUTOFF ? ">" : "<"}${qualificationCutoff}`;
+}
+
+function WebsiteScoreComparison({ candidate }: { candidate: Candidate }) {
+  const result = candidate.lya_evidence_comparison;
+  if (!result) return null;
+  return (
+    <div data-testid="lya-gtm-score-comparison" className="mt-2 text-[12.5px] leading-snug text-ink">
+      <p className="m-0 font-semibold">LYA-GTM-v1 score comparison</p>
+      <dl className="mt-1 grid grid-cols-2 gap-1.5">
+        <div className="rounded-lg bg-surface-sunken px-2 py-1.5">
+          <dt className="text-ink-muted">Original</dt>
+          <dd className="m-0 font-semibold">{qualificationPercent(candidate.lya_qualification_score)}</dd>
+        </div>
+        <div className="rounded-lg bg-surface-sunken px-2 py-1.5">
+          <dt className="text-ink-muted">With website evidence</dt>
+          <dd className="m-0 font-semibold">{qualificationPercent(result.score)}</dd>
+        </div>
+      </dl>
+      <p className="m-0 text-ink-muted">
+        {result.blocked ? "Skipped by workspace eligibility rules." : result.excerpts === 0 ? "No additional website excerpts available." : (
+          <>{result.excerpts} {result.excerpts === 1 ? "excerpt" : "excerpts"} from {result.pages} {result.pages === 1 ? "page" : "pages"}.</>
+        )} Autopilot uses the website-evidence score and the {qualificationCutoff} cutoff.
+      </p>
+    </div>
+  );
+}
+
 function CountAndWhy({ c }: { c: Candidate }) {
   const why = removalReason(c);
+  const score = c.lya_qualification_score;
   return (
     <>
       <p className="m-0 mt-2 text-[12.5px] font-semibold text-ink">{fitCountText(c)}</p>
       <QualifiedScore c={c} />
+      {c.lya_evidence_comparison ? <WebsiteScoreComparison candidate={c} /> : (
+        <p data-testid="lya-gtm-qualification-score" className="m-0 mt-2 text-[12.5px] leading-snug text-ink">
+          {score == null ? (
+            "No LYA-GTM-v1 qualification score yet."
+          ) : (
+            <>
+              <span className="font-semibold">
+                LYA-GTM-v1 qualified lead score: {qualificationPercent(score)}
+              </span>
+              <span className="text-ink-muted">
+                {" "}(original model estimate)
+              </span>
+            </>
+          )}
+        </p>
+      )}
+      {!c.lya_evidence_comparison && score != null ? (
+        <p className="m-0 text-[12.5px] text-ink-muted">Awaiting the website-evidence score for Autopilot.</p>
+      ) : null}
       {why ? <p className="m-0 mt-1.5 text-[12.5px] leading-snug text-ink">{why}</p> : null}
     </>
   );

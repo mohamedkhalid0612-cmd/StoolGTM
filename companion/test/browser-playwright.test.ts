@@ -516,6 +516,14 @@ describe.skipIf(skipReason !== null)("the real adapter against the local mock pa
       expect((o.result as { candidates: unknown[] }).candidates).toEqual([1, 2, 3, 4, 5].map(stored));
     });
 
+    it("reads a name and headline when the title is a profile link with a verification badge", async () => {
+      const co = company();
+      mock.setSearch(co, "results", { cards: [{ ...fakeCard(1), titleLink: true }] });
+      const { calls, outcome } = find(co);
+      expect((await outcome).result).toEqual({ outcome: "DONE", code: "FOUND", candidates: [stored(1)] });
+      expect(calls.some((call) => call.op === "click" || call.op === "type")).toBe(false);
+    });
+
     it("one card, and no card (the 'no results' notice) -> FOUND with one, NONE_FOUND", async () => {
       const one = company();
       const none = company();

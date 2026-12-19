@@ -717,6 +717,7 @@ export function createLinkedinMethods({ db, fail, fetchAll }: SupabaseDeps): Lin
         .select("state")
         .eq("org_id", orgId)
         .in("state", ["COMPLETED", "FAILED", "NEEDS_PERSON"])
+        .or("result_code.is.null,result_code.neq.CONTACT_NOT_QUALIFIED")
         .not("device_id", "is", null)
         .not("finished_at", "is", null)
         .order("finished_at", { ascending: false })
@@ -1142,7 +1143,7 @@ export function createFakeLinkedinMethods(store: FakeStore): LinkedinStore {
     },
     async recentWorkedStates(orgId, limit) {
       return tasks(orgId)
-        .filter((t) => ["COMPLETED", "FAILED", "NEEDS_PERSON"].includes(t.state) && t.device_id !== null && t.finished_at !== null)
+        .filter((t) => ["COMPLETED", "FAILED", "NEEDS_PERSON"].includes(t.state) && t.result_code !== "CONTACT_NOT_QUALIFIED" && t.device_id !== null && t.finished_at !== null)
         .sort((a, b) => (b.finished_at as string).localeCompare(a.finished_at as string) || b.id.localeCompare(a.id))
         .slice(0, limit)
         .map((t) => t.state);

@@ -99,8 +99,8 @@ export function scoringInputFor(args: {
     icp: {
       industries: args.icp.industries,
       countries: args.icp.countries,
-      employees_min: args.icp.employees_min,
-      employees_max: args.icp.employees_max,
+      employees_min: args.icp.employee_size_mode === "role_selection" ? undefined : args.icp.employees_min,
+      employees_max: args.icp.employee_size_mode === "role_selection" ? undefined : args.icp.employees_max,
       signals: args.icp.signals,
       exclusions: args.icp.exclusions,
       freshness_months: args.icp.freshness_months,

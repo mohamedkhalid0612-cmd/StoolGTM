@@ -9,6 +9,8 @@
  * text, a contact's name or a link.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   AUTOPILOT_AUDIT_ACTIONS,
   AUTOPILOT_REPLY_CHECK_READY,
@@ -17,6 +19,7 @@ import {
   AutopilotStatus,
   AutopilotTickResult,
   CompanyDrafts,
+  DiscoveryState,
   DraftView,
   TaskList,
 } from "@/lib/contracts";
@@ -27,6 +30,8 @@ import { POST as postControl } from "@/app/api/autopilot/control/route";
 import { PUT as putSettings } from "@/app/api/autopilot/settings/route";
 import { GET as getCompanyDrafts } from "@/app/api/companies/[id]/drafts/route";
 import { GET as getDraft } from "@/app/api/drafts/[id]/route";
+import { GET as getDiscovery } from "@/app/api/discovery/route";
+import { CandidateCard } from "@/components/discovery/CandidateCard";
 import { POST as postApprove } from "@/app/api/drafts/[id]/approve/route";
 import { POST as postGenerate } from "@/app/api/drafts/generate/route";
 import { POST as postRevoke } from "@/app/api/drafts/[id]/revoke/route";
@@ -93,7 +98,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await idlePersonaScoring(50);
-  expect(fetchSpy).not.toHaveBeenCalled();
+  for (const [url] of fetchSpy.mock.calls) expect(url).toBe("http://127.0.0.1:8766/qualify");
   consoleSpies.forEach((s) => s.mockRestore());
   fetchSpy.mockRestore();
   vi.unstubAllEnvs();
@@ -184,6 +189,30 @@ const noPrivateData = (extra: unknown[] = []) => {
 
 // =====================================================================================================================
 describe("the loop with no person: researched, written, scored, released, queued", () => {
+  it("skips a company outside the active ICP and searches the next small company for senior management", async () => {
+    const unverified = await seedResearched(store, { name: "Different Industry" });
+    const industry = store.findings.find((finding) => finding.company_id === unverified.id && finding.field === "industry")!;
+    industry.claim = "The company operates a car repair business.";
+    industry.snippet = "We repair cars.";
+    const target = await seedResearched(store, { name: "North Dental" });
+    store.companies.find((c) => c.id === target.id)!.employees = 18;
+    await autopilotOn(store, { find_contacts: true });
+    const companion = await companionReady(store);
+    await ticks(2);
+
+    const claim = await companion.claimed();
+    expect(claim.task).toMatchObject({ kind: "FIND_CONTACTS", company_name: target.name });
+    expect(claim.task?.title_keywords?.slice(0, 3)).toEqual(["founder", "ceo", "managing director"]);
+    expect(tasks().some((task) => task.company_id === unverified.id)).toBe(false);
+    const answer = await companion.result(claim.task!.task_id, { outcome: "DONE", code: "FOUND", candidates: [
+      { name: "Former Leader", headline: "Former CEO at North Dental", profile_url: "https://www.linkedin.com/in/former-leader" },
+      { name: "Current Manager", headline: "Practice manager at North Dental", profile_url: "https://www.linkedin.com/in/current-manager" },
+      { name: "Current Founder", headline: "Founder at North Dental Ltd", profile_url: "https://www.linkedin.com/in/current-founder" },
+    ] });
+    expect(answer.status).toBe(200);
+    expect((await store.listContacts(ORG, target.id)).map((contact) => contact.name)).toEqual(["Current Founder"]);
+  });
+
   it("a researched company with a connected contact ends as one queued companion task; nothing carries a user id; every audit row is marked as the system", async () => {
     const c = await readyCompany();
     await autopilotOn(store);
@@ -282,31 +311,22 @@ describe("the loop with no person: researched, written, scored, released, queued
 
 // =====================================================================================================================
 describe("the gate holds, and a held draft is never queued", () => {
-  it("a weak draft is written again twice, then held with BAND_TOO_LOW and REWRITES_USED; the held list shows it; nothing is approved or queued", async () => {
+  it("continues rewrites past two attempts but respects the daily writing limit", async () => {
     const c = await readyCompany({ name: "Weakly Dental" });
-    await autopilotOn(store, { companies_per_day: 5 });
+    await autopilotOn(store, { companies_per_day: 4 });
     await companionReady(store);
-    d.personaAnswers.push(weak, weak, weak);
+    d.personaAnswers.push(weak, weak, weak, weak);
 
-    const sum = await ticks(6);
-
+    const sum = await ticks(9);
     const chain = draftsOf(c.id);
-    expect(chain.map((x) => x.version)).toEqual([1, 2, 3]); // exactly two automatic rewrites
-    expect(chain.map((x) => x.state)).toEqual(["EDITED", "EDITED", "DRAFT_READY"]);
-    expect(d.writerCalls).toHaveLength(3);
-    expect(sum).toMatchObject({ drafts_written: 3, released: 0, queued: 0, held: 1 });
-    expect(decisionOf(chain[2]!.id)).toMatchObject({ decision: "HELD", reasons: ["BAND_TOO_LOW", "REWRITES_USED"], band: "LOW", overall: 20, draft_kind: "FIRST" });
-    expect(audits("AUTOPILOT_DRAFT_HELD")).toHaveLength(1); // once for this set of reasons, not every tick
-    expect(audits("AUTOPILOT_DRAFT_HELD")[0]!.details).toEqual({ company_id: c.id, version: 3, kind: "FIRST", reasons: ["BAND_TOO_LOW", "REWRITES_USED"], actor_kind: "autopilot" });
-    expect(audits("DRAFT_APPROVED")).toHaveLength(0);
+    expect(chain.map((x) => x.version)).toEqual([1, 2, 3, 4]);
+    expect(sum).toMatchObject({ drafts_written: 4, released: 0, queued: 0 });
+    expect(decisionOf(chain[3]!.id)).toMatchObject({ decision: "HELD", reasons: ["BAND_TOO_LOW"], band: "LOW" });
     expect(tasks()).toHaveLength(0);
 
-    const held = await heldList();
-    expect(held.total).toBe(1);
-    expect(held.items[0]).toMatchObject({ draft_id: chain[2]!.id, company: { id: c.id, name: "Weakly Dental" }, draft_kind: "FIRST", reasons: ["BAND_TOO_LOW", "REWRITES_USED"], band: "LOW", overall: 20 });
-    expect((await statusNow()).held_total).toBe(1);
-    expect((await day()).held).toBe(1);
-    noPrivateData([held]);
+    w.advance(24 * 60 * 60 * 1000);
+    expect(await ticks(5)).toMatchObject({ drafts_written: 1, released: 1, queued: 1 });
+    expect(draftsOf(c.id)[4]).toMatchObject({ version: 5, state: "APPROVED", approved_via: "autopilot" });
   });
 
   it("a Medium draft is written again once when the bar is High, and the better version is released", async () => {
@@ -321,15 +341,15 @@ describe("the gate holds, and a held draft is never queued", () => {
     expect(sum).toMatchObject({ drafts_written: 2, released: 1, queued: 1, held: 0 });
   });
 
-  it("a Medium draft is released at once when the organization lowered the bar to Medium", async () => {
+  it("only the High revision is released under a legacy Medium setting", async () => {
     const c = await readyCompany();
     await autopilotOn(store, { min_band: "MEDIUM" });
     await companionReady(store);
     d.personaAnswers.push(medium);
-    const sum = await ticks(4);
-    expect(draftsOf(c.id)).toHaveLength(1);
-    expect(draftsOf(c.id)[0]).toMatchObject({ state: "APPROVED", approved_via: "autopilot" });
-    expect(decisionOf(draftsOf(c.id)[0]!.id)).toMatchObject({ decision: "RELEASED", band: "MEDIUM" });
+    const sum = await ticks(5);
+    const chain = draftsOf(c.id);
+    expect(chain.map((x) => x.state)).toEqual(["EDITED", "APPROVED"]);
+    expect(decisionOf(chain[1]!.id)).toMatchObject({ decision: "RELEASED", band: "HIGH" });
     expect(sum.queued).toBe(1);
   });
 
@@ -394,7 +414,7 @@ describe("the gate holds, and a held draft is never queued", () => {
     await companionReady(store);
     await ticks(3);
     const held = await heldList();
-    expect(held.items.map((i) => i.reasons)).toEqual([["CONTACT_NOT_ALLOWED"], ["CONTACT_NOT_ALLOWED"]]);
+    expect(held.items.map((i) => i.reasons)).toEqual([["CONTACT_NOT_ALLOWED"]]);
     expect(tasks()).toHaveLength(0);
   });
 
@@ -611,8 +631,9 @@ describe("follow-ups: one, after the days, never after an outcome (only when the
     const companion = await companionReady(store);
     await ticks(3);
     expect(tasks()).toHaveLength(1);
-    const claimed = await companion.claimed();
-    expect(claimed.task?.kind).toBe("MESSAGE");
+    expect((await companion.claimed()).task).toBeNull();
+    const claimed = await companion.claimed(undefined, true);
+    expect(claimed.task).toMatchObject({ kind: "MESSAGE", profile_check: { company_name: c.name } });
     const res = await companion.result(claimed.task!.task_id, { outcome: "DONE", code: "DELIVERED", text_hash: claimed.task!.text_hash });
     expect(res.status).toBe(200);
     expect(store.outreachMessages).toHaveLength(1);
@@ -661,6 +682,21 @@ describe("follow-ups: one, after the days, never after an outcome (only when the
     expect((await ticks(3)).follow_ups_requested).toBe(0);
     expect(followUps(companyId)).toHaveLength(1);
     noPrivateData();
+  });
+
+  it("rewrites a Medium follow-up and queues only its High revision", async () => {
+    const { companyId, contactId } = await delivered();
+    w.advance(5 * DAY);
+    cleanRead(contactId);
+    d.personaAnswers.push(medium);
+
+    await ticks(7);
+
+    const chain = followUps(companyId).sort((a, b) => a.version - b.version);
+    expect(chain.map((row) => row.state)).toEqual(["EDITED", "APPROVED"]);
+    expect(decisionOf(chain[1]!.id)).toMatchObject({ decision: "RELEASED", band: "HIGH", draft_kind: "FOLLOW_UP" });
+    expect(tasks().filter((task) => task.draft_id === chain[0]!.id)).toHaveLength(0);
+    expect(tasks().filter((task) => task.draft_id === chain[1]!.id)).toHaveLength(1);
   });
 
   it("a reply, a meeting or any outcome ends it: no follow-up is asked for", async () => {
@@ -828,11 +864,24 @@ describe("discovery, the confirmation and research follow the human path's switc
   let searches = 0;
   let dispatched: string[] = [];
   const dispatchSpy = { dispatch: async (j: { runId: string }) => void dispatched.push(j.runId) };
+  const withModel = (score: (state: string) => number | null) => {
+    fetchSpy.mockImplementation(async (_url: string, init: RequestInit) => {
+      const { states } = JSON.parse(String(init.body)) as { states: string[] };
+      return Response.json({ model: "LYA-GTM-v1", scores: states.map(score) });
+    });
+  };
   const withProvider = (candidates: () => DiscoveredCandidate[] = standard) => {
     searches = 0;
     dispatched = [];
     setRunDispatcher(dispatchSpy);
-    setDiscoveryOverride({ search: { search: async () => [] }, run: async () => (searches++, outcomeOf(candidates())) });
+    withModel(() => 0.97);
+    setDiscoveryOverride({
+      search: { search: async () => [] },
+      run: async () => (searches++, outcomeOf(candidates())),
+      pageReader: {
+        read: async () => ({ text: "We need outsourced bookkeeping because late month-end accounts make it difficult for the clinic to reconcile payments and report spending." }),
+      },
+    });
   };
 
   it("with no search provider set up the tick skips discovery quietly: no run, no allowance used, no warning", async () => {
@@ -889,6 +938,67 @@ describe("discovery, the confirmation and research follow the human path's switc
     expect(searches).toBe(2);
     expect((await tick()).discovery_runs).toBe(0);
     noPrivateData();
+  });
+
+  it("scores the entire shortlist, qualifies leads at 90% or higher and shows scores in Discover", async () => {
+    await autopilotOn(store);
+    withProvider();
+    withModel((state) => {
+      if (!state.includes("[E2|")) return state.includes("west-clinic.example") ? 0.99 : 0.50;
+      if (state.includes("bright-smile.example")) return 0.90;
+      if (state.includes("northern-dental.example")) return 0.90001;
+      if (state.includes("west-clinic.example")) return null;
+      return 0.98;
+    });
+
+    expect(await tick()).toMatchObject({ companies_started: 2 });
+    const run = (await store.getLatestDiscoveryRun(ORG))!;
+    const first = await store.listCandidates(ORG, run.id);
+    expect(first.map((c) => c.lya_qualification_score)).toEqual([0.50, 0.50, 0.50, 0.50, 0.99]);
+    expect(first.map((c) => c.lya_evidence_comparison?.score ?? null)).toEqual([0.90, 0.98, 0.90001, 0.98, null]);
+    expect(first.filter((c) => c.research_started).map((c) => c.rank)).toEqual([1, 3]);
+
+    as(store, ADMIN);
+    const response = await getDiscovery();
+    expect(response.status).toBe(200);
+    const { candidates } = DiscoveryState.parse(await response.json());
+    const card = (rank: number) => renderToStaticMarkup(createElement(CandidateCard, {
+      candidate: candidates.find((c) => c.rank === rank)!,
+      canEdit: false,
+      pending: false,
+      showOutcome: true,
+      onToggle: () => undefined,
+    }));
+    expect(card(1)).toContain('data-testid="lya-gtm-score-comparison"');
+    expect(card(1)).toContain("50%</dd>");
+    expect(card(1)).toContain("90%</dd>");
+    expect(card(1)).toContain("Autopilot uses the website-evidence score and the 90% cutoff.");
+    expect(card(3)).toContain("&gt;90%</dd>");
+    expect(card(5)).toContain("Awaiting the website-evidence score for Autopilot.");
+
+    fetchSpy.mockClear();
+    withModel(() => 0.89);
+    expect(await tick()).toMatchObject({ discovery_runs: 0, companies_started: 0 });
+    const modelRequest = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    const { states } = JSON.parse(String(modelRequest.body)) as { states: string[] };
+    expect(states).toHaveLength(1);
+    expect(states[0]).toContain("west-clinic.example");
+    const below = (await store.listCandidates(ORG, run.id))[4];
+    expect(below).toMatchObject({ lya_qualification_score: 0.99, lya_evidence_comparison: { score: 0.89 }, research_started: false });
+    expect(dispatched).toHaveLength(2);
+  });
+
+  it("leaves research and its allowance untouched while LYA-GTM-v1 is unavailable", async () => {
+    await autopilotOn(store);
+    withProvider();
+    fetchSpy.mockRejectedValue(new Error("offline"));
+    expect(await tick()).toMatchObject({ discovery_runs: 1, companies_started: 0 });
+    expect(dispatched).toHaveLength(0);
+    const run = (await store.getLatestDiscoveryRun(ORG))!;
+    expect(run.status).toBe("SHORTLISTED");
+    expect((await store.listCandidates(ORG, run.id)).every((c) => c.lya_qualification_score == null)).toBe(true);
+    withModel(() => 0.98);
+    expect(await tick()).toMatchObject({ discovery_runs: 0, companies_started: 3 });
   });
 
   it("zero places a day means it never starts a search or confirms a company", async () => {
@@ -1284,8 +1394,10 @@ describe("switching Autopilot off or pausing it takes back what the system queue
 describe("the pass stops itself when Autopilot is paused or switched off, and queueTask itself refuses for the system", () => {
   it("queueTask for the system's context is refused (409, a fixed sentence) while Autopilot is off or paused, works while it is on, and refuses a draft a person approved", async () => {
     const c = await readyCompany();
-    const mine = seedDraft(store, ORG, c.id, { state: "APPROVED" });
-    mine.requested_by = null;
+    d.personaAnswers.push(medium);
+    const mineId = await systemDraft(c.id);
+    const mine = store.drafts.find((row) => row.id === mineId)!;
+    mine.state = "APPROVED";
     mine.approved_by = null;
     mine.approved_via = "autopilot";
     const other = await readyCompany({ name: "Other Dental" });
@@ -1301,8 +1413,55 @@ describe("the pass stops itself when Autopilot is paused or switched off, and qu
     await store.setAutopilotPause(ORG, null, ADMIN, iso(w.now()));
     await expect(queue(other.contact.id, people.id)).rejects.toMatchObject({ code: "CONFLICT" }); // the system queues only what it released itself
     expect(tasks()).toHaveLength(0);
+    await expect(queue(c.contact.id, mine.id)).rejects.toMatchObject({
+      code: "CONFLICT", message: "Autopilot requires a High reader score for this draft version.",
+    });
+    const { requestPersonaScore } = await import("./persona-service");
+    await requestPersonaScore(ctx, mine.id);
     const task = await queue(c.contact.id, mine.id);
     expect(task).toMatchObject({ kind: "MESSAGE", state: "QUEUED", queued_by: null });
+  });
+
+  it("requires verified history at the queue and rechecks the strict cutoff before a companion takes the invitation", async () => {
+    const company = await readyCompany({ state: "NOT_CONNECTED" });
+    await autopilotOn(store);
+    const device = await companionReady(store);
+    const version = (await store.latestIcp(ORG))!.version;
+    const original = (await store.getOutreachQualification(ORG, company.contact.id, version))!;
+    const queue = () => queueTask(systemCtx(), { kind: "CONNECT", contact_id: company.contact.id });
+    await store.saveOutreachQualification(ORG, version, {
+      ...original,
+      result: { ...original.result, combined_score: .99, history: "none_verified", posts: [] },
+    });
+    await expect(queue()).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("above 90%") });
+    expect(tasks()).toHaveLength(0);
+
+    await store.saveOutreachQualification(ORG, version, {
+      ...original,
+      result: { ...original.result, linkedin_evidence: undefined },
+    });
+    await expect(queue()).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("above 90%") });
+
+    for (const evidence_checks of [
+      { ...original.result.evidence_checks!, icp_match: false },
+      { ...original.result.evidence_checks!, service_need: null },
+      undefined,
+    ]) {
+      await store.saveOutreachQualification(ORG, version, {
+        ...original,
+        result: { ...original.result, combined_score: .99, evidence_checks },
+      });
+      await expect(queue()).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("above 90%") });
+    }
+
+    await store.saveOutreachQualification(ORG, version, original);
+    const task = await queue();
+    await store.saveOutreachQualification(ORG, version, {
+      ...original,
+      result: { ...original.result, combined_score: .90 },
+    });
+    await device.claim(false, true);
+    expect(tasks().find((row) => row.id === task.id)).toMatchObject({ state: "CANCELLED", result_code: "OUTREACH_NOT_QUALIFIED" });
   });
 
   it.each([

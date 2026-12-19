@@ -53,6 +53,8 @@ import {
 } from "@/lib/domain/linkedin-codes";
 import { clearsFollowUp } from "@/lib/domain/outreach";
 import { isAutopilot, uid, type ActingContext } from "./actor";
+import { hasHighReaderScore } from "./persona-service";
+import { hasQualifiedOutreach, OUTREACH_UNQUALIFIED_MESSAGE } from "./outreach-qualification";
 import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
 import { findContact } from "./linkedin-contacts-service";
@@ -285,9 +287,20 @@ export async function queueTask(ctx: ActingContext, input: QueueTaskInput): Prom
   const contact = await findContact(ctx, store, input.contact_id);
   if (input.kind === "CHECK_REPLY") return queueReplyCheck(ctx, store, contact);
   if (contact.do_not_contact) throw conflict(LINKEDIN_DO_NOT_CONTACT_MESSAGE); // nothing is queued for a person who asked to be left alone
-  if (input.kind === "CONNECT") return queueConnect(ctx, store, contact, at);
+  if (input.kind === "CONNECT") {
+    if (isAutopilot(ctx) && !(await hasQualifiedOutreach(store, ctx.org.id, contact, at))) {
+      throw conflict(OUTREACH_UNQUALIFIED_MESSAGE);
+    }
+    return queueConnect(ctx, store, contact, at);
+  }
   const draft = await findDraft(ctx, store, input.draft_id);
   if (isAutopilot(ctx) && (draft.approved_via !== "autopilot" || draft.requested_by !== null)) throw conflict(LINKEDIN_NOT_APPROVED_MESSAGE); // the system queues only what it released itself
+  if (isAutopilot(ctx) && draft.sequence !== 3 && !(await hasQualifiedOutreach(store, ctx.org.id, contact, at))) {
+    throw conflict(OUTREACH_UNQUALIFIED_MESSAGE);
+  }
+  if (isAutopilot(ctx) && draft.sequence !== 3 && !(await hasHighReaderScore(store, ctx.org.id, draft.id, draft.version))) {
+    throw conflict("Autopilot requires a High reader score for this draft version.");
+  }
   return queueMessage(ctx, store, contact, draft, (input.follow_up_days ?? null) as FollowUpDays | null, at);
 }
 

@@ -25,8 +25,8 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  AUTOPILOT_LEAD_SCORE_CUTOFF,
   AUTOPILOT_LIMIT_CEILINGS,
-  AUTOPILOT_MAX_REWRITES,
   AUTOPILOT_REPLY_CHECK_READY,
   TASK_STATES,
   type AutopilotDayNumbers,
@@ -51,18 +51,24 @@ import { auditAutopilot, cancelAutopilotTasks, contactForDraft, isExpectedRefusa
 import { AUTOPILOT_NO_LIMIT, type AutopilotDecisionRow, type AutopilotSettingsRow } from "./autopilot-store";
 import { getDeps } from "./deps";
 import { askerOf, hasRoomFor } from "./usage-service";
-import { confirmDiscovery, startDiscovery } from "./discovery-service";
-import { searchForRun } from "./discovery-seam";
+import { confirmDiscovery, currentSelection, startDiscovery } from "./discovery-service";
+import { pageReaderForRun, searchForRun } from "./discovery-seam";
 import { settleDraftTaskForAutopilot, writeFirstDraft } from "./draft-service";
 import { listDraftsWaiting, listReleasedByAutopilot, releaseDraftByAutopilot, withdrawAnswer } from "./draft-autopilot";
 import { ApiError } from "./errors";
 import { followUpContactOf } from "./followup-core";
 import { requestFollowUpRow } from "./followup-service";
 import { linkedinNow } from "./linkedin-clock";
+import { scoreShortlist } from "./lya-gtm-client";
+import { qualifyWithWebsiteEvidence } from "./lya-website-qualification";
+import { autopilotContactPolicy } from "./autopilot-contact-policy";
+import { titleKeywordsOfOrg } from "./people-service";
+import { contactAllowed } from "@/lib/domain/draft-gate";
 import { queueTask } from "./linkedin-queue-service";
+import { hasQualifiedOutreach, refreshOutreachQualification } from "./outreach-qualification";
 import { requireSelectedOffer } from "./offers-service";
 import { runRetentionFromTick } from "./retention-service";
-import { getPersonaScoreView, requestPersonaScore } from "./persona-service";
+import { hasHighReaderScore, getPersonaScoreView, requestPersonaScore } from "./persona-service";
 import { isOrgCancelled } from "./read-only-guard";
 import { startResearch } from "./research-service";
 import type { Store } from "./store";
@@ -237,7 +243,16 @@ const envOf = (r: OrgRun): AutopilotStepEnv => ({
 
 /** The system never writes to a company whose country is unknown or needs a person's consent (Germany): it acts only on what it knows. */
 const knownCountry = (country: string | null): boolean => country !== null && country.trim() !== "" && !isConsentRequired(country.trim());
-const pickable = (c: Candidate): boolean => knownCountry(c.country);
+const WEBSITE_QUALIFICATIONS_PER_PASS = 5;
+const awaitingWebsiteScore = (c: Candidate): boolean =>
+  c.lya_evidence_comparison == null && !c.removed && !c.research_started &&
+  (c.gate_result == null || c.gate_result === "ACCEPTED");
+const pickable = (c: Candidate): boolean => {
+  const score = c.lya_evidence_comparison?.score;
+  return score != null && score >= AUTOPILOT_LEAD_SCORE_CUTOFF && knownCountry(c.country);
+};
+const needsResearch = (c: Candidate): boolean =>
+  pickable(c) && !c.removed && c.gate_result === "ACCEPTED" && c.company_id !== null && !c.research_started;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // a, b, c: discovery, the confirmation and research
@@ -264,9 +279,13 @@ async function stepDiscovery(r: OrgRun): Promise<void> {
   if (latest) {
     if (latest.status === "SEARCHING" && Date.now() - Date.parse(latest.created_at) < SEARCH_TIMEOUT_MS) return; // a search is running
     if (latest.status === "SHORTLISTED" || latest.status === "CONFIRMED") {
-      const stale = latest.status === "SHORTLISTED" && isStale(latest, { icp_version: selection.icp_version, offer_id: selection.offer.id });
-      const eligible = toConfirm(await r.store.listCandidates(org, latest.id)).filter(pickable);
-      if (!stale && eligible.length > 0) return; // there is still a shortlist to work through
+      const stale = isStale(latest, { icp_version: selection.icp_version, offer_id: selection.offer.id });
+      if (!stale) {
+        const candidates = await r.store.listCandidates(org, latest.id);
+        if (candidates.some(awaitingWebsiteScore) || toConfirm(candidates).some(pickable)) return;
+        const retries = candidates.filter(needsResearch).flatMap((c) => c.company_id ?? []);
+        if (retries.length > 0 && (await r.store.getDraftCompanies(org, retries)).some((c) => c.status === "IMPORTED")) return;
+      }
     }
   }
   if (!(await more(r))) return;
@@ -277,11 +296,30 @@ async function stepDiscovery(r: OrgRun): Promise<void> {
 
 async function stepConfirm(r: OrgRun): Promise<void> {
   const org = r.ctx.org.id;
-  const cap = r.settings.companies_per_day;
-  if (cap <= 0) return;
   const latest = await r.store.getLatestDiscoveryRun(org);
   if (!latest || (latest.status !== "SHORTLISTED" && latest.status !== "CONFIRMED")) return;
-  if (toConfirm(await r.store.listCandidates(org, latest.id)).filter(pickable).length === 0) return;
+  const selection = await requireSelectedOffer(r.ctx);
+  if (isStale(latest, { icp_version: selection.icp_version, offer_id: selection.offer.id })) return;
+
+  const candidates = await r.store.listCandidates(org, latest.id);
+  const pending = candidates.filter((c) => !c.removed && c.lya_qualification_score == null);
+  if (pending.length > 0) {
+    if (!(await more(r))) return;
+    const scores = await scoreShortlist(selection, pending);
+    for (const [index, candidate] of pending.entries()) {
+      const score = scores[index];
+      if (score != null) await r.store.saveLeadQualificationScore(org, latest.id, candidate.id, score);
+    }
+  }
+
+  const pendingWebsite = candidates.filter(awaitingWebsiteScore).slice(0, WEBSITE_QUALIFICATIONS_PER_PASS);
+  if (pendingWebsite.length > 0) {
+    const reader = pageReaderForRun();
+    if (reader && await more(r)) await qualifyWithWebsiteEvidence(r.store, org, latest.id, selection, pendingWebsite, reader);
+  }
+
+  const cap = r.settings.companies_per_day;
+  if (cap <= 0 || !toConfirm(await r.store.listCandidates(org, latest.id)).some(pickable)) return;
   if ((await r.store.readAutopilotDay(org, r.day)).companies_started >= cap) return;
   let taken = 0;
   try {
@@ -304,7 +342,10 @@ async function stepResearch(r: OrgRun): Promise<void> {
   const org = r.ctx.org.id;
   const latest = await r.store.getLatestDiscoveryRun(org);
   if (!latest || latest.status !== "CONFIRMED") return;
-  const waiting = (await r.store.listCandidates(org, latest.id)).filter((c) => !c.removed && c.gate_result === "ACCEPTED" && c.company_id !== null && !c.research_started).slice(0, 10);
+  const waiting = (await r.store.listCandidates(org, latest.id)).filter(needsResearch).slice(0, 10);
+  if (waiting.length === 0) return;
+  const selection = await currentSelection(r.ctx);
+  if (isStale(latest, selection)) return;
   for (const c of waiting) {
     if (!(await more(r))) return;
     const companyId = c.company_id as string;
@@ -419,7 +460,7 @@ async function gateOne(r: OrgRun, d: DraftRow, prior: AutopilotDecisionRow | und
       assessed = await assessDraft(r.ctx, r.store, d, r.at, withSettings());
     }
   }
-  const { input, verdict } = assessed;
+  const { verdict } = assessed;
   if (verdict.inactive) return;
 
   if (verdict.release) {
@@ -433,19 +474,24 @@ async function gateOne(r: OrgRun, d: DraftRow, prior: AutopilotDecisionRow | und
 
   if (isStillWaitingForScore(verdict.reasons, d.created_at, r.at)) return; // left waiting: nothing is recorded yet
 
-  // the band is the one and only problem and rewrites are left: write it again (the writer is told what the readers rated lowest), at most AUTOPILOT_MAX_REWRITES times
-  if (kind === "FIRST" && shouldRewrite(verdict.reasons) && input.rewritesUsed < AUTOPILOT_MAX_REWRITES) {
+  // Low and Medium drafts use reader feedback and the ordinary writing budgets.
+  // Approval and delivery are checked independently after a version reaches High.
+  const pendingKey = `${org}|${d.company_id}`;
+  if (kind !== "REPLY" && shouldRewrite(verdict.reasons) && !pendingDraftTasks.has(pendingKey) && !askedRecently(pendingKey, r.at)) {
     let wrote = false;
     await attempt(r, "rewrite", async () => {
-      const written = await writeFirstDraft(r.ctx, d.company_id, spendDraftPlace(r, "drafts_written", r.settings.companies_per_day));
+      const spend = spendDraftPlace(r, "drafts_written", r.settings.companies_per_day);
+      const outreach = kind === "FOLLOW_UP" && d.parent_draft_id ? await r.store.getOutreachByDraft(org, d.parent_draft_id) : null;
+      const written = kind === "FIRST" ? await writeFirstDraft(r.ctx, d.company_id, spend)
+        : outreach ? await requestFollowUpRow(r.ctx, r.store, { outreach_id: outreach.id }, spend) : { declined: true } as const;
       if ("row" in written) {
         wrote = true;
         r.fresh.add(written.row.id);
         r.counts.drafts_written += 1;
       } else if ("pending" in written) {
         wrote = true;
-        askedPending.set(`${org}|${d.company_id}`, r.at.getTime());
-        pendingDraftTasks.set(`${org}|${d.company_id}`, written.pending.task_id);
+        askedPending.set(pendingKey, r.at.getTime());
+        pendingDraftTasks.set(pendingKey, written.pending.task_id);
       }
     });
     if (wrote) return;
@@ -485,6 +531,7 @@ async function stepQueue(r: OrgRun): Promise<void> {
   const facts = await loadOrgFacts(r.store, org, r.at);
   const companionReady = facts.li.enabled && !facts.li.paused && !facts.li.kill_switch && facts.devices >= 1;
   if (!companionReady) return; // off, paused, stopped or no paired computer: nothing is queued
+  let roles: Promise<string[]> | undefined;
   for (const d of await listReleasedByAutopilot(r.store, org, QUEUE_CAP)) {
     if (!(await more(r))) return;
     // CR-018 F4: an answer is queued only while answering and reading are on, a booking link is saved and the text holds THAT link. Otherwise it is stopped for good: its approval is taken back (a safety net for
@@ -498,14 +545,24 @@ async function stepQueue(r: OrgRun): Promise<void> {
         continue;
       }
     }
+    if (d.sequence !== 3 && !(await hasHighReaderScore(r.store, org, d.id, d.version))) continue;
     // a draft that has a task is not queued again, except one the system itself took back when Autopilot was switched off or paused (AUTOPILOT_STOPPED): that is the only task that does not count.
     // A task a person cancelled, that a kill switch cancelled, or that ended is the person's to decide.
     const tasks = await r.store.listTasksOfDraft(org, d.id, TASK_STATES);
-    if (tasks.some((t) => !(t.state === "CANCELLED" && t.result_code === "AUTOPILOT_STOPPED"))) continue;
+    if (tasks.some((t) => !(t.state === "CANCELLED" && (t.result_code === "AUTOPILOT_STOPPED" || t.result_code === "OUTREACH_NOT_QUALIFIED")))) continue;
     const contact = await contactForDraft(r.store, org, d, r.at);
     if (!contact) continue;
+    if (d.sequence === 1 && (contact.thread_closed_at !== null || !contactAllowed(contact, r.at))) continue;
     if (d.sequence === 3 && contact.connection_state !== "CONNECTED") continue; // an answer goes to a connected contact only (the reply came from one); the system never sends a request for it
     await attempt(r, "queue", async () => {
+      if (d.sequence === 1 || contact.connection_state === "NOT_CONNECTED") {
+        roles ??= titleKeywordsOfOrg(r.store, org);
+        if (!(await autopilotContactPolicy(r.store, org, d.company_id, await roles, r.at))) return;
+      }
+      if (d.sequence !== 3) {
+        await refreshOutreachQualification(r.store, org, contact, r.at);
+        if (!(await hasQualifiedOutreach(r.store, org, contact, r.at)) || !(await more(r))) return;
+      }
       if (contact.connection_state === "NOT_CONNECTED") {
         await queueTask(r.ctx, { kind: "CONNECT", contact_id: contact.id }); // the request goes first; the message waits for it
         await take(r, "queued", AUTOPILOT_NO_LIMIT);

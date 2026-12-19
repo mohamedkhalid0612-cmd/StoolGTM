@@ -60,7 +60,7 @@ export function ShortlistCard({
       </div>
       {overall ? (
         <div data-testid="overall-qualified-lead-score" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-card bg-accent-soft px-4 py-3 text-brand">
-          <p className="m-0 text-[13px] font-semibold">Overall qualified lead score</p>
+          <p className="m-0 text-[13px] font-semibold">Average fit and reachability score</p>
           <p className="m-0 text-[26px] leading-none font-semibold">
             {overall.score}
             <span className="text-sm font-medium"> / 100</span>

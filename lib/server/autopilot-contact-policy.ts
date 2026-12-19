@@ -1,0 +1,91 @@
+import { titleKeywordsFromRoles, type IcpInput } from "@/lib/contracts";
+import { scoringInputFor, toFindingView, type StoredFinding } from "@/lib/domain/evidence";
+import { nicheLevelOf } from "@/lib/research/discovery/fit";
+import { computeScore, mentionsAffirmed } from "@/lib/research/scoring";
+import { parseEmployeeRange } from "@/lib/research/verify";
+import type { Store } from "./store";
+
+/** Size determines how high to start. An unknown size leaves the decision with functional leaders. */
+export function decisionTitles(employees: number | null, functionalRoles: readonly string[]) {
+  const primary = titleKeywordsFromRoles(functionalRoles).slice(0, 3);
+  const growthRoles = primary.includes("head of marketing") ? ["head of growth and marketing", "growth and marketing lead"] : [];
+  const specialties = primary.flatMap((role) => {
+    const match = /^(?:head|director|vp|vice president) of (.+)$/i.exec(role);
+    return match ? [`VP of ${match[1]}`, `${match[1]} Director`] : [];
+  });
+  if (employees !== null && employees <= 50) {
+    return titleKeywordsFromRoles(["Founder", "CEO", "Managing Director", "Owner", ...primary, "Director", "General Manager"]);
+  }
+  if (employees !== null && employees <= 250) {
+    return titleKeywordsFromRoles([...primary, ...growthRoles, ...specialties.slice(0, 1), "CEO", ...specialties.slice(1, 2), "VP", "Director", "General Manager", "COO"]);
+  }
+  return titleKeywordsFromRoles([...primary, ...growthRoles, ...specialties.slice(0, 2), "VP", "Director", "General Manager", "COO"]);
+}
+
+const BUSINESS_SOFTWARE = /^b2b software(?: companies)?$/i;
+const productForBusinesses = (value: string): boolean =>
+  /\b(?:software|saas|platform)\b/i.test(value) &&
+  /\b(?:its own|our own|their own|owns?|operates|developed|sells?|offers?|provides?|built|runs?)\b/i.test(value) &&
+  /\b(?:b2b|business(?:es)?|enterprises?|companies|organisations?|organizations?|finance teams?)\b/i.test(value);
+
+function startupEvidence(field: string | undefined, value: string, year: number): boolean {
+  if (field === "company_stage" && /^(?:early[- ]stage startup|startup|(?:pre[- ]seed|seed|series a)(?: startup| funding)?)\.?$/i.test(value.trim())) return true;
+  if (/\b(?:as a startup,? we|we are (?:an? )?(?:early[- ]stage )?startup)\b/i.test(value)) return true;
+  if (/\b(?:has raised|we raised|raised a)\b.{0,85}\b(?:pre[- ]seed|seed|series a)\b/i.test(value)) return true;
+  if (field !== "founding_year" && field !== "company_stage") return false;
+  const found = /\b(?:founded|incorporated|established)(?: in)?\s+(20\d{2})\b/i.exec(value);
+  const foundingYear = found ? Number(found[1]) : NaN;
+  return foundingYear >= year - 3 && foundingYear <= year;
+}
+
+export type AutopilotCompanyEvidence = {
+  company: { id: string; country: string; employees: number | null };
+  icpVersion: number;
+  rows: readonly StoredFinding[];
+};
+
+function researchedCompanyFit(criteria: IcpInput, { company, icpVersion, rows }: AutopilotCompanyEvidence, at: Date) {
+  const outcome = computeScore(scoringInputFor({
+    companyId: company.id, icpVersion, icp: criteria, company, rows, today: at,
+  }));
+  const facts = rows.map((row) => toFindingView(row, { today: at, freshnessMonths: criteria.freshness_months })).filter((row) => row.citable);
+  const sourced = facts.filter((row) => row.label === "VERIFIED_SOURCE" || row.label === "REGISTRY");
+  if (criteria.company_stage === "startup" && !sourced.some((row) => startupEvidence(row.field, row.claim, at.getUTCFullYear()))) return null;
+  const b2bSoftware = criteria.industries.some((industry) => BUSINESS_SOFTWARE.test(industry)) &&
+    sourced.some((row) => row.field === "industry" && productForBusinesses(`${row.claim} ${row.snippet ?? ""}`));
+  if (!b2bSoftware && !outcome.score?.criteria.some((item) => item.id === "C1_industry" && item.result === "MET" &&
+      item.fact_ids.some((id) => facts.some((row) => row.id === id)))) return null;
+  const niche = criteria.niche?.trim();
+  if (niche && !(b2bSoftware && BUSINESS_SOFTWARE.test(niche)) && !facts.some((row) => row.label === "VERIFIED_SOURCE" && (row.field === "industry" || row.signal_type === "website") &&
+      nicheLevelOf(niche, `${row.claim} ${row.snippet ?? ""}`) > 0)) return null;
+  return { outcome, facts, sourced };
+}
+
+/** Apply the full company criteria before outreach, including country and any hard employee range. */
+export function autopilotOutreachIcpMatch(criteria: IcpInput, evidence: AutopilotCompanyEvidence, at: Date): boolean {
+  if (!criteria.countries.includes(evidence.company.country.toUpperCase())) return false;
+  const fit = researchedCompanyFit(criteria, evidence, at);
+  if (!fit || fit.outcome.status !== "SCORED") return false;
+  if (fit.sourced.some((row) => (row.field === "industry" || row.signal_type === "website") &&
+    criteria.exclusions.some((term) => mentionsAffirmed(`${row.claim} ${row.snippet ?? ""}`, term)))) return false;
+  return !fit.outcome.score?.criteria.some((item) => item.id === "C2_size" && item.result !== "MET");
+}
+
+/** Look up the same research used for fit and suggest suitable roles based on company size. */
+export async function autopilotContactPolicy(store: Store, orgId: string, companyId: string, roles: readonly string[], at: Date) {
+  const [company, icp, evidence] = await Promise.all([
+    store.getRunCompany(orgId, companyId),
+    store.latestIcp(orgId),
+    store.loadEvidence(orgId, companyId),
+  ]);
+  if (!company || company.status !== "RESEARCHED" || !icp || !evidence.runId || evidence.injectionFlagged) return null;
+  const fit = researchedCompanyFit(icp.criteria, { company, icpVersion: icp.version, rows: evidence.rows }, at);
+  if (!fit) return null;
+  const sizes = fit.facts.filter((row) => row.field === "employee_count" && row.label !== "USER_SUPPLIED")
+    .flatMap((row) => {
+      const range = parseEmployeeRange(row.claim);
+      return range ? [range.hi] : [];
+    });
+  const employees = sizes.length ? Math.max(...sizes) : company.employees;
+  return { company_name: company.name, title_keywords: decisionTitles(employees, roles) };
+}

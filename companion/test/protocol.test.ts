@@ -230,16 +230,16 @@ describe("the allowed origins", () => {
 });
 
 describe("the element names", () => {
-  it("are all CSS selectors, and only the four text elements may be read as text", () => {
+  it("permits text reads only for the listed elements", () => {
     expect(ELEMENT_NAMES.length).toBeGreaterThan(5);
     for (const name of ELEMENT_NAMES) expect(ELEMENTS[name as keyof typeof ELEMENTS].css.length, name).toBeGreaterThan(3);
     // CR-018 added `theirMessage` (the contact's own messages, read by CHECK_REPLY only). The result cards are read through CARDS, not through a text element.
-    expect(ELEMENT_NAMES.filter((n) => "text" in ELEMENTS[n as keyof typeof ELEMENTS]).sort()).toEqual(["messageBox", "noticeText", "ownMessage", "theirMessage"]);
+    expect(ELEMENT_NAMES.filter((n) => "text" in ELEMENTS[n as keyof typeof ELEMENTS]).sort()).toEqual(["messageBox", "noticeText", "ownMessage", "profileHeadline", "theirMessage"]);
   });
 
-  it("theirMessage is the only element that names how many texts it returns, and it is five", () => {
+  it("bounds the number of profile and conversation text elements", () => {
     const withLast = ELEMENT_NAMES.filter((n) => "last" in ELEMENTS[n as keyof typeof ELEMENTS]);
-    expect(withLast).toEqual(["theirMessage"]);
+    expect(withLast).toEqual(["profileHeadline", "theirMessage"]);
     expect((ELEMENTS.theirMessage as { last: number }).last).toBe(LINKEDIN_REPLY_MAX_MESSAGES);
   });
 

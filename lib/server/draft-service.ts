@@ -77,7 +77,10 @@ import { validateDraft, type DraftValidationContext } from "@/lib/domain/draft-v
 import { usagePeriod } from "@/lib/domain/run";
 import { followUpOfOutreach, followUpValidatorFacts } from "@/lib/domain/followup";
 import { clearsFollowUp, draftOutreachOf, type OutreachRow } from "@/lib/domain/outreach";
-import { uid, type ActingContext } from "./actor";
+import { isAutopilot, uid, type ActingContext } from "./actor";
+import { decisionTitles } from "./autopilot-contact-policy";
+import { contactForDraft } from "./autopilot-core";
+import { loadPublicDecisionMakerActivity, prepareActivityForDraft } from "./autopilot-activity";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { askerOf, requireRoom } from "./usage-service";
@@ -309,11 +312,15 @@ async function gatherMaterial(ctx: ActingContext, store: Store, company: Company
   const offers = offerContextsOf(selected.offers ?? [selected.offer]);
   // draft-v2 (P-43): the ICP's pain points help the writer choose a question; they are guesses, never citable, and V4 refuses a statement that repeats one.
   const painPoints = plainIcpPhrases(selected.profile?.pain_points);
+  const roles = plainIcpPhrases(selected.profile?.decision_roles);
+  const companyRecord = isAutopilot(ctx) ? await store.getRunCompany(ctx.org.id, company.id) : null;
+  const audienceRole = isAutopilot(ctx) ? decisionTitles(companyRecord?.employees ?? null, roles)[0] : undefined;
   const job = DraftJobInput.safeParse({
     company: { id: company.id, name: company.name, domain: company.domain, country: company.country.toUpperCase() },
     icp_version: selected.icp_version,
     facts,
     offers,
+    ...(audienceRole ? { audience_role: audienceRole } : {}),
     ...(painPoints.length > 0 ? { icp: { pain_points: painPoints } } : {}),
     // draft-v3 (P-44): what readers of the version this one replaces rated lowest, when it was below High. Names and numbers only, computed by code.
     ...(readerFeedback ? { reader_feedback: readerFeedback } : {}),
@@ -414,11 +421,20 @@ async function requestDraftRow(ctx: ActingContext, store: Store, companyId: stri
   } else {
     await requireRoom(store, askerOf(ctx), "drafts", { at: now() }); // M6 (FR-CAP-2): a person's new draft is refused at the month's limit (CAP_REACHED); work already started finishes
   }
+  let activity: Awaited<ReturnType<typeof prepareActivityForDraft>> | null = null;
+  if (isAutopilot(ctx)) {
+    const at = now();
+    const contact = await contactForDraft(store, ctx.org.id, { company_id: company.id, sequence: 1, parent_draft_id: null, reply_to_id: null }, at);
+    const review = await loadPublicDecisionMakerActivity(ctx.org.id, company, contact, at);
+    activity = await prepareActivityForDraft(m.selected, company, m.job.facts, review);
+    if (activity.topics.length) m.job.professional_topics = activity.topics;
+  }
   const ai = resolveDraftAi({ orgId: ctx.org.id, userId: uid(ctx) ?? "automatic", companyId: company.id, companyDomain: company.domain, icpVersion: m.selected.icp_version, runId: m.runId, today: today() });
   await audit(ctx, store, "DRAFT_REQUESTED", { type: "company", id: company.id }, {
     company_id: company.id,
     icp_version: m.selected.icp_version,
     facts: m.job.facts.length,
+    ...(activity ? { linkedin_activity: activity.audit } : {}),
     ...(m.leftOut.size > 0 ? { facts_left_out_instruction_like: m.leftOut.size } : {}),
     ...(newest ? { previous_version: newest.version } : {}),
     ...(readerFeedback ? { reader_feedback: readerFeedback.weak.map((w) => w.criterion) } : {}),

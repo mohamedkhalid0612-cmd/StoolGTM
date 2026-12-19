@@ -4,8 +4,8 @@
  *
  *   Pending shown                 -> STILL_PENDING
  *   Connect shown (no Pending)    -> NOT_CONNECTED   (declined, withdrawn or expired: no request is out any more)
- *   Message shown, no Connect     -> ACCEPTED
- *   none of the three             -> UNKNOWN
+ *   First-degree marker shown     -> ACCEPTED
+ *   no conclusive indicator       -> UNKNOWN
  *   a blocker                     -> NEEDS_PERSON with the matching code
  *   not on the task's profile page (a feed, a search page, another person), or a button that matches more than once -> NEEDS_PERSON / PAGE_NOT_AS_EXPECTED: never an answer about the contact
  */
@@ -21,8 +21,8 @@ export async function runCheckConnection(ctx) {
     if (state.ambiguous) return needsPerson(ctx, "PAGE_NOT_AS_EXPECTED", AMBIGUOUS_NOTE);
     if (state.pending) return done(ctx, "STILL_PENDING", "The request is still pending.");
     if (state.connect) return done(ctx, "NOT_CONNECTED", "The contact is not connected and no request is pending.");
-    if (state.message) return done(ctx, "ACCEPTED", "The contact accepted the request.");
-    return done(ctx, "UNKNOWN", "The profile shows none of Connect, Pending or Message, so the program could not tell.");
+    if (state.connected) return done(ctx, "ACCEPTED", "The profile shows a first-degree connection.");
+    return done(ctx, "UNKNOWN", "The profile did not confirm whether the request was accepted.");
   } catch (error) {
     return failed(ctx, failureCodeOf(error), "The step stopped because of an error in the browser. Nothing was done.");
   }

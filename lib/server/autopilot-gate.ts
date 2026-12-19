@@ -91,7 +91,6 @@ export async function assessDraft(ctx: ActingContext, store: Store, draft: Draft
     research: signal,
     contact: contact ? { connection_state: contact.connection_state, last_request_at: contact.last_request_at, do_not_contact: contact.do_not_contact } : null,
     limits: { releasedToday: f.releasedToday, releaseDailyCap: f.li.limits.message_daily },
-    rewritesUsed: Math.max(0, draft.version - 1),
     ...(reply !== undefined ? { reply } : {}),
     at,
   };

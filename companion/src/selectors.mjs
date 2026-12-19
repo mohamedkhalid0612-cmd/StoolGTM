@@ -38,23 +38,24 @@
  *     messages. Before the program types or presses Send, the page must show the one-to-one card of THIS contact (`threadPerson`).
  */
 const TOP_CARD = 'main [data-component-type="LazyColumn"] > :first-child';
+const PROFILE_HEADER = `:nth-match(${TOP_CARD}, 1)`;
 const CONVERSATION = ".msg-form";
 /** The list of events of the open conversation (CR-018: where the messages of the contact are read; exactly one must be on the page, see tasks/check-reply.mjs). */
 const THREAD = ".msg-s-message-list";
 /**
  * One result of the people search and its parts (CR-018). WRITTEN FROM THE REAL PAGE on 2026-12-16: the owner ran a read-only structure printout (tag, class and attribute NAMES only, no text) on a real
  * people-search page. LinkedIn's class names there are scrambled and change with its releases, so NONE is used: only roles and tags. What the printout showed: the results are a `role="list"` inside `main`;
- * each child of the list is a wrapper that holds one `role="listitem"`; inside it ONE link to the profile (`a` with `href` holding `/in/`) wraps the whole card; the name is the `span` with `role="link"`
- * inside the first `p` of the text column; the headline is the `p` in the `div` right after that `p`. (The Connect button is a `button` inside the card, never selected.)
+ * each child of the list is a wrapper that holds one `role="listitem"`. The name line is either a `span[role="link"]` inside the profile link or a profile link on the name line.
+ * The headline is in the `div` immediately below the name line. The Connect button is never selected.
  * The list counts as the people list only when one of its items holds a link to a person, so another list on the page (or a notice) is never taken for it. The card is the list item; the three parts are looked for INSIDE one card.
  */
 const RESULT_LIST = 'main [role="list"]:has(> * > [role="listitem"] a[href*="/in/"])';
 const CARD_ITEM = `${RESULT_LIST} > * > [role="listitem"]`;
 const CARD_PARTS = {
-  /** The name: the visible text of the `role="link"` span in the first line of the card. */
-  name: 'a[href*="/in/"] p > span[role="link"]',
+  /** Read the name without including the sibling connection degree. */
+  name: ':is(a[href*="/in/"] p > span[role="link"], p > a[href*="/in/"])',
   /** The headline: the line right below the name line. (The line after it is the location: never selected.) */
-  headline: 'a[href*="/in/"] p:has(> span[role="link"]) + div p > span',
+  headline: ':is(a[href*="/in/"] p:has(> span[role="link"]), p:has(> a[href*="/in/"])) + div > p > span',
   /** The profile link: its `href` is the one thing read from it. It may be a company page or something else: linkedin-urls.mjs `normalizeProfileLink` decides, never this selector. */
   link: 'a[href*="/in/"]',
 };
@@ -67,8 +68,13 @@ const CARD_PARTS = {
  * The step runners and the browser adapter use the NAMES only.
  */
 export const ELEMENTS = {
-  // The state of the contact on the profile page: Connect (not connected), Pending (a request is out), Message (connected).
+  // LinkedIn also offers Message on some profiles outside your network.
+  firstDegree: { css: `${PROFILE_HEADER} :is([aria-label="1st degree connection" i], :text-matches("^ *[·•]? *1st([ -]degree( connection)?)? *$", "i")):visible` },
+  profileHeadline: { css: `${PROFILE_HEADER} :is(p, .text-body-medium):visible`, text: "inner", last: 20 },
   connectButton: { css: `${TOP_CARD} :is(a, button)[aria-label^="Invite" i]:visible`, single: true },
+  moreProfileActions: { css: PROFILE_HEADER, buttonName: /^More(?: actions)?$/i, single: true },
+  connectMenuItem: { css: '[role="menu"]:visible [role="menuitem"][aria-label^="Invite" i]:has-text("Connect"):visible', single: true },
+  pendingMenuItem: { css: '[role="menu"]:visible [role="menuitem"]:text-matches("^Pending$", "i"):visible' },
   // Pending: a link or button of the top card whose aria-label starts with "Pending" or whose text says "Pending" (the real page's Pending control was not seen yet: both ways are accepted).
   pendingButton: { css: `${TOP_CARD} :is(a, button)[aria-label^="Pending" i]:visible, ${TOP_CARD} :is(a, button):has-text("Pending"):visible` },
   messageButton: { css: `${TOP_CARD} :is(a[href*="/messaging/"], :is(a, button)[aria-label^="Message" i]):visible`, single: true },

@@ -15,8 +15,9 @@ function Summary({ v }: { v: IcpVersion }) {
   const c = v.criteria;
   const rows: [string, string][] = [
     ["Industries", c.industries.length ? c.industries.join(", ") : "Not known"],
+    ...(c.company_stage === "startup" ? [["Company stage", "Startup"] as [string, string]] : []),
     ["Countries", c.countries.length ? c.countries.join(", ") : "Not known"],
-    ["Employees", c.employees_min !== undefined && c.employees_max !== undefined ? `${c.employees_min} to ${c.employees_max}` : "Not stated"],
+    ["Employees", c.employee_size_mode === "role_selection" ? "Used for contact selection" : c.employees_min !== undefined && c.employees_max !== undefined ? `${c.employees_min} to ${c.employees_max}` : "Not stated"],
     ["Signals", c.signals.length ? c.signals.join(", ") : "None"],
     ["Exclusions", c.exclusions.length ? c.exclusions.join(", ") : "None"],
     ["Freshness", `${c.freshness_months} months`],

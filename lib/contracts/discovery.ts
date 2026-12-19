@@ -15,6 +15,7 @@
  *  - a daily cap per organization, reserved before the search is called;
  *  - discovery and confirmation write audit events with counts only (no page text, no snippets).
  */
+import { OutreachQualification } from "./outreach-qualification";
 import { z } from "zod";
 import { IcpSignal } from "./icp";
 import { ImportRowResult } from "./status";
@@ -78,6 +79,18 @@ export const FitItem = z.object({
 });
 export type FitItem = z.infer<typeof FitItem>;
 
+/** Autopilot compares the raw model probability against this inclusive cutoff. */
+export const AUTOPILOT_LEAD_SCORE_CUTOFF = 0.90;
+export const LeadQualificationScore = z.number().min(0).max(1);
+
+export const LyaEvidenceComparison = z.object({
+  score: LeadQualificationScore.nullable(),
+  pages: z.number().int().min(0).max(2),
+  excerpts: z.number().int().min(0).max(4),
+  blocked: z.boolean(),
+});
+export type LyaEvidenceComparison = z.infer<typeof LyaEvidenceComparison>;
+
 export const Candidate = z.object({
   id: z.string(),
   run_id: z.string(),
@@ -94,6 +107,9 @@ export const Candidate = z.object({
   fit: z.array(FitItem).min(1).max(8),
   /** matched / checked, 0 to 1, rounded to 2 decimals. Computed by code; shown with the counts, never as a free-form score. */
   fit_score: z.number().min(0).max(1),
+  /** Raw LYA-GTM-v1 probability for this shortlist's ICP and offer. */
+  lya_qualification_score: LeadQualificationScore.nullable().optional(),
+  lya_evidence_comparison: LyaEvidenceComparison.optional(),
   matched_count: z.number().int().min(0).max(6),
   checked_count: z.number().int().min(1).max(6),
   /** True when the client removed this company from the shortlist. A removed company is never created or researched. */
@@ -156,6 +172,7 @@ export type StartDiscoveryInput = z.infer<typeof StartDiscoveryInput>;
 
 /** GET /api/discovery: the latest run with its shortlist, and how much of today's allowance is used. */
 export const DiscoveryState = z.object({
+  outreach_qualifications: z.array(OutreachQualification).optional(),
   run: DiscoveryRun.nullable(),
   candidates: z.array(Candidate),
   runs_today: z.number().int().min(0),

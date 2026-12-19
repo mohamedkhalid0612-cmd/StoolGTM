@@ -267,27 +267,9 @@ export function phraseHint(typed: string): string | null {
 // The settings form
 // ---------------------------------------------------------------------------------------------------------------------
 
-export interface BandChoice {
-  value: AutopilotMinBand;
-  label: string;
-  description: string;
-}
-
-/** The two levels the contract allows. The numbers come from the contract's thresholds, so the words never drift from what the code checks. */
-export const BAND_CHOICES: readonly BandChoice[] = [
-  {
-    value: "HIGH",
-    label: "High (recommended)",
-    description: `The overall reader score is ${PERSONA_BAND_THRESHOLDS.HIGH.overall} or more, and the lowest of the five readers is ${PERSONA_BAND_THRESHOLDS.HIGH.lowest} or more.`,
-  },
-  {
-    value: "MEDIUM",
-    label: "Medium",
-    description: `The overall reader score is ${PERSONA_BAND_THRESHOLDS.MEDIUM.overall} or more, and the lowest of the five readers is ${PERSONA_BAND_THRESHOLDS.MEDIUM.lowest} or more. More messages go out, and some of them fit their reader less well.`,
-  },
-];
+export const BAND_DESCRIPTION = `High requires an overall reader score of at least ${PERSONA_BAND_THRESHOLDS.HIGH.overall} and at least ${PERSONA_BAND_THRESHOLDS.HIGH.lowest} from each of the five readers.`;
 export const BAND_LEGEND = "Lowest reader score that may be released";
-export const BAND_NOTE = "A message below this level is held for a person. The reader score is an AI estimate from the company's public facts and your ICP. It is not a prediction of replies.";
+export const BAND_NOTE = "Autopilot rewrites Medium and Low drafts within the writing limits. A High draft can be approved automatically when the eligibility checks pass.";
 
 export const bandName = (band: AutopilotMinBand | PersonaBand): string => (band === "HIGH" ? "High" : band === "MEDIUM" ? "Medium" : "Low");
 
@@ -498,7 +480,7 @@ export function inputFromSaved(s: AutopilotSettingsView, enabled: boolean): Auto
 /** What the switch-on dialog lists, so the person confirms with the numbers in front of them. */
 export function startSummaryLines(i: Pick<AutopilotSettingsInput, "min_band" | "discovery_runs_per_day" | "companies_per_day" | "follow_up_after_days"> & Pick<AutopilotSettingsInput, "find_contacts" | "read_replies" | "answer_replies">): string[] {
   const lines = [
-    `Reader score: ${bandName(i.min_band)} or better is released.`,
+    "Automatic approval requires a High reader score.",
     `Up to ${plural(i.discovery_runs_per_day, "search", "searches")} for companies and ${plural(i.companies_per_day, "company", "companies")} started per day.`,
     i.read_replies === true ? `One follow-up after ${plural(i.follow_up_after_days, "day", "days")} without a reply.` : FOLLOW_UPS_OFF_LINE,
   ];

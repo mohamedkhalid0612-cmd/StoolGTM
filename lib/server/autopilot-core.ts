@@ -42,7 +42,7 @@ export function settingsViewOf(row: AutopilotSettingsRow | null): AutopilotSetti
   if (!row) return { ...DEFAULT_VIEW, paused: false, pause_reason: null, paused_at: null, updated_at: null, ceilings: { ...CEILINGS } };
   return {
     enabled: row.enabled,
-    min_band: row.min_band,
+    min_band: "HIGH",
     discovery_runs_per_day: row.discovery_runs_per_day,
     companies_per_day: row.companies_per_day,
     follow_up_after_days: row.follow_up_after_days,
@@ -65,8 +65,8 @@ export async function linkedinAndDay(store: Store, orgId: string, at: Date) {
 }
 
 /**
- * The contact a message goes to. A first message: the organization's oldest contact for the company that can be written to now (a connected one, a request that is queued or pending, or one a
- * request may be made to); when none can, the oldest one (the gate then says CONTACT_NOT_ALLOWED); `null` when there is none. A follow-up: the contact that received the first message (the
+ * A first message prefers a contact chosen by the companion search, then another available contact. If none is available, the oldest contact lets the gate report CONTACT_NOT_ALLOWED.
+ * A follow-up uses the contact that received the first message (the
  * contact of its COMPLETED task); `null` when that cannot be found. An answer to a reply (sequence 3, CR-018 F4): the contact who wrote the reply it answers; `null` when that cannot be found.
  * Reads ids and states only.
  */
@@ -83,7 +83,8 @@ export async function contactForDraft(store: Store, orgId: string, draft: Pick<D
     return (await store.getContacts(orgId, [delivered.contact_id]))[0] ?? null;
   }
   const contacts = await store.listContacts(orgId, draft.company_id);
-  return contacts.find((c) => contactAllowed(c, at)) ?? contacts[0] ?? null;
+  const available = contacts.filter((c) => c.thread_closed_at === null && contactAllowed(c, at));
+  return available.find((c) => c.source === "companion_search") ?? available[0] ?? contacts[0] ?? null;
 }
 
 /**

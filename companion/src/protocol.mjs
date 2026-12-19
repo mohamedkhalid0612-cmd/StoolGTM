@@ -56,7 +56,7 @@ export const NEEDS_PERSON_CODES = [
 ];
 
 /** "Certainly nothing happened on LinkedIn" (for a message: stopped before Send; LEASE_LOST is the one code the server keeps as a plain failure for a message). */
-export const FAILURE_CODES = ["TIMEOUT", "UNEXPECTED_ERROR", "LEASE_LOST"];
+export const FAILURE_CODES = ["TIMEOUT", "UNEXPECTED_ERROR", "LEASE_LOST", "CONTACT_NOT_QUALIFIED"];
 
 /** A lease lasts this long (seconds). Sending a heartbeat does NOT extend it: the companion stops before Send when too little is left. */
 export const LEASE_SECONDS = 300;
@@ -108,6 +108,11 @@ const isText = (v, min, max) => typeof v === "string" && v.trim().length >= min 
  * @param {{ kind?: unknown, company_name?: unknown, title_keywords?: unknown, max_results?: unknown, max_messages?: unknown } | undefined} task
  */
 export function claimShapeFits(task) {
+  const check = task?.profile_check;
+  if (check !== undefined && (!["CONNECT", "MESSAGE"].includes(task.kind) || !check ||
+      !isText(check.company_name, 1, FIND_COMPANY_MAX_CHARS) || !Array.isArray(check.title_keywords) ||
+      check.title_keywords.length < 1 || check.title_keywords.length > FIND_MAX_TITLES ||
+      !check.title_keywords.every((title) => isText(title, FIND_TITLE_MIN_CHARS, FIND_TITLE_MAX_CHARS)))) return false;
   if (task?.kind === "FIND_CONTACTS") {
     const titles = task.title_keywords;
     return (

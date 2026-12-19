@@ -127,6 +127,7 @@ export function profilePage(slug, st) {
   <section class="column" aria-label="profile"><div data-component-type="LazyColumn">
     <div class="first-block"><section class="top-card" componentkey="top">
       <p>${MOCK_NAME}</p>
+      ${st.stage === "connected" || st.stage === "box" ? "<span>1st</span>" : ""}
       <p>Headline of the mock profile</p>
       <div class="actions">${buttons.join("\n    ")}</div>
       ${moreCards}
@@ -178,7 +179,7 @@ export const SEARCH_LIMIT_TEXT = "You've reached the commercial use limit on peo
  * One result card. `href` is the address of the title link exactly as the page holds it (a path, an absolute address, a company page, another host ...); a card whose `href` is not a string has no title link
  * at all (a member whose profile is private). `name` and `headline` are shown as text (escaped: a script tag in a headline is text, as on the real page). Each card also holds a Connect button of its own: a form
  * that the stand-in server counts, so a test can prove that the program never clicks it.
- * @param {{ name?: string, headline?: string, href?: string | null }} c @param {number} i
+ * @param {{ name?: string, headline?: string, href?: string | null, titleLink?: boolean }} c @param {number} i
  */
 const resultCard = (c, i) => {
   // The shape of a real card (2026-12-16, from a structure printout of the real page; scrambled class names left out on purpose): a wrapper holding one role="listitem"; inside it ONE link
@@ -187,10 +188,15 @@ const resultCard = (c, i) => {
   const headline = c.headline === undefined ? "" : `<div><p><span>${escapeHtml(c.headline)}</span></p></div>`;
   const place = "<div><p><span>Mock City, Mock Country</span></p></div>";
   const text = (nameHtml) => `<div><div><div><p componentkey="n${i}">${nameHtml}</p>${headline}${place}</div></div></div>`;
-  const body =
-    typeof c.href === "string"
-      ? `<a tabindex="0" href="${escapeHtml(c.href)}" componentkey="k${i}">${text(`<span role="link" tabindex="0">${escapeHtml(c.name ?? "")}</span><span><span>3rd+</span></span>`)}</a>`
-      : text(`<span>${escapeHtml(c.name ?? "LinkedIn Member")}</span>`);
+  const name = escapeHtml(c.name ?? "");
+  const degree = "<span><span>3rd+</span></span>";
+  let body = text(`<span>${escapeHtml(c.name ?? "LinkedIn Member")}</span>`);
+  if (typeof c.href === "string") {
+    const href = escapeHtml(c.href);
+    body = c.titleLink
+      ? text(`<a href="${href}" data-view-name="search-result-title"><span></span>${name}<span role="img" aria-label="Verified"></span></a>${degree}`)
+      : `<a tabindex="0" href="${href}" componentkey="k${i}">${text(`<span role="link" tabindex="0">${name}</span>${degree}`)}</a>`;
+  }
   return `<div componentkey="c${i}"><div role="listitem"><div data-display-contents>${body}<div>${form("/search/connect", `<input type="hidden" name="card" value="${i}"><button type="submit" aria-label="Invite ${escapeHtml(c.name ?? "this member")} to connect">Connect</button>`)}</div></div></div></div>`;
 };
 

@@ -4,14 +4,14 @@
  *
  * The rules, all in code:
  *  - It runs only when the organization's Autopilot setting `find_contacts` is on (off by default), and only while the LinkedIn companion is switched on, not paused and not stopped.
- *  - The companies are the ones `listAutopilotWork` calls waiting for a contact: researched, no saved contact, no first message yet, never one with no country and never Germany (the consent rule).
+ *  - The companies are ones `listAutopilotWork` calls waiting for a contact. Autopilot checks industry and niche evidence and uses researched company size to select decision roles.
  *    The queue (`queueTask`, the same function a person's click uses, run as the system) refuses anything else again: a suppressed, blocked, on-hold or duplicate company, a company that already has a live
  *    search, one searched less than FIND_RETRY_DAYS ago, one with the most contacts it may have.
  *  - A company is not queued while a search is live (queued or claimed), nor after a search that finished (found or not) within FIND_RETRY_DAYS, nor after a search that failed or needed a person
  *    within FIND_FAILED_COOLDOWN_HOURS. A cancelled search does not hold a company back (the person or the housekeeping cancelled it). So a company whose search found nobody is not searched again for
  *    30 days and does not use up the day's searches while it waits.
  *  - The day's number of searches is \`search_daily\` of the organization's LinkedIn limits (the same number the claim enforces), taken one by one with \`env.take\` (atomic).
- *  - When the ICP has no decision role the search could use as a job title, nothing is queued (the claim would cancel every task, and each one would use a place of the day).
+ *  - Companies with insufficient fit evidence are skipped before they use the day's search budget.
  *
  * Privacy: this step handles company ids only. It reads no name, headline or link and writes only the company id to the audit row \`AUTOPILOT_SEARCH_QUEUED\`. A failure logs the error KIND only.
  */
@@ -21,6 +21,7 @@ import type { AutopilotStepEnv } from "./autopilot-step-env";
 import { queueTask } from "./linkedin-queue-service";
 import { settingsOf } from "./linkedin-core";
 import { titleKeywordsOfOrg } from "./people-service";
+import { autopilotContactPolicy } from "./autopilot-contact-policy";
 
 /** A search that FAILED or needed a person is tried again by the system only after this many hours (a failing page must not use every search of the day). */
 export const FIND_FAILED_COOLDOWN_HOURS = 24;
@@ -37,7 +38,7 @@ export async function runPeopleStep(env: AutopilotStepEnv): Promise<void> {
   const limit = li.limits.search_daily;
   const used = (await store.readAutopilotDay(org, env.day)).searches_queued ?? 0;
   if (limit <= 0 || used >= limit) return;
-  if ((await titleKeywordsOfOrg(store, org)).length === 0) return; // no role to search for: nothing is queued
+  const roles = await titleKeywordsOfOrg(store, org);
 
   const waiting = (await store.listAutopilotWork(org, 0)).waiting;
   if (waiting.length === 0) return;
@@ -54,6 +55,7 @@ export async function runPeopleStep(env: AutopilotStepEnv): Promise<void> {
   for (const companyId of waiting) {
     if (held.has(companyId)) continue;
     if (!(await env.more())) return;
+    if (!(await autopilotContactPolicy(store, org, companyId, roles, env.at))) continue;
     if (!(await env.take("searches_queued", limit))) return; // the day's searches are used up
     try {
       await queueTask(ctx, { kind: "FIND_CONTACTS", company_id: companyId });

@@ -2,6 +2,22 @@
 
 > Written 2026-12-02 from the public model card at <https://huggingface.co/convaiinnovations/laya> (read the same day). Laya is a **deferred P2 item** in the PRD (the LAYA filter, S4 and S6). Update 2026-12-04: a small local Laya reachability estimate IS built (CR-009: `lib/server/laya-client.ts`, `scripts/laya-service.py`, 127.0.0.1:8765, `/estimate`, no key, localhost only, display-only). The design in this guide (decide API on port 7860, API key, ICP-fit decisions) is NOT built; see CR-011 for the proposed path. Facts below come from the model card and are the authors' own claims; a few things could not be confirmed and are listed at the end.
 
+## Local LYA-GTM-v1 qualification for Autopilot
+
+Autopilot scores the shortlist against its ICP, then adds up to four excerpts from the company homepage and About page. It requires the website-evidence score to be at least 90% before starting research. Discover shows both the original score and the website-evidence score. Missing model results are retried on later passes. Manual confirmation and research use their existing rules.
+
+Autopilot uses verified public LinkedIn activity from the decision-maker's previous 90 days. The draft uses professional topics to personalize its question. LAYA also receives bounded excerpts from verified posts. Discover shows the company-only and combined scores separately.
+
+Autopilot checks the same current contact and ICP assessment before queueing outreach and before handing it to the companion. The company must fit the ICP, the decision-maker must have verified LinkedIn history, the evidence must show a clear need for a service the seller offers, and the combined LAYA score must be strictly above 90%. Older assessments without all checks require a fresh review.
+
+Apply migrations 20261218040000, 20261218050000, and 20261218060000 through the normal Supabase migration process. Run the scorer on the same machine as the Next.js server. From the StoolGTM worktree, run:
+
+```powershell
+& 'D:\lya-gtm-v1\.venv-cuda\Scripts\python.exe' scripts/lya-gtm-service.py 'D:\lya-gtm-v1\runs\mockQ_stageB3_10000_cc_softce_top6_e4_s0'
+```
+
+The service loads the local checkpoint offline. Wait for `GET http://127.0.0.1:8766/health` to report `LYA-GTM-v1`. The checkpoint was trained and evaluated on synthetic leads. The cutoff is a model threshold and its precision on real leads has yet to be measured.
+
 ## 1. What Laya is (verified on the model card)
 
 | Item | What the card says |

@@ -9,14 +9,13 @@
  * The rules, each its own reason (a draft may have several):
  *   CHECKS_NOT_PASSED    the draft checks (V1 to V6, and V7 for a follow-up, all in one result) did not pass on THIS version
  *   SCORE_NOT_READY      the reader score of THIS version is not READY (never asked, pending, failed, another version, or a result that cannot be recomputed)
- *   BAND_TOO_LOW         the recomputed band is below the organization's minimum
+ *   BAND_TOO_LOW         the recomputed band is below High
  *   COMPANY_NOT_ALLOWED  the company is suppressed, an existing client, a duplicate or on hold, is unknown, or has no country (the system acts only on what it knows)
  *   CONSENT_NEEDED       the company is in Germany: a person confirms consent (F5); the system never does
  *   NO_CONTACT           there is no saved contact to write to
  *   CONTACT_NOT_ALLOWED  the contact is not connected and no request can be made now (declined or unknown connection, or a request was made less than 90 days ago)
  *   LIMIT_REACHED        today's releases already fill the day the companion can send (the month's 200 drafts are spent when a draft is WRITTEN, never here: a draft that exists is not held because the month is full)
  *   COMPANION_NOT_READY  the LinkedIn companion is off, paused, stopped, or has no paired computer
- *   REWRITES_USED        the automatic rewrites of this company are used up AND the band is too low (a good draft needs no rewrite, so it is never held for this alone)
  *   RESEARCH_NEEDS_LOOK  the company's research was flagged for instruction-like text, or was redone after this draft was written (the facts the draft view calls INJECTION_TEXT_DETECTED and RESEARCH_UPDATED)
  * Autopilot off or paused is not a reason a person can fix on a draft: the result says `inactive` and releases nothing.
  *
@@ -31,7 +30,6 @@
  */
 import {
   AUTOPILOT_HOLD_REASONS,
-  AUTOPILOT_MAX_REWRITES,
   AUTOPILOT_REPLY_TURN_LIMIT,
   LINKEDIN_REREQUEST_BLOCK_DAYS,
   PERSONA_COUNT,
@@ -111,8 +109,6 @@ export interface GateInput {
     /** How many messages the companion may send in a day (its own daily limit): releasing more only makes approved drafts wait. */
     releaseDailyCap: number;
   };
-  /** How many automatic rewrites this company's chain has had. */
-  rewritesUsed: number;
   /** CR-018 F4: set for an answer (kind REPLY); absent for a first message and a follow-up. */
   reply?: GateReply | null;
   at: Date;
@@ -207,11 +203,7 @@ function evaluate(i: GateInput): GateResult {
   // 2. the reader score of this version, and the band recomputed from the ratings
   const recomputed = i.persona.state === "READY" && i.persona.version === i.draft.version ? recomputeBand(i.persona.result) : null;
   if (!recomputed) found.add("SCORE_NOT_READY");
-  const bandTooLow = recomputed !== null && !bandReaches(recomputed.band, i.settings.minBand);
-  if (bandTooLow) {
-    found.add("BAND_TOO_LOW");
-    if (i.rewritesUsed >= AUTOPILOT_MAX_REWRITES) found.add("REWRITES_USED");
-  }
+  if (recomputed !== null && !bandReaches(recomputed.band, "HIGH")) found.add("BAND_TOO_LOW");
 
   // 3. the company
   if (i.company === null || isCompanyBlocked(i.company.status) || i.company.country.trim() === "") found.add("COMPANY_NOT_ALLOWED");
@@ -275,7 +267,9 @@ export function isStillWaitingForScore(reasons: readonly AutopilotHoldReason[], 
 }
 
 /**
- * The one case where a rewrite is the answer: the score is READY and the band is too low and NOTHING else is wrong (a rewrite cannot fix consent, a blocked company, a missing contact
- * or a limit). A rewrite is allowed while `REWRITES_USED` is not among the reasons.
+ * A readiness or send-cap hold can coexist with improving the copy. A blocked
+ * company, consent issue, invalid draft or stale research needs its own fix.
  */
-export const shouldRewrite = (reasons: readonly AutopilotHoldReason[]): boolean => reasons.length === 1 && reasons[0] === "BAND_TOO_LOW";
+export const shouldRewrite = (reasons: readonly AutopilotHoldReason[]): boolean =>
+  reasons.includes("BAND_TOO_LOW") && reasons.every((reason) =>
+    reason === "BAND_TOO_LOW" || reason === "COMPANION_NOT_READY" || reason === "LIMIT_REACHED");

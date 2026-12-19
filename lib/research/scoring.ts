@@ -48,7 +48,7 @@ const mentions = (text: string, term: string): boolean => {
 const NEGATION = /\b(not|no|never|don't|doesn't|do not|does not|without|except|excluding|exclude|avoid|avoids|unlike|non)\b[^.;\n]{0,40}$/;
 
 /** Like `mentions`, but a mention that comes after a negation in the same sentence ("we do not work with gambling") does not count (M4 audit, M4-I13). */
-function mentionsAffirmed(text: string, term: string): boolean {
+export function mentionsAffirmed(text: string, term: string): boolean {
   const t = lower(term.trim());
   if (t === "") return false;
   const re = new RegExp(`(?<![a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "g");

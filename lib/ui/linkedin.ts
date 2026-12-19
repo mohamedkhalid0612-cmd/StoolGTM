@@ -298,6 +298,7 @@ export const FAILURE_WORDS: Record<string, string> = {
   TIMEOUT: "LinkedIn took too long to answer. Nothing was done on LinkedIn.",
   UNEXPECTED_ERROR: "Something unexpected stopped the companion. Nothing was done on LinkedIn.",
   LEASE_LOST: "The companion ran out of time before it finished, so it stopped. Nothing was done on LinkedIn.",
+  CONTACT_NOT_QUALIFIED: "Autopilot could not verify an available decision-maker at this company. No outreach was sent.",
 };
 
 export interface NeedsPersonWords {

@@ -18,6 +18,7 @@ import {
   type StartDiscoveryInput,
 } from "@/lib/contracts";
 import { acceptOutcome, buildDiscoveryState, candidateToRawRow, createdCompany, dedupeSignals, emptyDiscoveryCounts, isStale, SEARCH_LOST_MESSAGE, SEARCH_TIMEOUT_MS, STALE_MESSAGE, tallyResults, toConfirm } from "@/lib/domain/discovery";
+import { hasAnyRole } from "@/lib/domain/roles";
 import { uid, type ActingContext } from "./actor";
 import { getDeps } from "./deps";
 import { DiscoveryError, pageReaderForRun, runDiscoveryLogic, searchForRun } from "./discovery-seam";
@@ -34,7 +35,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The gate's context as discovery needs it, or null when the gate refuses (no selected offer, no complete ICP): the run is then old. */
-async function currentSelection(ctx: ActingContext): Promise<{ icp_version: number; offer_id: string } | null> {
+export async function currentSelection(ctx: ActingContext): Promise<{ icp_version: number; offer_id: string } | null> {
   try {
     const c = await requireSelectedOffer(ctx);
     return { icp_version: c.icp_version, offer_id: c.offer.id };
@@ -76,7 +77,13 @@ async function stateFor(ctx: ActingContext, store: Store, run: DiscoveryRun | nu
 /** GET /api/discovery (all roles): the latest run with its shortlist, today's use of the allowance and whether the run is stale. */
 export async function getDiscovery(ctx: ActingContext): Promise<DiscoveryState> {
   const { store } = await getDeps();
-  return stateFor(ctx, store, await store.getLatestDiscoveryRun(ctx.org.id));
+  const org = ctx.org.id;
+  const [run, icp] = await Promise.all([store.getLatestDiscoveryRun(org), store.latestIcp(org)]);
+  const [state, assessments] = await Promise.all([
+    stateFor(ctx, store, run),
+    icp && hasAnyRole(ctx.roles, ["reviewer"]) ? store.listOutreachQualifications(org, icp.version) : [],
+  ]);
+  return assessments.length ? { ...state, outreach_qualifications: assessments } : state;
 }
 
 /**

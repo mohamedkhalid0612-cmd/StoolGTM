@@ -39,7 +39,7 @@ import {
   autopilotHeldHref,
   autopilotNumberFields,
   autopilotStatusModel,
-  BAND_CHOICES,
+  BAND_DESCRIPTION,
   BLOCKED_WORDS,
   checkAutopilotForm,
   controlModel,
@@ -225,7 +225,7 @@ describe("the typed confirmation", () => {
   it("the dialog lists what will start, in numbers the person set", () => {
     const lines = startSummaryLines({ min_band: "HIGH", discovery_runs_per_day: 1, companies_per_day: 3, follow_up_after_days: 5 });
     // The follow-up line follows the Read replies SETTING (off here, so a person writes follow-ups by hand).
-    expect(lines).toEqual(["Reader score: High or better is released.", "Up to 1 search for companies and 3 companies started per day.", "No follow-ups on its own while Read replies is off. A person writes follow-ups by hand."]);
+    expect(lines).toEqual(["Automatic approval requires a High reader score.", "Up to 1 search for companies and 3 companies started per day.", "No follow-ups on its own while Read replies is off. A person writes follow-ups by hand."]);
     expect(startSummaryLines({ min_band: "MEDIUM", discovery_runs_per_day: 0, companies_per_day: 1, follow_up_after_days: 2 })[1]).toBe("Up to 0 searches for companies and 1 company started per day.");
   });
   it("the follow-up line follows the Read replies setting: on says one follow-up after N days without a reply, off or left out says a person writes them", () => {
@@ -267,11 +267,8 @@ describe("the settings form", () => {
     ]);
   });
   it("offers the two bands the contract allows, High first and recommended, with the contract's thresholds in the words", () => {
-    expect(BAND_CHOICES.map((c) => c.value)).toEqual(["HIGH", "MEDIUM"]);
-    expect(BAND_CHOICES[0].label).toBe("High (recommended)");
-    expect(BAND_CHOICES[0].description).toContain(String(PERSONA_BAND_THRESHOLDS.HIGH.overall));
-    expect(BAND_CHOICES[0].description).toContain(String(PERSONA_BAND_THRESHOLDS.HIGH.lowest));
-    expect(BAND_CHOICES[1].description).toContain(String(PERSONA_BAND_THRESHOLDS.MEDIUM.overall));
+    expect(BAND_DESCRIPTION).toContain(String(PERSONA_BAND_THRESHOLDS.HIGH.overall));
+    expect(BAND_DESCRIPTION).toContain(String(PERSONA_BAND_THRESHOLDS.HIGH.lowest));
   });
   it("starts from the saved settings and notices a change", () => {
     const s = settings();

@@ -118,7 +118,8 @@ class PlaywrightPort {
       if (typeof slug !== "string" || !PLAIN_SLUG_RE.test(slug) || PROFILE_SLUG_FORBIDDEN_RE.test(slug)) throw new Error(`the element ${name} needs a plain profile slug`);
       return page.locator(spec.css.replace("{slug}", slug));
     }
-    return page.locator(spec.css);
+    const locator = page.locator(spec.css);
+    return spec.buttonName ? locator.getByRole("button", { name: spec.buttonName }) : locator;
   }
 
   async open(url) {
@@ -144,6 +145,15 @@ class PlaywrightPort {
     for (const name of names) {
       if (!ELEMENT_NAMES.includes(name)) throw new Error(`unknown element name: ${name}`);
       const loc = this.#locator(page, name, options);
+      if (name === "profileHeadline" && !countOnly) {
+        // LinkedIn can re-render the profile card while it loads. Read the visible
+        // headline candidates together so an index from an old count cannot time out.
+        const matches = await loc.allInnerTexts();
+        const present = matches.length > 0;
+        out[name] = { present, visible: present, enabled: present, count: matches.length,
+          texts: matches.slice(-(ELEMENTS[name].last ?? READ_LIMITS.lastTexts)).map((value) => clipEnds(value)) };
+        continue;
+      }
       const count = await loc.count();
       const first = count > 0 ? loc.first() : null;
       let visible = first !== null && (await first.isVisible());

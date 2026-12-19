@@ -1,4 +1,5 @@
 /** In-memory Store for offline unit tests (no network, no Supabase). Test support only; never imported by app code. */
+import type { StoredQualification } from "./outreach-qualification-store";
 import { IcpInput } from "@/lib/contracts";
 import type { CompanyStatus, Finding, HoldReason, IcpDraftInput, ImportCounts, ImportRow, ImportSummary, ListEntry, Role, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import { scoreColumnsFor, type StoredFinding, type StoredScore } from "@/lib/domain/evidence";
@@ -31,6 +32,17 @@ interface Mem extends MemberRow {
 }
 
 export class FakeStore implements Store {
+  private outreachQualifications = new Map<string, StoredQualification>();
+  async getOutreachQualification(org: string, contact: string, version: number) {
+    return this.outreachQualifications.get(`${org}|${version}|${contact}`) ?? null;
+  }
+  async listOutreachQualifications(org: string, version: number) {
+    return [...this.outreachQualifications].filter(([key]) => key.startsWith(`${org}|${version}|`)).map(([, row]) => row.result);
+  }
+  async saveOutreachQualification(org: string, version: number, row: StoredQualification) {
+    this.outreachQualifications.set(`${org}|${version}|${row.result.contact_id}`, row);
+  }
+
   orgs = new Map<string, string>();
   members: Mem[] = [];
   emails = new Map<string, string>();
@@ -362,6 +374,14 @@ export class FakeStore implements Store {
     if (!run || run.status !== "SHORTLISTED" || !c) return null;
     Object.assign(c, { fit, removed });
     return stripOrg(c);
+  }
+  async saveLeadQualificationScore(orgId: string, runId: string, candidateId: string, score: number): Promise<void> {
+    const candidate = this.discoveryCandidates.find((c) => c.org_id === orgId && c.run_id === runId && c.id === candidateId);
+    if (candidate && candidate.lya_qualification_score == null) candidate.lya_qualification_score = score;
+  }
+  async saveLyaEvidenceComparison(orgId: string, runId: string, candidateId: string, result: NonNullable<Candidate["lya_evidence_comparison"]>): Promise<void> {
+    const candidate = this.discoveryCandidates.find((c) => c.org_id === orgId && c.run_id === runId && c.id === candidateId);
+    if (candidate && candidate.lya_evidence_comparison == null) candidate.lya_evidence_comparison = result;
   }
   async claimDiscoveryConfirm(orgId: string, runId: string): Promise<boolean> {
     const r = this.discoveryRuns.find((x) => x.org_id === orgId && x.id === runId);

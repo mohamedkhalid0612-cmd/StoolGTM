@@ -138,6 +138,10 @@ export const DraftJobInput = z.object({
     .optional(),
   /** Prompt draft-v3 (owner decision P-44, 2026-12-14): how readers rated the version this one replaces, when that was below High. Absent otherwise. */
   reader_feedback: DraftReaderFeedback.optional(),
+  /** Role category used to choose the angle. It is not a fact to cite. */
+  audience_role: z.string().trim().min(1).max(80).optional(),
+  /** Anonymized business topics from recent public activity, for choosing a question. */
+  professional_topics: z.array(z.string().trim().min(1).max(80)).max(4).optional(),
 });
 export type DraftJobInput = z.infer<typeof DraftJobInput>;
 

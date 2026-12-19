@@ -70,6 +70,37 @@ describe("every kind stops at every blocker and does nothing more", () => {
 });
 
 describe("CONNECT", () => {
+  it.each([
+    ["Chief Executive Officer at Acme Ltd", "DONE", "REQUESTED", 1],
+    ["CEO @ Acme I Ex-Example", "DONE", "REQUESTED", 1],
+    ["Founder & CEO, Acme | Product leadership", "DONE", "REQUESTED", 1],
+    ["Cofounder & CEO at Acme (YC W21)", "DONE", "REQUESTED", 1],
+    ["Former CEO at Acme", "FAILED", "CONTACT_NOT_QUALIFIED", 0],
+    ["Former CEO, Acme", "FAILED", "CONTACT_NOT_QUALIFIED", 0],
+    ["CEO, Acme Labs", "FAILED", "CONTACT_NOT_QUALIFIED", 0],
+    ["CEO at Other, Acme", "FAILED", "CONTACT_NOT_QUALIFIED", 0],
+    ["CEO at Acme Labs", "FAILED", "CONTACT_NOT_QUALIFIED", 0],
+    ["CEO at Acme | No unsolicited requests", "FAILED", "CONTACT_NOT_QUALIFIED", 0],
+    ["Intern at Acme", "FAILED", "CONTACT_NOT_QUALIFIED", 0],
+  ])("checks current affiliation, seniority and availability before clicking for %s", async (profileHeadline, outcome, code, count) => {
+    const task = { ...makeTask("CONNECT"), profile_check: { company_name: "Acme", title_keywords: ["CEO"] } };
+    const attempt = run("CONNECT", { profile: "connect", profileHeadline }, { task });
+    expect((await attempt.outcome).result).toMatchObject({ outcome, code });
+    expect(attempt.port.invitationsSent).toBe(count);
+  });
+
+  it.each([
+    ["CEO @ Acme | Get started at acme.dev", 1],
+    ["CEO @ Acme | Get started at acme.dev.example.com", 0],
+    ["CEO @ Acme | Previously at Acme.dev", 0],
+    ["CEO @ Another | Visit acme.dev", 0],
+  ])("requires the exact company domain for an abbreviated employer in %s", async (profileHeadline, count) => {
+    const task = { ...makeTask("CONNECT"), profile_check: { company_name: "Acme.Dev", title_keywords: ["CEO"] } };
+    const attempt = run("CONNECT", { profile: "connect", profileHeadline }, { task });
+    await attempt.outcome;
+    expect(attempt.port.invitationsSent).toBe(count);
+  });
+
   it("clicks Connect, then 'Send without a note', and reports REQUESTED once Pending is shown", async () => {
     const { port, outcome } = run("CONNECT", { profile: "connect" });
     const o = await outcome;
@@ -98,10 +129,22 @@ describe("CONNECT", () => {
     expect(port.clicked).toEqual([]);
   });
 
-  it("reports ALREADY_CONNECTED without clicking when only Message is shown", async () => {
+  it("reports ALREADY_CONNECTED without clicking when the profile shows a first-degree connection", async () => {
     const { port, outcome } = run("CONNECT", { profile: "connected" });
     expect((await outcome).result).toEqual({ outcome: "DONE", code: "ALREADY_CONNECTED" });
     expect(port.clicked).toEqual([]);
+  });
+
+  it("does not treat an open Message button as evidence of an accepted connection", async () => {
+    const profile = { profile: "connected", messageWithoutConnection: true } as const;
+    const connect = run("CONNECT", profile);
+    const check = run("CHECK_CONNECTION", profile);
+    const message = run("MESSAGE", profile);
+
+    expect((await connect.outcome).result).toMatchObject({ outcome: "NEEDS_PERSON" });
+    expect((await check.outcome).result).toEqual({ outcome: "DONE", code: "UNKNOWN" });
+    expect((await message.outcome).result).toMatchObject({ outcome: "NEEDS_PERSON" });
+    for (const { port } of [connect, check, message]) expect(port.clicked).toEqual([]);
   });
 
   it("stops with PAGE_NOT_AS_EXPECTED when the profile shows none of the three buttons", async () => {

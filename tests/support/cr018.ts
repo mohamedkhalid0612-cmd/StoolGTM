@@ -189,14 +189,31 @@ export async function seedResearched(store: FakeStore, o: { name?: string; count
     finding(store, { claim: `${name} has 6 open positions`, field: "hiring", snippet: "We currently have 6 open positions across our clinics.", source_url: "https://marigold.example/careers", retrieved_at: "2026-12-09T10:00:00.000Z", published_on: "2026-11-20" }),
     finding(store, { claim: `${name} opened a new clinic in Leeds`, field: "expansion", snippet: "In October we opened our newest clinic in Leeds, our fourth site.", source_url: "https://marigold.example/news", retrieved_at: "2026-12-09T10:00:00.000Z", published_on: "2026-10-15" }),
     finding(store, { claim: `${name} is probably planning to open more clinics`, field: "expansion_plan", label: "AI_HYPOTHESIS" }),
+    finding(store, { claim: `${name} operates dental clinics`, field: "industry", snippet: "We operate dental clinics in the UK.", source_url: "https://marigold.example/about", retrieved_at: "2026-12-09T10:00:00.000Z" }),
   ];
   for (const f of list) store.findings.push({ ...f, resolution: null, org_id: org, company_id: id, run_id: runId });
   return { id, name };
 }
 
 /** A saved contact for the company (connected unless `state` says otherwise). */
-export const contactFor = (store: FakeStore, companyId: string, state: StoredContact["connection_state"] = "CONNECTED", name = "Quentin Zephyrwood"): StoredContact =>
-  seedContact(store, ORG, companyId, { state, name, slug: `q-${companyId.slice(-4)}` });
+export const contactFor = (store: FakeStore, companyId: string, state: StoredContact["connection_state"] = "CONNECTED", name = "Quentin Zephyrwood"): StoredContact => {
+  const contact = seedContact(store, ORG, companyId, { state, name, slug: `q-${companyId.slice(-4)}` });
+  const version = Math.max(1, ...store.icps.filter((row) => row.org_id === ORG).map((row) => row.version));
+  void store.saveOutreachQualification(ORG, version, {
+    profile_url: contact.profile_url,
+    result: {
+      company_id: companyId, contact_id: contact.id, contact_name: name, company_name: "Test company",
+      company_score: .95, combined_score: .93, history: "found", linkedin_evidence: "post_details",
+      posts: [{ url: "https://www.linkedin.com/posts/example_test-activity-7508167489999048704", day: "2026-12-01", topics: ["product updates"] }],
+      evidence_checks: {
+        icp_match: true,
+        service_need: { offering: "Dental supplies", source: "linkedin", source_url: "https://www.linkedin.com/posts/example_test-activity-7508167489999048704" },
+      },
+      checked_at: "2026-12-15T00:00:00.000Z", expires_at: "2027-01-15T00:00:00.000Z",
+    },
+  });
+  return contact;
+};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Autopilot and the companion

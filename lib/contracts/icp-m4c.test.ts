@@ -80,6 +80,7 @@ describe("what must be filled in before offers and company search (owner request
   it("niche first, then the company size (both ends); ready when both are set", () => {
     expect(missingBeforeProgress({})).toBe(NICHE_FIRST);
     expect(missingBeforeProgress({ niche: "B2B software companies" })).toBe(SIZE_FIRST);
+    expect(missingBeforeProgress({ niche: "B2B software companies", employee_size_mode: "role_selection" })).toBeNull();
     expect(missingBeforeProgress({ niche: "B2B software companies", employees_min: 10 })).toBe(SIZE_FIRST);
     expect(missingBeforeProgress({ niche: "B2B software companies", employees_min: 10, employees_max: 200 })).toBeNull();
   });

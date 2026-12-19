@@ -23,6 +23,8 @@
  * A rehearsal (`rehearse: true`) goes through every step except that nothing counts: no claim time, no attempt, no audit row, no check task is made, and its result changes nothing.
  * The answer to the companion carries the profile link and, for a message, the approved text and its hash: never the contact's name. Audit details: ids, kinds and counts.
  */
+import { hasHighReaderScore } from "./persona-service";
+import { hasQualifiedOutreach } from "./outreach-qualification";
 import { randomUUID } from "node:crypto";
 import {
   FIND_QUEUE_EXPIRY_HOURS,
@@ -62,6 +64,7 @@ import type { AutopilotSettingsRow } from "./autopilot-store";
 import type { DeviceContext } from "./companion-auth";
 import { ApiError } from "./errors";
 import { titleKeywordsOfOrg } from "./people-service";
+import { autopilotContactPolicy } from "./autopilot-contact-policy";
 import { auditLinkedin, cancelOpenTask, cancelOpenTasksOfContact, endConnectWithoutRequest, endDeliveryUnknown, pauseAfterRepeatedFailures, releaseWaitingMessages, settingsOf } from "./linkedin-core";
 import { linkedinNow } from "./linkedin-clock";
 import { tickFromClaim } from "./autopilot-runner";
@@ -209,17 +212,29 @@ async function housekeeping(store: Store, orgId: string, settings: Settings, at:
 interface Ready {
   text?: string;
   hash?: string;
+  firstMessage?: boolean;
   /** A people search: the company's name and the ICP's job-title phrases (never a person). */
   find?: { company_name: string; title_keywords: string[] };
+  profileCheck?: { company_name: string; title_keywords: string[] };
 }
 
 /**
  * CR-018 F2: the look at a queued people search. The company must still be open (and, for a search the system queued, still have a known country that is not Germany); the ICP must still have a
  * role to search for (else the task is cancelled, never handed out with nothing to look for). Hands out the company's name and the phrases.
  */
-async function recheckFind(task: TaskRow, company: { name: string; country: string } | undefined, companyBlocked: boolean, titles: () => Promise<string[]>): Promise<{ cancel: CancelCode } | { ready: Ready }> {
+async function recheckFind(
+  task: TaskRow,
+  company: { name: string; country: string } | undefined,
+  companyBlocked: boolean,
+  titles: () => Promise<string[]>,
+  policy: () => Promise<NonNullable<Ready["find"]> | null>,
+): Promise<{ cancel: CancelCode } | { ready: Ready }> {
   if (!company || companyBlocked) return { cancel: "COMPANY_BLOCKED" };
-  if (task.queued_by === null && (company.country.trim() === "" || isConsentRequired(company.country))) return { cancel: "COMPANY_BLOCKED" }; // the system never searches there
+  if (task.queued_by === null) {
+    if (company.country.trim() === "" || isConsentRequired(company.country)) return { cancel: "COMPANY_BLOCKED" };
+    const find = await policy();
+    return find ? { ready: { find } } : { cancel: "COMPANY_BLOCKED" };
+  }
   const title_keywords = await titles();
   if (title_keywords.length === 0) return { cancel: "NO_TITLE_KEYWORDS" };
   return { ready: { find: { company_name: company.name, title_keywords } } };
@@ -233,11 +248,20 @@ async function recheck(store: Store, orgId: string, task: TaskRow, contact: Cont
   if (task.queued_by === null && task.kind !== "CHECK_CONNECTION" && company && (company.country.trim() === "" || isConsentRequired(company.country.trim()))) return { cancel: "COMPANY_BLOCKED" };
   if (contact.do_not_contact) return { cancel: "DO_NOT_CONTACT" }; // whatever the kind: nothing more is done for a person who asked to be left alone
   if (task.kind === "CHECK_REPLY") return contact.thread_closed_at === null ? { ready: {} } : { cancel: "THREAD_CLOSED" };
-  if (task.kind === "CONNECT") return contact.connection_state === "REQUEST_QUEUED" ? { ready: {} } : { cancel: "CONTACT_CHANGED" };
+  if (task.kind === "CONNECT") {
+    if (task.queued_by === null && !(await hasQualifiedOutreach(store, orgId, contact, linkedinNow()))) return { cancel: "OUTREACH_NOT_QUALIFIED" };
+    return contact.connection_state === "REQUEST_QUEUED" ? { ready: {} } : { cancel: "CONTACT_CHANGED" };
+  }
   if (task.kind === "CHECK_CONNECTION") return contact.connection_state === "REQUEST_PENDING" || contact.connection_state === "UNKNOWN" ? { ready: {} } : { cancel: "CONTACT_CHANGED" };
   if (contact.connection_state !== "CONNECTED") return { cancel: "NOT_CONNECTED" };
   const draft = task.draft_id ? await store.getDraft(orgId, task.draft_id) : null;
   if (!draft) return { cancel: "DRAFT_CHANGED" };
+  if (task.queued_by === null && draft.sequence !== 3 && !(await hasQualifiedOutreach(store, orgId, contact, linkedinNow()))) {
+    return { cancel: "OUTREACH_NOT_QUALIFIED" };
+  }
+  if (task.queued_by === null && draft.sequence !== 3 && !(await hasHighReaderScore(store, orgId, draft.id, draft.version))) {
+    return { cancel: "DRAFT_CHANGED" };
+  }
   if (draft.sequence === 3) {
     // CR-018 F4: an answer is for an open conversation; one closed after the answer was queued is not written to (the database claim only refuses a closed conversation for a read)
     if (contact.thread_closed_at !== null) return { cancel: "THREAD_CLOSED" };
@@ -260,7 +284,7 @@ async function recheck(store: Store, orgId: string, task: TaskRow, contact: Cont
     if (parent && clearsFollowUp(parent.outcome)) return { cancel: "FOLLOW_UP_NOT_NEEDED" };
   }
   const { text, hash } = companionText(draft);
-  return { ready: { text, hash } };
+  return { ready: { text, hash, firstMessage: draft.sequence === 1 } };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -277,11 +301,11 @@ function handedOut(row: TaskRow, contact: Pick<ContactRow, "profile_url"> | null
   const base = { task_id: row.id, profile_url: (contact as Pick<ContactRow, "profile_url">).profile_url, lease_expires_at };
   const task: ClaimedTask =
     row.kind === "MESSAGE"
-      ? { ...base, kind: "MESSAGE", text: ready.text as string, text_hash: ready.hash as string }
+      ? { ...base, kind: "MESSAGE", text: ready.text as string, text_hash: ready.hash as string, ...(ready.profileCheck ? { profile_check: ready.profileCheck } : {}) }
       : row.kind === "CHECK_REPLY"
         ? { ...base, kind: "CHECK_REPLY", max_messages: LINKEDIN_REPLY_MAX_MESSAGES }
         : row.kind === "CONNECT"
-          ? { ...base, kind: "CONNECT" }
+          ? { ...base, kind: "CONNECT", ...(ready.profileCheck ? { profile_check: ready.profileCheck } : {}) }
           : { ...base, kind: "CHECK_CONNECTION" };
   return { task, reason: null, retry_after_seconds: LINKEDIN_POLL_MIN_SECONDS };
 }
@@ -293,11 +317,17 @@ function reasonOfBlocks(blocks: Map<TaskKind, LimitBlock>, events: readonly Clai
   return none(reason, retry(nextAllowedAt([...blocks.keys()], events, settings, at), at, RETRY_CAP_SECONDS));
 }
 
-export async function claimTask(dev: DeviceContext, input: ClaimRequest): Promise<ClaimResponse> {
+/** A local Autopilot run may connect with one contact. A draft ID also permits connection checks and that draft's message. */
+export interface CompanionClaimScope {
+  contactId: string;
+  draftId?: string;
+}
+
+export async function claimTask(dev: DeviceContext, input: ClaimRequest, scope?: CompanionClaimScope): Promise<ClaimResponse> {
   const { store, orgId } = dev;
   const at = linkedinNow();
   await housekeeping(store, orgId, await settingsOf(store, orgId), at);
-  if (!input.rehearse) tickFromClaim(store, orgId); // CR-018: a free clock for Autopilot, for a REAL claim only (a rehearsal changes nothing): at most once a minute, fire and forget, never fails or slows this claim
+  if (!input.rehearse && !scope) tickFromClaim(store, orgId); // A scoped run must not start the workspace-wide tick.
   // read again: the sweep may have paused the organization (a message whose delivery is unknown, three failures in a row), and this very call must then hand nothing out
   const settings = await settingsOf(store, orgId);
 
@@ -311,7 +341,11 @@ export async function claimTask(dev: DeviceContext, input: ClaimRequest): Promis
   if (held) return none("DEVICE_BUSY", retry(held.lease_expires_at ? new Date(held.lease_expires_at) : null, at, 60));
 
   const events = await store.listClaimEvents(orgId, new Date(at.getTime() - EVENTS_LOOKBACK_MS).toISOString());
-  const queued = await store.listTasksInStates(orgId, ["QUEUED"], SWEEP_LIMIT);
+  const queued = scope
+    ? (await store.listTasksOfContact(orgId, scope.contactId, ["QUEUED"])).filter(
+        (task) => task.kind === "CONNECT" || (scope.draftId !== undefined && (task.kind === "CHECK_CONNECTION" || (task.kind === "MESSAGE" && task.draft_id === scope.draftId))),
+      )
+    : await store.listTasksInStates(orgId, ["QUEUED"], SWEEP_LIMIT);
   const blocks = new Map<TaskKind, LimitBlock>();
   for (const kind of new Set(queued.map((t) => t.kind))) {
     const block = limitBlock(kind, events, settings.limits, at, settings.timezone);
@@ -332,10 +366,27 @@ export async function claimTask(dev: DeviceContext, input: ClaimRequest): Promis
       const contact = task.contact_id === null ? null : (contacts.get(task.contact_id) ?? null);
       if (task.kind !== "FIND_CONTACTS" && !contact) continue; // every other kind needs its contact
       const blocked = !company || isCompanyBlocked(company.status);
-      const verdict = task.kind === "FIND_CONTACTS" ? await recheckFind(task, company, blocked, titlesOnce) : await recheck(store, orgId, task, contact as ContactRow, blocked, company, autopilotOnce);
+      const automatic = task.queued_by === null;
+      const policy = async () => autopilotContactPolicy(store, orgId, task.company_id, await titlesOnce(), at);
+      const verdict = task.kind === "FIND_CONTACTS"
+        ? await recheckFind(task, company, blocked, titlesOnce, policy)
+        : await recheck(store, orgId, task, contact as ContactRow, blocked, company, autopilotOnce);
       if ("cancel" in verdict) {
         await cancelOpenTask(store, orgId, task, verdict.cancel, at, null);
         continue;
+      }
+      if (automatic && (task.kind === "CONNECT" || verdict.ready.firstMessage)) {
+        if (!input.contact_verification) continue;
+        if (contact?.thread_closed_at) {
+          await cancelOpenTask(store, orgId, task, "THREAD_CLOSED", at, null);
+          continue;
+        }
+        const profileCheck = await policy();
+        if (!profileCheck) {
+          await cancelOpenTask(store, orgId, task, "CONTACT_CHANGED", at, null);
+          continue;
+        }
+        verdict.ready.profileCheck = profileCheck;
       }
       const taken = await store.claimTask({ orgId, taskId: task.id, deviceId: dev.device.id, rehearse: input.rehearse, at: at.toISOString(), leaseSeconds: LINKEDIN_LEASE_SECONDS });
       if (taken.ok) {
@@ -351,8 +402,8 @@ export async function claimTask(dev: DeviceContext, input: ClaimRequest): Promis
   }
 
   // 5. nothing was handed out: a check of a pending request (never for a rehearsal: it changes nothing)
-  if (!input.rehearse) {
-    const check = await handOutCheck(dev, settings, events, at);
+  if (!input.rehearse && (!scope || scope.draftId !== undefined)) {
+    const check = await handOutCheck(dev, settings, events, at, scope?.contactId);
     if (check) return check;
   }
   if (blocks.size > 0) return reasonOfBlocks(blocks, events, settings, at);
@@ -360,10 +411,15 @@ export async function claimTask(dev: DeviceContext, input: ClaimRequest): Promis
 }
 
 /** A CHECK_CONNECTION task for the contact whose pending request was looked at longest ago (and not within LINKEDIN_CHECK_MIN_HOURS), made now and handed out at once. */
-async function handOutCheck(dev: DeviceContext, settings: Settings, events: readonly ClaimEvent[], at: Date): Promise<ClaimResponse | null> {
+async function handOutCheck(dev: DeviceContext, settings: Settings, events: readonly ClaimEvent[], at: Date, contactId?: string): Promise<ClaimResponse | null> {
   const { store, orgId } = dev;
   if (limitBlock("CHECK_CONNECTION", events, settings.limits, at, settings.timezone)) return null;
-  const pending = (await store.listContactsInStates(orgId, ["REQUEST_PENDING", "UNKNOWN"], 50)).filter((c) => checkDue(c.connection_checked_at, LINKEDIN_CHECK_MIN_HOURS, at));
+  const contacts = contactId
+    ? await store.getContacts(orgId, [contactId])
+    : await store.listContactsInStates(orgId, ["REQUEST_PENDING", "UNKNOWN"], 50);
+  const pending = contacts.filter((c) =>
+    (c.connection_state === "REQUEST_PENDING" || c.connection_state === "UNKNOWN") && checkDue(c.connection_checked_at, LINKEDIN_CHECK_MIN_HOURS, at),
+  );
   if (pending.length === 0) return null;
   const companies = new Map((await store.getCampaignCompanyInfos(orgId, [...new Set(pending.map((c) => c.company_id))])).map((c) => [c.id, c]));
   for (const contact of pending.slice(0, 5)) {

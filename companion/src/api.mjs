@@ -188,6 +188,7 @@ function checkClaim(json) {
   // result (FAILED / UNEXPECTED_ERROR, nothing opened), so that a task is never left to run out its lease. Fields the program does not know are dropped here.
   const task = { task_id: t.task_id, kind: t.kind, lease_expires_at: t.lease_expires_at };
   if (kindHasProfileLink(t.kind)) task.profile_url = t.profile_url;
+  if (t.profile_check !== undefined) task.profile_check = t.profile_check;
   if (t.kind === "MESSAGE") {
     task.text = t.text;
     task.text_hash = t.text_hash;
@@ -250,8 +251,9 @@ export class CompanionApi {
   }
 
   /** Asks for the next task. A real claim sends no body; a rehearsal sends `{ rehearse: true }`. */
-  async claim({ rehearse = false } = {}) {
-    return checkClaim(await this.#call("POST", ROUTES.claim, rehearse ? { rehearse: true } : undefined));
+  async claim({ rehearse = false, contactVerification = false } = {}) {
+    const body = { ...(rehearse ? { rehearse: true } : {}), ...(contactVerification ? { contact_verification: true } : {}) };
+    return checkClaim(await this.#call("POST", ROUTES.claim, Object.keys(body).length ? body : undefined));
   }
 
   /** Reports what happened to the task the device holds. A repeat of the same result is accepted again by the server. `kind` (optional) is the task's kind: the DONE code must belong to it. */

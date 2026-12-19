@@ -448,7 +448,7 @@ export type TaskList = z.infer<typeof TaskList>;
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** `rehearse: true` hands out a task but a result never changes anything: the task goes back to QUEUED and no limit counts it (E4 first run, K10). */
-export const ClaimRequest = z.object({ rehearse: z.boolean().default(false) }).strict();
+export const ClaimRequest = z.object({ rehearse: z.boolean().default(false), contact_verification: z.literal(true).optional() }).strict();
 export type ClaimRequest = z.infer<typeof ClaimRequest>;
 
 const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
@@ -474,11 +474,15 @@ export type PersonCard = z.infer<typeof PersonCard>;
 /** One message the contact wrote: its text, nothing else (no name, no time, no link: the server keeps its own time). Oldest first in a result. */
 export const IncomingMessage = z.object({ text: z.string().trim().min(1).max(LINKEDIN_REPLY_TEXT_MAX_CHARS) }).strict();
 export type IncomingMessage = z.infer<typeof IncomingMessage>;
+const ProfileCheck = z.object({
+  company_name: z.string().trim().min(1).max(200),
+  title_keywords: z.array(z.string().trim().min(2).max(LINKEDIN_FIND_TITLE_MAX_CHARS)).min(1).max(LINKEDIN_FIND_MAX_TITLES),
+}).strict();
 export const ClaimedTask = z.discriminatedUnion("kind", [
-  z.object({ ...claimedBase, kind: z.literal("CONNECT") }),
+  z.object({ ...claimedBase, kind: z.literal("CONNECT"), profile_check: ProfileCheck.optional() }),
   z.object({ ...claimedBase, kind: z.literal("CHECK_CONNECTION") }),
   /** `text` is the approved draft in its LinkedIn form; `text_hash` is its SHA-256 and the companion echoes it in the result. The contact's name is never sent. */
-  z.object({ ...claimedBase, kind: z.literal("MESSAGE"), text: z.string().min(1).max(LINKEDIN_MESSAGE_MAX_CHARS), text_hash: Sha256Hex }),
+  z.object({ ...claimedBase, kind: z.literal("MESSAGE"), text: z.string().min(1).max(LINKEDIN_MESSAGE_MAX_CHARS), text_hash: Sha256Hex, profile_check: ProfileCheck.optional() }),
   /**
    * CR-018 F2. Search the people of the company named `company_name` (a business name, not personal data) for the job-title phrases in `title_keywords` (roles from the ICP,
    * never a person) and return at most `max_results` cards. The task carries no profile link: there is no contact yet.
@@ -557,7 +561,7 @@ export type NeedsPersonCode = z.infer<typeof NeedsPersonCode>;
  * server keeps as plain FAILED is LEASE_LOST: the companion noticed its lease had ended and stopped before Send (so the draft may be queued again). A lease that ran out with no
  * result at all is ended DELIVERY_UNKNOWN by the server itself.
  */
-export const FAILURE_CODES = ["TIMEOUT", "UNEXPECTED_ERROR", "LEASE_LOST"] as const;
+export const FAILURE_CODES = ["TIMEOUT", "UNEXPECTED_ERROR", "LEASE_LOST", "CONTACT_NOT_QUALIFIED"] as const;
 export const FailureCode = z.enum(FAILURE_CODES);
 export type FailureCode = z.infer<typeof FailureCode>;
 

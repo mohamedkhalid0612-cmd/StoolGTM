@@ -28,8 +28,10 @@ import type { TaskRow } from "@/lib/domain/linkedin";
 import { AUTOPILOT_NO_LIMIT } from "./autopilot-store";
 import { linkedinAndDay } from "./autopilot-core";
 import { plainIcpPhrases } from "./icp-phrases";
+import { autopilotContactPolicy } from "./autopilot-contact-policy";
 import { auditLinkedin } from "./linkedin-core";
 import type { Store } from "./store";
+import { profileRoleRank } from "../../companion/src/profile-fit.mjs";
 
 /** The result of one people search as the server decided it. Ids, a fixed outcome word and counts: no card. */
 export interface FindDecision {
@@ -70,7 +72,11 @@ function validCards(cards: readonly unknown[]): { name: string; headline: string
  * (ALL_DUPLICATES), no card names the company and matches a role (NO_MATCH, also when the company is blocked or has no ICP role to match: nothing is saved for it), else one contact is saved (SAVED).
  * The saved contact has no `added_by` and the source "companion_search". Nothing is audited here (the caller does it once the task has finished: see `recordFindAudit`).
  */
-export async function processFindResult(store: Store, orgId: string, input: { task: Pick<TaskRow, "company_id">; cards: readonly unknown[] }): Promise<FindDecision> {
+export async function processFindResult(store: Store, orgId: string, input: {
+  task: Pick<TaskRow, "company_id"> & Partial<Pick<TaskRow, "queued_by">>;
+  cards: readonly unknown[];
+  at?: Date;
+}): Promise<FindDecision> {
   const cards = input.cards.length;
   const usable = validCards(input.cards);
   if (usable.length === 0) return { outcome: "NO_CARDS", cards, contact_id: null };
@@ -84,8 +90,15 @@ export async function processFindResult(store: Store, orgId: string, input: { ta
   const fresh = usable.filter((c) => !known.has(c.profile_url));
   if (fresh.length === 0) return { outcome: "ALL_DUPLICATES", cards, contact_id: null };
 
-  const best = pickBestCard(fresh, await titleKeywordsOfOrg(store, orgId), company.name);
-  if (best === null) return { outcome: "NO_MATCH", cards, contact_id: null };
+  const roles = await titleKeywordsOfOrg(store, orgId);
+  const policy = input.task.queued_by === null
+    ? await autopilotContactPolicy(store, orgId, company.id, roles, input.at ?? new Date())
+    : null;
+  const best = input.task.queued_by === null
+    ? policy && fresh.map((card) => ({ card, rank: profileRoleRank(card.headline, policy.company_name, policy.title_keywords) }))
+        .filter(({ rank }) => rank >= 0).sort((a, b) => a.rank - b.rank)[0]?.card
+    : pickBestCard(fresh, roles, company.name);
+  if (!best) return { outcome: "NO_MATCH", cards, contact_id: null };
 
   const saved = await store.insertContact(orgId, { id: randomUUID(), company_id: company.id, name: best.name, profile_url: best.profile_url, added_by: null, source: "companion_search" });
   if (!saved.ok) return { outcome: saved.reason === "duplicate" ? "ALL_DUPLICATES" : "CONTACT_LIMIT", cards, contact_id: null }; // another request got there first

@@ -90,6 +90,7 @@ export class ServerClock {
  * @property {() => number} [monotonic]           a clock that only moves forward, in milliseconds (the default is performance.now)
  * @property {number} [heartbeatEveryMs]
  * @property {number[]} [reportBackoffMs]          the fixed waits between attempts to report a result
+ * @property {boolean} [contactVerification]      can apply an employer and role check before outreach
  */
 
 /**
@@ -268,7 +269,7 @@ export async function runLoop(deps) {
     if (!(await ensureBrowser())) return EXIT.ERROR;
     let claim;
     try {
-      claim = await api.claim({ rehearse });
+      claim = await api.claim({ rehearse, ...(deps.contactVerification ? { contactVerification: true } : {}) });
     } catch (error) {
       const exit = problemExit(error);
       if (exit !== null) return exit;

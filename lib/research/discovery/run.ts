@@ -172,7 +172,11 @@ export async function runDiscovery(context: LeadGenContext, search: DiscoverySea
   const counts: DiscoveryCounts = { raw: looked.length, not_a_company: 0, own_domain: 0, excluded: 0, no_quote: 0, duplicates_in_run: 0, shortlisted: 0 };
   const seen = new Map<string, number>(); // domain -> index in `kept`
   const kept: Array<Omit<DiscoveryCandidate, "rank"> & { niche_level: number; signal_matches: number; host: string; snippet_ok: boolean }> = [];
-  const fitCriteria = { ...criteria, countries: normalizeCountryCodes(criteria.countries) };
+  const fitCriteria = {
+    ...criteria,
+    countries: normalizeCountryCodes(criteria.countries),
+    ...(criteria.employee_size_mode === "role_selection" ? { employees_min: undefined, employees_max: undefined } : {}),
+  };
 
   for (const r of looked) {
     const verdict = classifyUrl(r.url, own);

@@ -46,6 +46,7 @@ import {
   RESULT_REFUSAL_REASONS,
 } from "@/lib/domain/linkedin-codes";
 import { setDeps } from "./deps";
+import { claimTask } from "./companion-claim-service";
 import { fakeDeps, type FakeStore } from "./fake-store";
 import type { StoredContact } from "./linkedin-store";
 import {
@@ -102,6 +103,26 @@ afterEach(() => {
   consoleSpies.forEach((s) => s.mockRestore());
   resetWorld();
   expect(logged, "no route may log").toEqual([]);
+});
+
+it.each(["invitation only", "invitation with a draft"] as const)("a scoped Autopilot claim (%s) leaves another contact and another draft in the queue", async (mode) => {
+  await enableCompanion(store, WIDE);
+  const companion = await pairDevice(store);
+  const device = await store.findDeviceByTokenHash(hashDeviceToken(companion.token));
+  if (!device) throw new Error("Expected a paired device.");
+
+  const companyId = await seedCompany(store, ORG);
+  const target = seedContact(store, ORG, companyId, { state: "REQUEST_QUEUED" });
+  const other = seedContact(store, ORG, companyId, { state: "REQUEST_QUEUED" });
+  const unrelated = seedTask(store, ORG, { kind: "CONNECT", state: "QUEUED", company_id: companyId, contact_id: other.id });
+  const wrongDraft = seedTask(store, ORG, { kind: "MESSAGE", state: "QUEUED", company_id: companyId, contact_id: target.id });
+  const invite = seedTask(store, ORG, { kind: "CONNECT", state: "QUEUED", company_id: companyId, contact_id: target.id });
+
+  const scope = mode === "invitation only" ? { contactId: target.id } : { contactId: target.id, draftId: store.id("99999999") };
+  const claimed = await claimTask({ store, orgId: ORG, device }, { rehearse: false }, scope);
+  expect(claimed.task).toMatchObject({ kind: "CONNECT", task_id: invite.id, profile_url: target.profile_url });
+  expect((await store.getTask(ORG, unrelated.id))?.state).toBe("QUEUED");
+  expect((await store.getTask(ORG, wrongDraft.id))?.state).toBe("QUEUED");
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

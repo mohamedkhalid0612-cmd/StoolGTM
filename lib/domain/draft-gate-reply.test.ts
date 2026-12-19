@@ -18,7 +18,6 @@ const good = (): GateInput => ({
   research: { endedAt: "2026-12-10T08:00:00.000Z", injectionFlagged: false },
   contact: { connection_state: "CONNECTED", last_request_at: null, do_not_contact: false },
   limits: { releasedToday: 0, releaseDailyCap: 10 },
-  rewritesUsed: 0,
   reply: { state: "CLASSIFIED", class: "INTERESTED", handOver: [], answerOn: true, bookingLinkSaved: true, turnsUsed: 0, threadClosed: false },
   at: AT,
 });
@@ -55,7 +54,6 @@ describe("an answer never needs a reader score, a band or the research (nothing 
     const r = evaluateGate(
       with_((i) => {
         i.settings.minBand = "HIGH";
-        i.rewritesUsed = 99;
         i.research = { endedAt: "2026-12-16T09:30:00.000Z", injectionFlagged: true };
       }),
     );

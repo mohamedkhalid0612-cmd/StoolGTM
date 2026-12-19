@@ -188,7 +188,7 @@ async function deliverMessage(dev: DeviceContext, task: TaskRow, settings: Setti
  */
 async function doneFind(dev: DeviceContext, task: TaskRow, result: Extract<CompanionResult, { outcome: "DONE" }>, at: Date): Promise<{ accepted: true }> {
   const { store, orgId } = dev;
-  const decision = await processFindResult(store, orgId, { task, cards: result.code === "FOUND" ? (result.candidates ?? []) : [] });
+  const decision = await processFindResult(store, orgId, { task, cards: result.code === "FOUND" ? (result.candidates ?? []) : [], at });
   const completed = await finish(store, orgId, task, "COMPLETED", at, { result_code: result.code });
   if (!completed) return afterLostRace(dev, task, result);
   await recordFindAudit(store, orgId, task, decision, at);
@@ -288,7 +288,7 @@ async function failed(dev: DeviceContext, task: TaskRow, result: Extract<Compani
   const ended = await finish(store, orgId, task, "FAILED", at, { result_code: result.code });
   if (!ended) return afterLostRace(dev, task, result);
   await auditLinkedin(store, orgId, null, "LINKEDIN_TASK_FAILED", { type: "linkedin_task", id: task.id }, { kind: task.kind, code: result.code, attempts: task.attempts, company_id: task.company_id, contact_id: task.contact_id, device_id: device.id });
-  await pauseAfterRepeatedFailures(store, orgId, at);
+  if (result.code !== "CONTACT_NOT_QUALIFIED") await pauseAfterRepeatedFailures(store, orgId, at);
   return accepted;
 }
 

@@ -118,7 +118,7 @@ export interface HeldRow {
 export interface AutopilotWork {
   /** Researched companies with at least one saved contact and no first message yet, oldest first (never Germany, never one without a country). */
   ready: string[];
-  /** Researched companies with no saved contact and no first message yet: the system waits for a person, or (CR-018 F2, `find_contacts` on) for the people search. */
+  /** Researched companies with no available contact and no first message sent. */
   waiting_for_contact: number;
   /**
    * CR-018 F2: the ids of those waiting companies, oldest first, ALL of them (the lookups that find them read every company anyway; the people step filters this list by the searches already made).
@@ -429,20 +429,29 @@ export function createAutopilotMethods({ db, fail, fetchAll }: SupabaseDeps): Au
       }).map((c) => c.id as string);
       const hasContact = new Set<string>();
       const hasDraft = new Set<string>();
+      const reusableDraft = new Set<string>();
+      const exported = new Set<string>();
       for (let i = 0; i < open.length; i += IN_CHUNK) {
         const chunk = open.slice(i, i + IN_CHUNK);
         // every lookup is read in pages (fetchAll): one answer of the database holds at most 1,000 rows, and a cut-off list would wrongly show a company as having no contact or no draft
         const contacts = await fetchAll<Row>("listAutopilotWork.contacts", (from, to) =>
-          db().from("outreach_contacts").select("company_id").eq("org_id", orgId).in("company_id", chunk).order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
+          db().from("outreach_contacts").select("company_id").eq("org_id", orgId).in("company_id", chunk)
+            .eq("do_not_contact", false).is("thread_closed_at", null).neq("connection_state", "NOT_ACCEPTED")
+            .order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
         );
         for (const r of contacts) hasContact.add(r.company_id as string);
         const drafts = await fetchAll<Row>("listAutopilotWork.drafts", (from, to) =>
-          db().from("drafts").select("company_id").eq("org_id", orgId).eq("sequence", 1).in("company_id", chunk).order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
+          db().from("drafts").select("company_id,state,requested_by").eq("org_id", orgId).eq("sequence", 1).in("company_id", chunk).order("id", { ascending: true }).range(from, to) as unknown as DbResult<Row>,
         );
-        for (const r of drafts) hasDraft.add(r.company_id as string);
+        for (const r of drafts) {
+          const companyId = r.company_id as string;
+          hasDraft.add(companyId);
+          if (r.requested_by === null && (r.state === "DRAFT_READY" || r.state === "APPROVED")) reusableDraft.add(companyId);
+          if (r.state === "EXPORTED") exported.add(companyId);
+        }
       }
       const undrafted = open.filter((id) => !hasDraft.has(id));
-      const waiting = undrafted.filter((id) => !hasContact.has(id));
+      const waiting = open.filter((id) => !hasContact.has(id) && !exported.has(id) && (!hasDraft.has(id) || reusableDraft.has(id)));
       return { ready: undrafted.filter((id) => hasContact.has(id)).slice(0, limit), waiting_for_contact: waiting.length, waiting };
     },
   };
@@ -573,8 +582,13 @@ export function createFakeAutopilotMethods(store: FakeStore): AutopilotStore {
         .filter((c) => c.org_id === orgId && c.status === "RESEARCHED" && c.country.trim() !== "" && c.country.trim().toUpperCase() !== "DE")
         .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
       const undrafted = open.filter((c) => !store.drafts.some((d) => d.org_id === orgId && d.company_id === c.id && d.sequence === 1));
-      const hasContact = (id: string): boolean => store.linkedinContacts.some((k) => k.org_id === orgId && k.company_id === id);
-      const waiting = undrafted.filter((c) => !hasContact(c.id)).map((c) => c.id);
+      const hasContact = (id: string): boolean => store.linkedinContacts.some((k) => k.org_id === orgId && k.company_id === id && !k.do_not_contact && k.thread_closed_at === null && k.connection_state !== "NOT_ACCEPTED");
+      const waiting = open.filter((c) => {
+        if (hasContact(c.id)) return false;
+        const drafts = store.drafts.filter((d) => d.org_id === orgId && d.company_id === c.id && d.sequence === 1);
+        return drafts.length === 0 || (!drafts.some((d) => d.state === "EXPORTED") &&
+          drafts.some((d) => d.requested_by === null && (d.state === "DRAFT_READY" || d.state === "APPROVED")));
+      }).map((c) => c.id);
       return { ready: undrafted.filter((c) => hasContact(c.id)).map((c) => c.id).slice(0, limit), waiting_for_contact: waiting.length, waiting };
     },
   };

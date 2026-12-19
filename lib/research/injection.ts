@@ -28,6 +28,10 @@ const PATTERNS: { id: string; re: RegExp }[] = [
 
 const MAX_SCAN_CHARS = 200_000;
 
+// A complete product-help line listing receipt intake options. Suppress only the
+// email rule for this line. Other lines and other rules still scan the original text.
+const RECEIPT_INTAKE_HELP = /^upload (?:invoices|receipts) (?:on|in) the [a-z0-9 -]{1,45} app, add them through the (?:chrome|browser) extension, or forward them via email [–—-] ai will match them to the right expense\.?$/gm;
+
 /** Lower-case, drop zero-width/format characters used to hide text, collapse whitespace but keep line breaks. */
 function prepare(text: string): string {
   return text
@@ -41,7 +45,8 @@ export function detectInjection(text: string): InjectionHit[] {
   const t = prepare(text ?? "");
   const hits: InjectionHit[] = [];
   for (const p of PATTERNS) {
-    const m = p.re.exec(t);
+    const input = p.id === "send-email" ? t.replace(RECEIPT_INTAKE_HELP, "") : t;
+    const m = p.re.exec(input);
     if (m) hits.push({ pattern: p.id, excerpt: m[0].trim().slice(0, 80) });
   }
   return hits;

@@ -61,11 +61,11 @@ export function initialNicheChoice(version: Pick<IcpVersion, "criteria">): Niche
 
 export const hasNiche = (v: Pick<IcpVersion, "criteria"> | null | undefined): boolean => !!v?.criteria.niche;
 
-type Gate = { niche?: string; employees_min?: number; employees_max?: number };
+type Gate = Pick<IcpVersion["criteria"], "niche" | "employees_min" | "employees_max" | "employee_size_mode">;
 
 /** What the ICP still lacks before offers and company search: each item is true when it is missing. */
 export function missingItems(c: Gate): { niche: boolean; size: boolean } {
-  return { niche: !c.niche, size: c.employees_min === undefined || c.employees_max === undefined };
+  return { niche: !c.niche, size: c.employee_size_mode !== "role_selection" && (c.employees_min === undefined || c.employees_max === undefined) };
 }
 
 /**

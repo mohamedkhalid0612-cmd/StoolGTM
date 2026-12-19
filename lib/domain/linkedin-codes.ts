@@ -26,6 +26,7 @@ export const CANCEL_CODES = [
   "FOLLOW_UP_NOT_NEEDED",
   "QUEUER_REMOVED",
   "AUTOPILOT_STOPPED",
+  "OUTREACH_NOT_QUALIFIED",
   /** CR-018 F2: a people search waited FIND_QUEUE_EXPIRY_HOURS for the companion and was never taken: the housekeeping cancels it, so the company can be searched again. */
   "QUEUE_EXPIRED",
   /** CR-018 F2: the ICP has no decision role the people search could use as a job title, so the search was not handed out. */
@@ -69,6 +70,7 @@ export const CANCEL_MESSAGE: Record<CancelCode, string> = {
   FOLLOW_UP_NOT_NEEDED: FOLLOW_UP_NOT_NEEDED_MESSAGE,
   QUEUER_REMOVED: "The person who queued this task was removed from the organization, so it was not run. Queue it again if it is still needed.",
   AUTOPILOT_STOPPED: "Autopilot was switched off or paused before the companion took this task, so it was not run. When Autopilot is resumed it queues the message again.",
+  OUTREACH_NOT_QUALIFIED: "This task was stopped because Autopilot requires an ICP match, verified LinkedIn history, a clear service need, and a current LAYA score above 90%.",
   QUEUE_EXPIRED: "The companion did not take this search in time, so it was cancelled. It can be queued again.",
   NO_TITLE_KEYWORDS: "The ICP has no decision role to search for, so no people search was run. Add the roles that decide in your ICP first.",
   DO_NOT_CONTACT: "This person asked not to be contacted, so nothing more is done for them.",

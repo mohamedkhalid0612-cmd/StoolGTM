@@ -2,6 +2,7 @@
  * Data access port used by the guard and services. The Supabase implementation is in supabase-store.ts;
  * unit tests use an in-memory fake. Every method that takes `orgId` must filter by it (NFR-SEC-1).
  */
+import type { OutreachQualificationStore } from "./outreach-qualification-store";
 import type { CompanyStatus, EmailStatus, HoldReason, IcpAnalysis, IcpDraftInput, IcpEvidence, IcpInput, IcpProfile, IcpSource, ImportCounts, ImportRow, ImportSummary, ListEntry, Role } from "@/lib/contracts";
 import type { Finding, RunLogInput, RunStatus, ScoringOutcome } from "@/lib/contracts";
 import type { StoredFinding, StoredScore } from "@/lib/domain/evidence";
@@ -304,6 +305,8 @@ export interface M4bStore {
   setCandidateRemoved(orgId: string, runId: string, candidateId: string, removed: boolean): Promise<Candidate | null>;
   /** Replace the fit rows of one candidate of a SHORTLISTED run, and set `removed` (the reachability check). Null when not found or the run is not SHORTLISTED. */
   updateCandidateFit(orgId: string, runId: string, candidateId: string, fit: FitItem[], removed: boolean): Promise<Candidate | null>;
+  saveLeadQualificationScore(orgId: string, runId: string, candidateId: string, score: number): Promise<void>;
+  saveLyaEvidenceComparison(orgId: string, runId: string, candidateId: string, result: NonNullable<Candidate["lya_evidence_comparison"]>): Promise<void>;
   /** Atomic SHORTLISTED -> CONFIRMED (sets `confirmed_at`). False when another confirmation won or the run is not SHORTLISTED. */
   claimDiscoveryConfirm(orgId: string, runId: string): Promise<boolean>;
   /** Records what the gates decided for a candidate and whether research started. */
@@ -323,7 +326,7 @@ export interface MentionsStore {
   loadMentions(orgId: string, companyId: string): Promise<MentionsSnapshot>;
 }
 
-export interface Store extends M2Store, M3Store, M4Store, M4dStore, M4bStore, MentionsStore, DashboardStore, NotificationsStore, HeldListStore, InsightsStore, DraftStore, PersonaStore, OutreachStore, CampaignStore, LinkedinStore, AutopilotStore, ReplyStore, UsageStore, OrgCancelStore, AuditReadStore, PrivacyStore {
+export interface Store extends OutreachQualificationStore, M2Store, M3Store, M4Store, M4dStore, M4bStore, MentionsStore, DashboardStore, NotificationsStore, HeldListStore, InsightsStore, DraftStore, PersonaStore, OutreachStore, CampaignStore, LinkedinStore, AutopilotStore, ReplyStore, UsageStore, OrgCancelStore, AuditReadStore, PrivacyStore {
   /** The user's OWN membership that is not removed, including `invited` (service role scoped to the verified user id: RLS hides invited rows). Null: no organization. */
   findOwnMembership(userId: string): Promise<MembershipInfo | null>;
   /** Invited -> active on first sign-in (service role: the user cannot yet pass RLS). */

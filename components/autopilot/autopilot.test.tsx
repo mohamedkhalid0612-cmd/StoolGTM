@@ -230,11 +230,11 @@ describe("the settings form", () => {
     const out = fields();
     expect(out).toContain("<legend");
     expect(out).toContain("Lowest reader score that may be released");
-    expect(count(out, 'type="radio"')).toBe(2);
-    expect(out).toContain("High (recommended)");
+    expect(count(out, 'type="radio"')).toBe(0);
+    expect(out).toContain("High requires");
     expect(out).toContain("Medium");
     expect(out).not.toMatch(/\bLow\b[^<]*<\/span>[^<]*<span[^>]*>.*threshold/);
-    expect(count(out, "<label")).toBeGreaterThanOrEqual(5);
+    expect(count(out, "<label")).toBeGreaterThanOrEqual(3);
     for (const f of autopilotNumberFields(ceilings)) expect(text(out)).toContain(f.label);
     expect(text(out)).toContain("Days before a follow-up");
     expect(text(out)).toContain("Lowest allowed: 2.");
@@ -243,12 +243,11 @@ describe("the settings form", () => {
     expect(out).toContain(`Highest allowed: ${AUTOPILOT_LIMIT_CEILINGS.companies_per_day}.`);
     expect(count(out, 'inputMode="numeric"')).toBe(3);
     expect(count(out, "aria-describedby=")).toBeGreaterThanOrEqual(3); // each box is tied to its hint
-    expect(out).toContain('checked=""');
   });
 
   it("is read only for a person who may not change it: every box is off", () => {
     const out = fields({ disabled: true });
-    expect(offCount(out)).toBe(5); // the two bands and the three numbers
+    expect(offCount(out)).toBe(3); // the three numbers
   });
 
   it("shows a refused number beside its box and ties it to the box", () => {
@@ -303,7 +302,7 @@ describe("the confirmation dialog", () => {
   it("shows the warning, what will start, a labelled box for the phrase and Cancel, and asks for the exact phrase", () => {
     const out = body();
     expect(out).toContain(AUTOPILOT_ON_WARNING);
-    expect(out).toContain("Reader score: High or better is released.");
+    expect(out).toContain("Automatic approval requires a High reader score.");
     expect(out).toContain("No follow-ups on its own while Read replies is off"); // the setting is off in this fixture
     expect(out).toContain(PHRASE_LABEL);
     expect(PHRASE_LABEL).toContain(AUTOPILOT_CONFIRMATION_PHRASE);

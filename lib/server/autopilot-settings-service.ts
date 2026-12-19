@@ -94,7 +94,7 @@ export async function saveAutopilotSettings(ctx: SessionContext, input: Autopilo
   }
   const values: AutopilotSettingsValues = {
     enabled: input.enabled,
-    min_band: input.min_band,
+    min_band: "HIGH",
     discovery_runs_per_day: input.discovery_runs_per_day,
     companies_per_day: input.companies_per_day,
     follow_up_after_days: input.follow_up_after_days,

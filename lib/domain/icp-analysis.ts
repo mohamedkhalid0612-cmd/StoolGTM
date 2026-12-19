@@ -153,7 +153,7 @@ export function computeConfidence(body: IcpBody): IcpConfidence {
     [REQUIRED_LABELS[1], filled(sectionCount("industries", body))],
     [REQUIRED_LABELS[2], filled(sectionCount("countries", body))],
     [REQUIRED_LABELS[3], !!c.niche],
-    [REQUIRED_LABELS[4], c.employees_min !== undefined && c.employees_max !== undefined],
+    [REQUIRED_LABELS[4], c.employee_size_mode === "role_selection" || (c.employees_min !== undefined && c.employees_max !== undefined)],
   ];
   const requiredFilled = requiredState.filter(([, ok]) => ok).length;
   const detailFilled = DETAIL_SECTIONS.filter((s) => filled(sectionCount(s, body))).length;

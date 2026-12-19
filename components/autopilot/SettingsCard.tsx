@@ -9,7 +9,7 @@ import {
   AUTOPILOT_PEOPLE_WARNING,
   AUTOPILOT_VIEW_ONLY_NOTE,
   autopilotNumberFields,
-  BAND_CHOICES,
+  BAND_DESCRIPTION,
   BAND_LEGEND,
   BAND_NOTE,
   checkAutopilotForm,
@@ -87,20 +87,7 @@ export function AutopilotFields({
         <p id={`${uid}-band-note`} className={NOTE}>
           {BAND_NOTE}
         </p>
-        <div className="flex flex-col gap-2">
-          {BAND_CHOICES.map((c) => (
-            <label key={c.value} className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl px-3.5 py-3 shadow-[inset_0_0_0_1px_var(--p-line)] has-[:checked]:shadow-[inset_0_0_0_2px_var(--p-brand)] has-[:disabled]:cursor-default">
-              <input type="radio" name={`${uid}-band`} value={c.value} className="mt-0.5 size-5 shrink-0 accent-brand" checked={form.min_band === c.value} disabled={disabled} onChange={() => onChange({ ...form, min_band: c.value })} />
-              <span className="flex flex-col gap-1">
-                <span className="text-sm font-semibold text-ink">{c.label}</span>
-                <span className={NOTE}>{c.description}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        <p role="alert" className={errors.min_band ? "m-0 text-[13px] leading-snug font-semibold text-danger" : "sr-only"}>
-          {errors.min_band ?? ""}
-        </p>
+        <p className={NOTE}>{BAND_DESCRIPTION}</p>
       </fieldset>
 
       <fieldset className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">

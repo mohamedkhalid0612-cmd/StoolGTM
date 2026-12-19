@@ -141,7 +141,7 @@ describe("settings: who may read and write, and the typed phrase", () => {
 
     // a number changes while on: no phrase
     expect((await save({ ...INPUT, enabled: true, companies_per_day: 9, min_band: "MEDIUM" })).status).toBe(200);
-    expect(audits("AUTOPILOT_SETTINGS_SAVED")[1]!.details).toMatchObject({ changed: ["min_band", "companies_per_day"].sort((a, b) => ["enabled", "min_band", "discovery_runs_per_day", "companies_per_day", "follow_up_after_days"].indexOf(a) - ["enabled", "min_band", "discovery_runs_per_day", "companies_per_day", "follow_up_after_days"].indexOf(b)) });
+    expect(audits("AUTOPILOT_SETTINGS_SAVED")[1]!.details).toMatchObject({ changed: ["companies_per_day"] });
     // off: no phrase; on again after being off needs it again
     expect((await save({ ...INPUT, enabled: false })).status).toBe(200);
     expect((await save({ ...INPUT, enabled: true })).status).toBe(409);

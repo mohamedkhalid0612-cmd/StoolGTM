@@ -262,8 +262,9 @@ export class Companion {
   }
 
   /** Claims with no body at all, as the real companion does for a real claim. */
-  claim(rehearse?: boolean): Promise<Response> {
-    return postClaim(request("POST", rehearse === undefined ? undefined : { rehearse }, "http://x/api/companion/claim", this.headers()));
+  claim(rehearse?: boolean, contactVerification = false): Promise<Response> {
+    const body = contactVerification ? { rehearse, contact_verification: true } : rehearse === undefined ? undefined : { rehearse };
+    return postClaim(request("POST", body, "http://x/api/companion/claim", this.headers()));
   }
 
   result(taskId: string, body: unknown): Promise<Response> {
@@ -271,12 +272,12 @@ export class Companion {
   }
 
   /** Claims and returns the parsed answer (the status must be 200). */
-  async claimed(rehearse?: boolean): Promise<{
+  async claimed(rehearse?: boolean, contactVerification = false): Promise<{
     task: { task_id: string; kind: TaskKind; /** Absent for a FIND_CONTACTS task (CR-018: no contact yet). */ profile_url?: string; lease_expires_at: string; text?: string; text_hash?: string; company_name?: string; title_keywords?: string[]; max_results?: number; max_messages?: number } | null;
     reason: string | null;
     retry_after_seconds: number;
   }> {
-    const res = await this.claim(rehearse);
+    const res = await this.claim(rehearse, contactVerification);
     expect(res.status).toBe(200);
     return (await res.json()) as never;
   }

@@ -636,3 +636,23 @@ describe("CR-009: check who can be reached on the shortlist already found", () =
     expect((await reach(state.run!.id)).status).toBe(409);
   });
 });
+
+
+describe("outreach qualifications in Discover", () => {
+  it("shows separate scores for the current ICP to an authorized reader without exposing another workspace", async () => {
+    const active = (await store.latestIcp(ORG))!;
+    const result = {
+      company_id: UNKNOWN_ID, contact_id: UNKNOWN_ID, company_name: "Example clinic", contact_name: "Example director",
+      company_score: .98, combined_score: .94, history: "found" as const,
+      posts: [{ url: "https://www.linkedin.com/posts/example_dental-activity-7508167489999048704", day: "2026-09-22", topics: ["product updates"] }],
+      checked_at: "2026-12-18T00:00:00.000Z", expires_at: "2026-12-19T00:00:00.000Z",
+    };
+    await store.saveOutreachQualification(ORG, active.version, { profile_url: "https://www.linkedin.com/in/example", result });
+    as(ADMIN);
+    expect((await getState()).outreach_qualifications).toEqual([result]);
+    as(RESEARCHER);
+    expect((await getState()).outreach_qualifications).toBeUndefined();
+    as(ADMIN_B);
+    expect((await getState()).outreach_qualifications).toBeUndefined();
+  });
+});

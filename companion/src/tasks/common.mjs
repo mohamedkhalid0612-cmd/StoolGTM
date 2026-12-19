@@ -9,7 +9,7 @@
  * @typedef {{ msLeft(): number }} Lease
  * @typedef {Object} StepContext
  * @property {import("../browser-port.mjs").BrowserPort} port
- * @property {{ task_id: string, kind: string, profile_url?: string, lease_expires_at: string, text?: string, text_hash?: string, company_name?: string, title_keywords?: string[], max_results?: number, max_messages?: number }} task
+ * @property {{ task_id: string, kind: string, profile_url?: string, lease_expires_at: string, text?: string, text_hash?: string, company_name?: string, title_keywords?: string[], max_results?: number, max_messages?: number, profile_check?: { company_name: string, title_keywords: string[] } }} task
  *   `profile_url` is absent for FIND_CONTACTS (a search is about a company); `company_name`, `title_keywords` and `max_results` belong to FIND_CONTACTS only, `max_messages` to CHECK_REPLY only
  * @property {boolean} rehearse   a rehearsal opens pages and looks, and never clicks Connect or Send and never types
  * @property {string | null} [allowOrigin]   the local stand-in page of a test (never set in real use)
@@ -19,6 +19,7 @@
  */
 import { detectBlocker } from "../detect.mjs";
 import { PERSON_NEEDED_TEXT } from "../messages.mjs";
+import { profileRoleRank } from "../profile-fit.mjs";
 import { isAllowedOrigin, isProfilePage, profilePathOf, resolveTarget } from "../linkedin-urls.mjs";
 
 /** Stop before an action that cannot be undone when less than this much of the lease is left (milliseconds). */
@@ -165,13 +166,23 @@ export async function openProfile(ctx) {
  * once (the program cannot tell which one is the contact's, and stops). Nothing else of the page is read.
  */
 export async function readProfileState(port) {
-  const seen = await port.read(["connectButton", "pendingButton", "messageButton"]);
+  const seen = await port.read(["connectButton", "pendingButton", "messageButton", "firstDegree"]);
   return {
     connect: seen.connectButton.visible,
     pending: seen.pendingButton.visible,
     message: seen.messageButton.visible,
+    connected: seen.firstDegree.visible,
     ambiguous: seen.connectButton.count > 1 || seen.pendingButton.count > 1 || seen.messageButton.count > 1,
   };
+}
+
+/** Preflight for Autopilot outreach. Profile text stays in memory and is never reported. */
+export async function verifyOutreachProfile(ctx) {
+  const check = ctx.task.profile_check;
+  if (!check) return null;
+  const { profileHeadline } = await ctx.port.read(["profileHeadline"]);
+  if (profileHeadline.visible && profileRoleRank(profileHeadline.texts.join(" | "), check.company_name, check.title_keywords) >= 0) return null;
+  return failed(ctx, "CONTACT_NOT_QUALIFIED", "The profile did not confirm a current decision-making role at the target company.");
 }
 
 /** The sentence for a profile whose buttons match more than once. */

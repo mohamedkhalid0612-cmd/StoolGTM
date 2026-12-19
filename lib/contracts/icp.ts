@@ -12,8 +12,9 @@ export const NICHE_FIRST = "Choose your niche first";
 export const SIZE_FIRST = "Choose your company size first";
 
 /** What must be filled in before the owner can go on to the offers and the company search: the niche and the company size (both minimum and maximum). Null = ready. */
-export function missingBeforeProgress(criteria: { niche?: string; employees_min?: number; employees_max?: number }): string | null {
+export function missingBeforeProgress(criteria: { niche?: string; employees_min?: number; employees_max?: number; employee_size_mode?: "role_selection" }): string | null {
   if (!criteria.niche) return NICHE_FIRST;
+  if (criteria.employee_size_mode === "role_selection") return null;
   if (criteria.employees_min === undefined || criteria.employees_max === undefined) return SIZE_FIRST;
   return null;
 }
@@ -38,6 +39,9 @@ const icpFields = (min: number) => ({
   /** CR-005: the size range is included only when it is known (stated on the website or typed by hand). Both or neither. */
   employees_min: z.number().int().min(1).optional(),
   employees_max: z.number().int().min(1).optional(),
+  /** When present, headcount selects a contact's seniority and leaves company eligibility open. */
+  employee_size_mode: z.literal("role_selection").optional(),
+  company_stage: z.literal("startup").optional(),
   signals: z.array(IcpSignal).default([]),
   exclusions: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
   freshness_months: z.number().int().min(1).max(60).default(12),

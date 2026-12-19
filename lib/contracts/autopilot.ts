@@ -50,8 +50,6 @@ export const AUTOPILOT_DEFAULTS = {
   follow_up_after_days: 5,
 } as const satisfies { enabled: boolean; min_band: AutopilotMinBand; discovery_runs_per_day: number; companies_per_day: number; follow_up_after_days: number };
 export const AUTOPILOT_FOLLOW_UP_DAYS = { min: 2, max: 30 } as const;
-/** At most one follow-up per first message (CR-015 decision 11); Autopilot never asks for a second. At most this many automatic rewrites ("Write again") per company before the draft is held. */
-export const AUTOPILOT_MAX_REWRITES = 2;
 /**
  * Automatic follow-ups need to know that the prospect has not answered or asked to stop (kickoff: "a stop means nothing more is sent"). Since phase F3 the companion can read replies, so this is true
  * (the code exists). It is NOT enough on its own: an organization gets automatic follow-ups only while its `read_replies` setting is on AND the contact's conversation was read within
@@ -141,7 +139,7 @@ export const AUTOPILOT_HOLD_REASONS = [
   "CONTACT_NOT_ALLOWED", // the contact is not connected and a request cannot be made now (blocked, expired wait, or the 90-day re-request block)
   "LIMIT_REACHED", // the daily number of releases is used up (the monthly draft limit only stops new drafts from being written; nothing is held for it)
   "COMPANION_NOT_READY", // the LinkedIn companion is off, paused, stopped, or has no paired computer
-  "REWRITES_USED", // the automatic rewrites of this company are used up
+  "REWRITES_USED", // legacy reason retained for historical decisions
   "RESEARCH_NEEDS_LOOK", // the research was flagged for instruction-like text, or was redone after this message was written: a person should look
   // CR-018 F4: only an ANSWER (sequence 3) can have these two; the other answer checks reuse CHECKS_NOT_PASSED (A1 to A10), COMPANY_NOT_ALLOWED, CONSENT_NEEDED, CONTACT_NOT_ALLOWED (do not contact, or the conversation is closed), LIMIT_REACHED and COMPANION_NOT_READY
   "NO_BOOKING_LINK", // answering is on but no booking link is saved (or it was removed after this answer was written)

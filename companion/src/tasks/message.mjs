@@ -5,8 +5,7 @@
  *   1. BEFORE ANYTHING ELSE the SHA-256 of the text the dashboard handed out is compared with the `text_hash` it handed out. A text that does not match is never typed: nothing is opened.
  *      Next, the local record of sent messages (sent-tasks.log, ids only) is looked at: a task whose id is in it was sent from this computer before and is NEVER sent again (NEEDS_PERSON /
  *      DELIVERY_UNKNOWN, no page is touched).
- *   2. The profile is opened and looked at (a blocker stops the step; so does a browser that is not on exactly the task's profile page). Only a contact that shows Message, and neither Connect
- *      nor Pending, is messaged.
+ *   2. The profile is opened and looked at (a blocker stops the step; so does a browser that is not on exactly the task's profile page). Messaging requires both Message and a first-degree marker.
  *   3. The Message button opens the box (on the real LinkedIn: a full messaging page, 2026-12-16, that builds itself after the click, so the program looks for the box a fixed number of times); the box
  *      must be there, match exactly once, and be EMPTY (a half-written message of the person's own is never mixed with ours). The page must also be a conversation with THIS contact: the profile page
  *      itself (a pop-up box), or a messaging page whose one-to-one card links to the contact's profile (common.mjs `inConversationOf`). Any other page or person stops it before anything is typed.
@@ -26,7 +25,7 @@ import { createHash } from "node:crypto";
 import { SHA256_HEX_RE, MESSAGE_MAX_CHARS } from "../protocol.mjs";
 import { TIMING } from "../selectors.mjs";
 import { detectBlocker } from "../detect.mjs";
-import { AMBIGUOUS_NOTE, clickNamed, done, failed, failureCodeOf, guardBeforeConversation, guardOutcome, inConversationOf, leaseHolds, needsPerson, openProfile, readProfileState, rehearsed, stoppedBy, typeInConversation } from "./common.mjs";
+import { AMBIGUOUS_NOTE, clickNamed, done, failed, failureCodeOf, guardBeforeConversation, guardOutcome, inConversationOf, leaseHolds, needsPerson, openProfile, readProfileState, rehearsed, stoppedBy, typeInConversation, verifyOutreachProfile } from "./common.mjs";
 
 export const sha256Hex = (text) => createHash("sha256").update(text, "utf8").digest("hex");
 
@@ -93,9 +92,11 @@ export async function runMessage(ctx) {
     // 2. The profile.
     const blocker = await openProfile(ctx);
     if (blocker) return stoppedBy(ctx, blocker);
+    const unqualified = await verifyOutreachProfile(ctx);
+    if (unqualified) return unqualified;
     const state = await readProfileState(port);
     if (state.ambiguous) return needsPerson(ctx, "PAGE_NOT_AS_EXPECTED", AMBIGUOUS_NOTE);
-    if (state.connect || state.pending) {
+    if (state.connect || state.pending || (state.message && !state.connected)) {
       return needsPerson(ctx, "MESSAGE_BOX_NOT_FOUND", "A person is needed: the profile does not show this contact as connected, so no message was written. Look at the browser window that stays open. Nothing was sent.");
     }
     if (!state.message) return needsPerson(ctx, "PAGE_NOT_AS_EXPECTED", "A person is needed: the profile shows none of Connect, Pending or Message. Look at the browser window that stays open. Nothing was sent.");
