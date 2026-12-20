@@ -93,6 +93,12 @@ export class FakeStore implements Store {
   async countAuditEvents(orgId: string, action: string, sinceIso: string) {
     return this.audits.filter((a) => a.orgId === orgId && a.action === action && new Date(sinceIso).getTime() <= Date.now()).length;
   }
+  async listCompanyRenames(orgId: string, sinceIso: string): Promise<{ company_id: string; at: string }[]> {
+    return this.audits.flatMap((a, i) => {
+      const at = this.auditAt[i] ?? new Date(0).toISOString();
+      return a.orgId === orgId && a.action === "COMPANY_RENAMED" && a.targetId && at >= sinceIso ? [{ company_id: a.targetId, at }] : [];
+    }).sort((x, y) => y.at.localeCompare(x.at));
+  }
   async listMembers(orgId: string): Promise<MemberRow[]> {
     return this.members.filter((m) => m.org_id === orgId && m.status !== "removed").map(({ user_id, roles, status }) => ({ user_id, roles, status }));
   }
@@ -414,6 +420,10 @@ export class FakeStore implements Store {
   async getRunCompany(orgId: string, companyId: string): Promise<RunCompany | null> {
     const c = this.companies.find((x) => x.org_id === orgId && x.id === companyId);
     return c ? { id: c.id, name: c.name, domain: c.domain, country: c.country, employees: c.employees, status: c.status } : null;
+  }
+  async renameCompany(orgId: string, companyId: string, name: string): Promise<void> {
+    const c = this.companies.find((x) => x.org_id === orgId && x.id === companyId);
+    if (c) c.name = name;
   }
   async getOrgCaps(orgId: string) {
     return readCaps(this.caps.get(orgId) ?? {});

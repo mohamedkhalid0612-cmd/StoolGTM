@@ -454,6 +454,11 @@ function createM3Methods(): M3Store {
       return data ? { id: data.id, name: data.name, domain: data.domain_normalized, country: data.country, employees: (data.employees as number | null) ?? null, status: data.status as CompanyStatus } : null;
     },
 
+    async renameCompany(orgId, companyId, name) {
+      const { error } = await db().from("companies").update({ name }).eq("org_id", orgId).eq("id", companyId);
+      if (error) fail("renameCompany", error);
+    },
+
     async getOrgCaps(orgId) {
       const { data, error } = await db().from("organizations").select("caps").eq("id", orgId).maybeSingle();
       if (error) fail("getOrgCaps", error);
@@ -955,6 +960,19 @@ export function createStore(): Store {
     async setOrgWebsite(orgId, websiteUrl) {
       const { error } = await serviceClient().from("organizations").update({ website_url: websiteUrl }).eq("id", orgId);
       if (error) fail("setOrgWebsite", error);
+    },
+
+    async listCompanyRenames(orgId, sinceIso) {
+      const { data, error } = await serviceClient()
+        .from("audit_events")
+        .select("target_id, at")
+        .eq("org_id", orgId)
+        .eq("action", "COMPANY_RENAMED")
+        .gte("at", sinceIso)
+        .order("at", { ascending: false })
+        .limit(1000);
+      if (error) fail("listCompanyRenames", error);
+      return (data ?? []).flatMap((r) => (typeof r.target_id === "string" ? [{ company_id: r.target_id as string, at: String(r.at) }] : []));
     },
 
     async countAuditEvents(orgId, action, sinceIso) {

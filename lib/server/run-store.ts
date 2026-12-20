@@ -9,6 +9,7 @@ import { MAX_RUN_ATTEMPTS } from "@/lib/contracts";
 import { labelCounts } from "@/lib/domain/evidence";
 import { blockedStatusOf, boundedDetails, icpCriteriaStrings } from "@/lib/domain/run";
 import { countsOnly, type MentionsToSave } from "@/lib/domain/mentions";
+import { sameLettersRename, spokenBrandName } from "@/lib/research/discovery/brand";
 import type { MentionsSavePort } from "./mentions-step";
 import type { Store } from "./store";
 
@@ -109,6 +110,17 @@ export function createRunStorePort(store: Store, orgId: string, options: RunStor
       const run = await load(runId);
       if (run.status !== "RESEARCHING") return;
       await store.replaceFindings(orgId, run.company_id, runId, findings, injectionFlagged);
+      // A name made from the domain ("A2bsoftware") is re-spelled the way the company's own verified pages write it ("A2B Software"), so every later search by name (LinkedIn people and posts)
+      // asks for the right company (owner report 2026-12-20). Only a re-spelling of the same letters and digits; never from a flagged page.
+      if (!injectionFlagged) {
+        const company = await store.getRunCompany(orgId, run.company_id);
+        const spoken = company ? spokenBrandName(company.domain, findings.filter((f) => f.label === "VERIFIED_SOURCE" && f.snippet).map((f) => f.snippet as string)) : null;
+        const renamed = company && spoken ? sameLettersRename(company.name, spoken) : null;
+        if (renamed) {
+          await store.renameCompany(orgId, run.company_id, renamed);
+          await store.audit({ orgId, actor: null, action: "COMPANY_RENAMED", targetType: "company", targetId: run.company_id, details: { run_id: runId } }); // ids only; the hold on a finished people search reads this row
+        }
+      }
       await store.audit({ orgId, actor: null, action: "FINDINGS_SAVED", targetType: "research_run", targetId: runId, details: { company_id: run.company_id, count: findings.length, labels: labelCounts(findings) } });
       if (injectionFlagged) await store.audit({ orgId, actor: null, action: "INJECTION_FLAGGED", targetType: "research_run", targetId: runId, details: { company_id: run.company_id } });
     },

@@ -16,6 +16,7 @@
  * Privacy: this step handles company ids only. It reads no name, headline or link and writes only the company id to the audit row \`AUTOPILOT_SEARCH_QUEUED\`. A failure logs the error KIND only.
  */
 import { FIND_RETRY_DAYS } from "@/lib/contracts";
+import { renamedAfterSearch } from "./find-hold";
 import { auditAutopilot, isExpectedRefusal, kindOf } from "./autopilot-core";
 import type { AutopilotStepEnv } from "./autopilot-step-env";
 import { queueTask } from "./linkedin-queue-service";
@@ -46,9 +47,11 @@ export async function runPeopleStep(env: AutopilotStepEnv): Promise<void> {
   // the companies that were searched lately, or are being searched now
   const now = env.at.getTime();
   const recent = await store.listRecentFindTasks(org, new Date(now - FIND_RETRY_DAYS * 24 * HOUR_MS).toISOString());
+  const renames = await store.listCompanyRenames(org, new Date(now - FIND_RETRY_DAYS * 24 * HOUR_MS).toISOString());
   const held = new Set<string>();
   for (const t of recent) {
-    if (t.state === "QUEUED" || t.state === "CLAIMED" || t.state === "COMPLETED") held.add(t.company_id);
+    if (t.state === "QUEUED" || t.state === "CLAIMED") held.add(t.company_id);
+    else if (t.state === "COMPLETED") { if (!renamedAfterSearch(renames, t.company_id, t.finished_at)) held.add(t.company_id); } // a search under a corrected name does not hold
     else if ((t.state === "FAILED" || t.state === "NEEDS_PERSON") && t.finished_at !== null && now - Date.parse(t.finished_at) < FIND_FAILED_COOLDOWN_HOURS * HOUR_MS) held.add(t.company_id);
   }
 

@@ -36,3 +36,39 @@ export function companyNameFor(name: string, domain: string): string {
   const n = name.trim();
   return n && !looksLikeTitle(n, domain) ? n : brandLabel(domain);
 }
+
+/** The longest company name taken from a page, in characters (a name is short; anything longer is not one). */
+const SPOKEN_NAME_MAX = 60;
+
+/**
+ * The name a company writes for ITSELF on its own pages (owner report 2026-12-20: the record said "A2bsoftware", the domain's brand, so the LinkedIn people search for it found nobody; the
+ * company's pages say "A2B Software"). Pure; no network. Takes the verified text of the company's own pages and looks for one to three words in a row whose letters and digits, with spaces and
+ * punctuation ignored, are exactly the domain's brand. The most frequent such wording wins; on a tie the one with more words, then the one that is not all lower case. null when no page says it.
+ */
+export function spokenBrandName(domain: string, texts: readonly string[]): string | null {
+  const target = compact(brandLabel(domain));
+  if (target.length < 3) return null;
+  const counts = new Map<string, number>();
+  for (const text of texts) {
+    const words = text.split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+      for (let n = 1; n <= 3 && i + n <= words.length; n++) {
+        const candidate = words.slice(i, i + n).join(" ");
+        if (candidate.length <= SPOKEN_NAME_MAX && compact(candidate) === target) counts.set(candidate, (counts.get(candidate) ?? 0) + 1);
+      }
+    }
+  }
+  const ranked = [...counts.entries()].sort((a, b) =>
+    b[1] - a[1] || b[0].split(" ").length - a[0].split(" ").length || Number(b[0] !== b[0].toLowerCase()) - Number(a[0] !== a[0].toLowerCase()));
+  return ranked[0]?.[0] ?? null;
+}
+
+/**
+ * The name to store instead of `current`, or null. Only a re-spelling of the SAME letters and digits is ever returned ("A2bsoftware" -> "A2B Software"): a name that differs in any letter is
+ * never replaced, so research can never swap in another company's name.
+ */
+export function sameLettersRename(current: string, spoken: string): string | null {
+  const next = spoken.trim();
+  if (next === "" || next === current.trim() || next.length > SPOKEN_NAME_MAX) return null;
+  return compact(current) === compact(next) ? next : null;
+}

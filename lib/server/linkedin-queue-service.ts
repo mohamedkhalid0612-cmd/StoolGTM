@@ -60,6 +60,7 @@ import { ApiError, notFound } from "./errors";
 import { findContact } from "./linkedin-contacts-service";
 import { auditLinkedin, cancelOpenTask, endConnectWithoutRequest, settingsOf } from "./linkedin-core";
 import { linkedinNow } from "./linkedin-clock";
+import { renamedAfterSearch } from "./find-hold";
 import type { Store } from "./store";
 
 /** The system queues nothing while Autopilot is off or paused (a person's queueing is not affected). */
@@ -215,7 +216,11 @@ async function queueFind(ctx: ActingContext, store: Store, companyId: string, at
   if ((await store.listContacts(org, companyId)).length >= LINKEDIN_CONTACTS_PER_COMPANY_MAX) throw conflict(LINKEDIN_CONTACT_LIMIT_MESSAGE);
   const earlier = await store.listFindTasksOfCompanies(org, [companyId]);
   if (earlier.some((t) => t.state === "QUEUED" || t.state === "CLAIMED")) throw conflict(LINKEDIN_ALREADY_QUEUED_MESSAGE);
-  if (isAutopilot(ctx) && earlier.some((t) => t.state === "COMPLETED" && t.finished_at !== null && daysBetween(t.finished_at, at) < FIND_RETRY_DAYS)) throw conflict(LINKEDIN_FIND_RECENT_MESSAGE);
+  if (isAutopilot(ctx)) {
+    // a search made under a name that research has since corrected does not hold the company (see find-hold.ts)
+    const renames = await store.listCompanyRenames(org, new Date(at.getTime() - FIND_RETRY_DAYS * 86_400_000).toISOString());
+    if (earlier.some((t) => t.state === "COMPLETED" && t.finished_at !== null && daysBetween(t.finished_at, at) < FIND_RETRY_DAYS && !renamedAfterSearch(renames, companyId, t.finished_at))) throw conflict(LINKEDIN_FIND_RECENT_MESSAGE);
+  }
   const saved = await store.insertTask(org, {
     id: randomUUID(),
     kind: "FIND_CONTACTS",

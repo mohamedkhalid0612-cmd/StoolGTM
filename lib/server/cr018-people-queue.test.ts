@@ -249,6 +249,16 @@ describe("FIND_CONTACTS by the system (Autopilot)", () => {
     expect((await queueTask(system(), { kind: "FIND_CONTACTS", company_id: other })).state).toBe("QUEUED");
   });
 
+  it("a finished search made under a name that research later corrected does not hold the company (owner report 2026-12-20)", async () => {
+    await autopilotOn(store, { find_contacts: true });
+    const company = await seedCompany(store, ORG, "Renamed Co");
+    seedTask(store, ORG, { kind: "FIND_CONTACTS", state: "COMPLETED", company_id: company, contact_id: null, queued_by: null, finished_at: new Date(w.now().getTime() - 3 * DAY).toISOString(), result_code: "NONE_FOUND" });
+    await refused(queueTask(system(), { kind: "FIND_CONTACTS", company_id: company }), 409, LINKEDIN_FIND_RECENT_MESSAGE);
+    await store.audit({ orgId: ORG, actor: null, action: "COMPANY_RENAMED", targetType: "company", targetId: company, details: {} });
+    store.auditAt[store.auditAt.length - 1] = new Date(w.now().getTime() - 1 * DAY).toISOString(); // renamed after the search finished
+    expect((await queueTask(system(), { kind: "FIND_CONTACTS", company_id: company })).state).toBe("QUEUED");
+  });
+
   it("a pause or a switch-off takes back the system's queued searches and reads (code AUTOPILOT_STOPPED) and leaves a person's own", async () => {
     const mine = await seedCompany(store, ORG, "System Co");
     const theirs = await seedCompany(store, ORG, "Person Co");

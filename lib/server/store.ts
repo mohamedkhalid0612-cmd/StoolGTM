@@ -192,6 +192,8 @@ export interface M3Store {
   /** Highest COMPLETE ICP version of the organization, or null (research needs a complete ICP, FR-ICP-4; CR-007). */
   latestIcp(orgId: string): Promise<{ version: number; criteria: IcpInput } | null>;
   getRunCompany(orgId: string, companyId: string): Promise<RunCompany | null>;
+  /** Re-spells a company's stored name after research (same letters and digits only, see `sameLettersRename`). Touches nothing else. */
+  renameCompany(orgId: string, companyId: string, name: string): Promise<void>;
   /** Caps from `organizations.caps`, with defaults for missing values. */
   getOrgCaps(orgId: string): Promise<{ research_runs_per_month: number; pages_per_company: number }>;
   getUsage(orgId: string, period: string, metric: "research_runs" | "drafts"): Promise<number>;
@@ -339,6 +341,8 @@ export interface Store extends OutreachQualificationStore, M2Store, M3Store, M4S
   setOrgWebsite(orgId: string, websiteUrl: string): Promise<void>;
   /** Service role: number of audit events with this action for the organization since the given time (generation cap). */
   countAuditEvents(orgId: string, action: string, sinceIso: string): Promise<number>;
+  /** Service role: when each company was last re-spelled by research (audit COMPANY_RENAMED) at or after `sinceIso`, newest first. A search made under the old name no longer holds the company (owner report 2026-12-20). */
+  listCompanyRenames(orgId: string, sinceIso: string): Promise<{ company_id: string; at: string }[]>;
   /** Members of one organization that are not removed (user session, RLS applies). */
   listMembers(orgId: string): Promise<MemberRow[]>;
   /** Email addresses by user id (service role: auth.users is not readable by users). */

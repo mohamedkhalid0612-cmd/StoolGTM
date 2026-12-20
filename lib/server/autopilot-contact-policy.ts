@@ -1,5 +1,6 @@
 import { titleKeywordsFromRoles, type IcpInput } from "@/lib/contracts";
 import { scoringInputFor, toFindingView, type StoredFinding } from "@/lib/domain/evidence";
+import { spokenBrandName } from "@/lib/research/discovery/brand";
 import { nicheLevelOf } from "@/lib/research/discovery/fit";
 import { computeScore, mentionsAffirmed } from "@/lib/research/scoring";
 import { parseEmployeeRange } from "@/lib/research/verify";
@@ -111,5 +112,8 @@ export async function autopilotContactPolicy(store: Store, orgId: string, compan
       return range ? [range.hi] : [];
     });
   const employees = sizes.length ? Math.max(...sizes) : company.employees;
-  return { company_name: company.name, title_keywords: decisionTitles(employees, roles) };
+  // The people search asks LinkedIn for the company by name. A record named after the domain ("A2bsoftware") finds nobody when the company writes "A2B Software" (owner report 2026-12-20):
+  // the name the company's own verified pages use is searched instead, and the stored name only when no page writes it.
+  const spoken = spokenBrandName(company.domain, evidence.rows.filter((row) => row.label === "VERIFIED_SOURCE" && row.snippet).map((row) => row.snippet as string));
+  return { company_name: spoken ?? company.name, title_keywords: decisionTitles(employees, roles) };
 }
