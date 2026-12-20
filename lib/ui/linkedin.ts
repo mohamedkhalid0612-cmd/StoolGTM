@@ -43,6 +43,7 @@ export type LinkedinTone = "success" | "info" | "neutral" | "warning" | "danger"
 // ---------------------------------------------------------------------------------------------------------------------
 
 export const LINKEDIN_QUEUE_HREF = "/linkedin";
+export const CONNECTIONS_HREF = "/connections";
 export const LINKEDIN_SETTINGS_HREF = "/settings/linkedin";
 /** The id of the contacts card on the company page (the approval view links to it when a company has no contact yet). */
 export const LINKEDIN_CONTACTS_ANCHOR = "linkedin-contacts";
@@ -637,6 +638,7 @@ export function pairCommand(code: string, origin: string | null | undefined): st
 }
 
 /** The first thing to run after pairing (the companion's own README says the same: run it first). It looks at one task, clicks nothing that connects and sends nothing. */
+export const LINKEDIN_ACCOUNT_COMMAND = "node companion/src/cli.mjs account";
 export const REHEARSE_COMMAND = "node companion/src/cli.mjs rehearse";
 export const RUN_COMMAND = "node companion/src/cli.mjs run";
 
@@ -645,7 +647,7 @@ export const PAIRING_RUN_STEP = "Run this command. It pairs the computer with th
 export const PAIRING_LABEL_NOTE = "To give the computer a name in the list below, add --label and a name in quotes.";
 export const PAIRING_THIS_COMPUTER_NOTE = "The --insecure-localhost part is for a test on this computer only. A real dashboard uses an https address and does not need it.";
 export const PAIRING_NEEDS_HTTPS_NOTE = "This page is open on an address the companion does not accept. Open the dashboard on its https address and create a new code, or put that address in place of the one shown.";
-export const PAIRING_REHEARSE_STEP = "When it says the computer is paired, run the rehearsal first. It looks at one task, clicks nothing that connects and sends nothing.";
+export const PAIRING_REHEARSE_STEP = "After signing in, run a rehearsal. It looks at one task, clicks nothing that connects and sends nothing.";
 export const PAIRING_RUN_NEXT_STEP = "Then start the companion with this command, and keep that terminal window open while it works. Press Ctrl+C once to stop it.";
 export const PAIRING_README_NOTE = "All the steps are in companion/README.md.";
 
@@ -653,6 +655,7 @@ export const PAIRING_STEPS = (code: string, minutes: number, origin: string | nu
   PAIRING_OPEN_STEP,
   `${PAIRING_RUN_STEP} ${pairCommand(code, origin)}`,
   `Do it within ${minutes} minutes. The code works once. We will not show it again.`,
+  `Open the dedicated Chrome window and sign in manually. ${LINKEDIN_ACCOUNT_COMMAND}`,
   `${PAIRING_REHEARSE_STEP} ${REHEARSE_COMMAND}`,
   `${PAIRING_RUN_NEXT_STEP} ${RUN_COMMAND}`,
 ];

@@ -8,7 +8,7 @@ It is a separate program from the dashboard. The dashboard never opens LinkedIn;
 
 - Asks the dashboard for the next task, one at a time, at the pace the dashboard sets (never faster than every 30 seconds).
 - Opens the one address the dashboard hands out (a contact's profile link, or for a people search the one search page), in a Chrome window that stays visible on your screen.
-- For the three tasks that connect, check and send, it looks only at whether the page shows Connect, Pending or Message, and whether the message box is there. It does not read anyone's profile text.
+- Before a first Autopilot request or message, it checks the visible profile header for a current decision-making role at the researched company. That text stays in memory. It also checks whether LinkedIn offers the appropriate action and requires a first-degree connection before messaging.
 - For the two reading tasks (see "The two reading tasks") it reads a short list of people from one search page, or the contact's own replies from one conversation. Nothing else.
 - Acts only on the contact's own profile page, and only on a button or box that is there exactly once. Before every click, and before it types, it checks that the browser is still on exactly that profile page (`/in/<name>`). If LinkedIn sent the browser somewhere else (the feed, a search, another person), or the page shows a button twice so that it cannot tell which one is the contact's, it stops and asks for you.
 - Does the one task, then tells the dashboard what happened.
@@ -45,12 +45,22 @@ These two tasks only read. They never write, connect or send anything. Both are 
 
 Both tasks can be rehearsed. A rehearsal does the same steps (including opening and closing the conversation) and counts what it sees, but reads no text at all and reports only "rehearsed".
 
+## Windows desktop companion
+
+In **Connections**, download the Windows installer, choose **Connect LinkedIn**, and open the companion. Confirm the dashboard address, sign in to LinkedIn in the dedicated Chrome window, and close that window when finished. Choose **Start companion** in the desktop app when the intended account is ready. The same pairing is used by Autopilot. Keep the companion running while LinkedIn outreach is active.
+
+To change accounts, choose **Switch LinkedIn account** in Connections. The dashboard pauses outreach. Open the companion, finish the sign-in in Chrome, and review the queue and connection states before resuming the workspace. Use a separate workspace when testing from a second LinkedIn account.
+
+Build the installer on Windows x64 with `./companion/desktop/build-windows.ps1`. The build uses the local Node.js executable and license, the installed companion dependencies, and the Windows .NET Framework compiler. It writes `public/downloads/stoolgtm-companion-setup.exe`. Include that generated file in the web deployment, and sign the installer for customer distribution. Google Chrome is required on the customer's computer.
+
+## Command-line setup for development
+
 ## Before the first run
 
 1. Install Node.js 22 or newer and Google Chrome.
 2. Use this folder as it is. The browser library (`playwright-core`) is already installed inside this folder, with the owner's agreement. It drives the Chrome you already have and downloads no browser. Do not add other packages.
 3. Open a terminal in the **main project folder** (the folder that holds `companion/`). Run every command as `node companion/src/cli.mjs ...`, as shown below. (If you are inside the `companion/` folder, `node src/cli.mjs ...` does the same. Do not use `npm run` if the folder path contains an ampersand (&): npm cannot handle that on Windows.)
-4. Ask an Admin for a pairing code: dashboard, Settings, LinkedIn companion, button "Create pairing code". The code is valid for a short time and works once.
+4. Ask an Admin for a pairing code: dashboard, Connections, button "Create pairing code". The code is valid for a short time and works once.
 
 ## Pairing
 
@@ -66,9 +76,19 @@ The program saves a settings file in `.stoolgtm-companion` inside your home fold
 
 To set where Chrome is (only if it is not found by itself), add `--chrome-path "C:\Path\To\chrome.exe"` when pairing.
 
+## Sign in or switch your LinkedIn account
+
+Pause LinkedIn tasks in Connections and stop any companion already running on this computer. From the project folder, run:
+
+```
+node companion/src/cli.mjs account
+```
+
+Sign out in the Chrome window if you are switching accounts and sign in to the account you want to use. Close the window when you finish. The command opens the dedicated profile for manual sign-in. Pairing stays with the computer. Review queued tasks and contact connection states for the new account before resuming.
+
 ## First: rehearse
 
-The first thing to do after pairing is a rehearsal:
+After pairing and signing in, start with a rehearsal:
 
 ```
 node companion/src/cli.mjs rehearse

@@ -35,6 +35,50 @@ async function cli(args: string[], extra: Record<string, unknown> = {}) {
 }
 const pairArgs = (o: string[] = []) => ["pair", CODE, "--api", api.origin, "--insecure-localhost", ...o];
 
+describe("account", () => {
+  it("opens only the dedicated profile for manual sign-in and makes no dashboard calls", async () => {
+    let closed = false;
+    const opened: string[] = [];
+    const result = await cli(["account"], {
+      restrict: async () => true,
+      openAccountBrowser: async ({ profileDir }: { profileDir: string }) => {
+        expect(profileDir).toBe(settingsPaths(home).profileDir);
+        expect(existsSync(settingsPaths(home).lockFile)).toBe(true);
+        return {
+          open: async (url: string) => { opened.push(url); },
+          closed: () => Promise.resolve(),
+          close: async () => { closed = true; },
+        };
+      },
+      waitForPerson: () => new Promise(() => {}),
+    });
+    expect(result.exit).toBe(0);
+    expect(opened).toEqual([`${LINKEDIN_ORIGIN}/`]);
+    expect(closed).toBe(true);
+    expect(result.out).toContain("sign in to the account you want to use");
+    expect(api.received).toHaveLength(0);
+    expect(existsSync(settingsPaths(home).lockFile)).toBe(false);
+    expect(existsSync(settingsPaths(home).file)).toBe(false);
+  });
+
+  it("refuses to open Chrome when another companion holds the profile lock", async () => {
+    const paths = settingsPaths(home);
+    mkdirSync(paths.dir, { recursive: true });
+    const otherPid = process.pid + 1;
+    writeFileSync(paths.lockFile, `${otherPid}
+`);
+    const result = await cli(["account"], {
+      isAlive: (pid: number) => pid === otherPid,
+      openAccountBrowser: async () => { throw new Error("Chrome must not open"); },
+    });
+    expect(result.exit).toBe(1);
+    expect(result.out).toContain("The companion is using this Chrome profile");
+    expect(await readFile(paths.lockFile, "utf8")).toBe(`${otherPid}
+`);
+    expect(api.received).toHaveLength(0);
+  });
+});
+
 describe("pair", () => {
   it("exchanges the code, saves the settings and never prints the token", async () => {
     api.codes.add(CODE);

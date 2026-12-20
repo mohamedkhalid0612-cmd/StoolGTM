@@ -2,11 +2,11 @@
 
 import { useEffect, useId, useRef } from "react";
 import Link from "next/link";
-import { Ban, Bot, ChartNoAxesColumn, LoaderCircle, LogOut, MessageSquareReply, MonitorSmartphone, ScrollText, X, type LucideIcon } from "lucide-react";
+import { Ban, Bot, ChartNoAxesColumn, LoaderCircle, LogOut, MessageSquareReply, MonitorSmartphone, Plug, ScrollText, X, type LucideIcon } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
 import { AUTOPILOT_HREF } from "@/lib/ui/autopilot";
 import { governanceLinksFor } from "@/lib/ui/governance";
-import { LINKEDIN_SETTINGS_HREF } from "@/lib/ui/linkedin";
+import { CONNECTIONS_HREF, LINKEDIN_SETTINGS_HREF } from "@/lib/ui/linkedin";
 import { canSeeReplies, REPLIES_HREF, REPLIES_LINK_LABEL } from "@/lib/ui/replies";
 import { Wordmark } from "./Wordmark";
 import { isActive, roleWords, type NavItem } from "./nav";
@@ -113,6 +113,15 @@ export function MenuSheet({
             <p className="text-ink-muted">{email}</p>
             <p className="text-ink-muted">Roles: {roleWords(roles).join(", ")}</p>
           </div>
+          <Link
+            href={CONNECTIONS_HREF}
+            onClick={onClose}
+            aria-current={isActive(pathname, CONNECTIONS_HREF) ? "page" : undefined}
+            className="flex min-h-11 items-center gap-2.5 rounded-control px-3 text-sm font-medium text-ink no-underline hover:bg-surface-sunken hover:text-ink"
+          >
+            <Plug aria-hidden className="size-4" />
+            Connections
+          </Link>
           <Link
             href={LINKEDIN_SETTINGS_HREF}
             onClick={onClose}

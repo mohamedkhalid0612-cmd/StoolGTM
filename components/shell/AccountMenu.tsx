@@ -2,11 +2,11 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Bot, ChartNoAxesColumn, LoaderCircle, LogOut, MessageSquareReply, MonitorSmartphone, ScrollText, Ban, Users, type LucideIcon } from "lucide-react";
+import { Bot, ChartNoAxesColumn, LoaderCircle, LogOut, MessageSquareReply, MonitorSmartphone, Plug, ScrollText, Ban, Users, type LucideIcon } from "lucide-react";
 import { cx } from "@/lib/ui/cx";
 import { AUTOPILOT_HREF } from "@/lib/ui/autopilot";
 import { governanceLinksFor } from "@/lib/ui/governance";
-import { LINKEDIN_SETTINGS_HREF } from "@/lib/ui/linkedin";
+import { CONNECTIONS_HREF, LINKEDIN_SETTINGS_HREF } from "@/lib/ui/linkedin";
 import { can } from "@/lib/ui/permissions";
 import { canSeeReplies, REPLIES_HREF, REPLIES_LINK_LABEL } from "@/lib/ui/replies";
 import { initials, roleWords } from "./nav";
@@ -103,6 +103,14 @@ export function AccountMenu({
                 Members and roles
               </Link>
             ) : null}
+            <Link
+              href={CONNECTIONS_HREF}
+              onClick={() => setOpen(false)}
+              className="flex min-h-11 items-center gap-2.5 rounded-control px-3 text-sm font-medium text-ink no-underline hover:bg-surface-sunken hover:text-ink"
+            >
+              <Plug aria-hidden className="size-4" />
+              Connections
+            </Link>
             <Link
               href={LINKEDIN_SETTINGS_HREF}
               onClick={() => setOpen(false)}

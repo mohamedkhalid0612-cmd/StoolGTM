@@ -56,6 +56,7 @@ import { DeviceList, DevicesCard, PairingPanel } from "./DevicesCard";
 import { checkContact, ContactList, ContactRow, ContactsForReviewersCard, LinkedinContactsCard, serverContactErrors } from "./LinkedinContactsCard";
 import { QueueBody, QueueCards, QueueEmpty, QueueForResearchers, QueueStatus, QueueTable, taskSubject } from "./LinkedinQueueView";
 import { LinkedinSettingsPage, SettingsBody } from "./LinkedinSettingsView";
+import { ConnectionsPage, LinkedinAccountCard } from "./ConnectionsPage";
 import { LinkedinSendCard, SendBody, SendDialogFields, SendTaskPanel } from "./LinkedinSendCard";
 import { ControlCard, KILL_CONSEQUENCES, UsageList } from "./SettingsCards";
 import { SettingsFields, SettingsFormCard } from "./SettingsForm";
@@ -338,7 +339,7 @@ describe("the computers and the pairing code", () => {
     const run = out.indexOf("node companion/src/cli.mjs run");
     expect(rehearse).toBeGreaterThan(out.indexOf("pair ABCDEFGH"));
     expect(run).toBeGreaterThan(rehearse);
-    expect(out).toContain("run the rehearsal first");
+    expect(out).toContain("After signing in, run a rehearsal");
     expect(out).toContain("keep that terminal window open");
     expect(out).toContain("companion/README.md");
     expect(out).toContain('--label');
@@ -362,6 +363,38 @@ describe("the computers and the pairing code", () => {
     expect(out).toContain(DEVICES_FOR_ADMINS_NOTE);
     expect(out).not.toContain("Create pairing code");
     expect(html(<DevicesCard isAdmin={false} deviceCount={0} />)).toContain("No computer is paired yet.");
+  });
+});
+
+describe("Connections", () => {
+  it("offers a Windows installer and an account switch without terminal instructions", () => {
+    const active = html(<LinkedinAccountCard settings={{ ...settings(), devices: 1, enabled: true, paused: false, kill_switch: false }} canManage onChanged={() => {}} />);
+    expect(active).toContain("Switch LinkedIn account");
+    expect(active).toContain("Switching pauses outreach");
+    expect(active).toContain("Download for Windows");
+    expect(active).toContain("Review queue");
+    expect(active).not.toContain("cli.mjs");
+    const fresh = html(<LinkedinAccountCard settings={{ ...settings(), devices: 0 }} canManage onChanged={() => {}} />);
+    expect(fresh).toContain("Install the companion");
+    expect(fresh).not.toContain("Switch LinkedIn account");
+  });
+
+  it("opens desktop pairing through a user action with the one-time code as a fallback", () => {
+    const out = html(<PairingPanel desktop code="ABCDEFGH" expiresAt={new Date(NOW.getTime() + 60_000).toISOString()} now={NOW} origin="https://dashboard.example.com" onHide={() => {}} />);
+    expect(out).toContain("Open companion");
+    expect(out).toContain("Download for Windows");
+    expect(out).toContain("ABCDEFGH");
+    expect(out).not.toContain("cli.mjs");
+    expect(out).not.toMatch(/href="[^"]*ABCDEFGH/);
+  });
+
+  it("uses one page heading and keeps account changes Admin-only", () => {
+    const page = as(["reviewer"], <ConnectionsPage />);
+    expect(count(page, "<h1")).toBe(1);
+    expect(page).toContain("Connections");
+    const readOnly = html(<LinkedinAccountCard settings={settings()} canManage={false} onChanged={() => {}} />);
+    expect(readOnly).toContain("A workspace admin can connect a computer");
+    expect(readOnly).not.toContain("cli.mjs account");
   });
 });
 

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import type { LinkedinSettingsView } from "@/lib/contracts/linkedin";
 import { LINKEDIN_NOTE } from "@/lib/contracts/linkedin";
-import { linkedinQueueHref } from "@/lib/ui/linkedin";
+import { CONNECTIONS_HREF, linkedinQueueHref } from "@/lib/ui/linkedin";
 import { can } from "@/lib/ui/permissions";
 import { Banner } from "@/components/companies/Banner";
 import { useSession } from "@/components/shell/SessionProvider";
@@ -55,10 +55,15 @@ export function LinkedinSettingsPage() {
         title="LinkedIn companion"
         description="A small program on your own computer sends the LinkedIn messages and connection requests that a person approved and queued, one at a time and within the limits set here. It never logs in for you."
         action={
-          <Link href={linkedinQueueHref()} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-link underline underline-offset-[3px]">
-            Open the LinkedIn queue
-            <ArrowRight aria-hidden className="size-4" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-x-4">
+            <Link href={CONNECTIONS_HREF} className="inline-flex min-h-11 items-center text-sm font-semibold text-link underline underline-offset-[3px]">
+              Connections
+            </Link>
+            <Link href={linkedinQueueHref()} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-link underline underline-offset-[3px]">
+              Open the LinkedIn queue
+              <ArrowRight aria-hidden className="size-4" />
+            </Link>
+          </div>
         }
       />
       <div className="flex flex-col gap-4">

@@ -452,7 +452,9 @@ describe("the pairing code is shown once", () => {
     const text = steps.join("\n");
     expect(text.indexOf(REHEARSE_COMMAND)).toBeGreaterThan(text.indexOf("pair ABCDEFGH"));
     expect(text.indexOf(RUN_COMMAND)).toBeGreaterThan(text.indexOf(REHEARSE_COMMAND));
-    expect(PAIRING_REHEARSE_STEP).toMatch(/rehearsal first/);
+    expect(PAIRING_REHEARSE_STEP).toMatch(/After signing in/);
+    expect(text.indexOf("cli.mjs account")).toBeGreaterThan(text.indexOf("pair ABCDEFGH"));
+    expect(text.indexOf(REHEARSE_COMMAND)).toBeGreaterThan(text.indexOf("cli.mjs account"));
     expect(PAIRING_RUN_NEXT_STEP).toMatch(/keep that terminal window open/);
     expect(REHEARSE_COMMAND).toBe("node companion/src/cli.mjs rehearse");
     expect(PAIRING_README_NOTE).toContain("companion/README.md");

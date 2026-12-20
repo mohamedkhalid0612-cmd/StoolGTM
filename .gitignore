@@ -37,3 +37,6 @@ Thumbs.db
 
 # Development AI task queue (CR-004): local tasks and results, never committed
 .dev-ai/
+
+# Generated Windows companion installer
+/public/downloads/stoolgtm-companion-setup.exe

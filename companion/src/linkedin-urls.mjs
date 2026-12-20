@@ -1,10 +1,10 @@
 /**
  * The LinkedIn host and the profile-link rule. With selectors.mjs and test/mock-linkedin/, this is the only place in the companion that names the LinkedIn host.
  *
- * The program opens exactly two kinds of address: the profile link the server hands out for a task (it must match the contract's own pattern, LINKEDIN_PROFILE_URL_RE in
+ * While working a task, the program opens exactly two kinds of address: the profile link the server hands out for a task (it must match the contract's own pattern, LINKEDIN_PROFILE_URL_RE in
  * lib/contracts/linkedin.ts; the copy below is compared with it by companion/test/protocol.test.ts), and, for a FIND_CONTACTS task (CR-018), the one people-search address that
  * `buildPeopleSearchUrl` builds from the company name and the job-title phrases of the task. Anything else is refused and nothing is opened. A profile link read from a search result card is
- * checked by `normalizeProfileLink` (the same rule as the contract's normalizer) before it may leave the program.
+ * checked by `normalizeProfileLink` (the same rule as the contract's normalizer) before it may leave the program. The separate manual account command only opens the LinkedIn home page.
  *
  * A TEST may point the program at a local stand-in page instead, and only when it is started with an explicit `--allow-origin http://127.0.0.1:<port>` argument. Without that argument
  * the one allowed origin is LinkedIn's own and there is no way to widen it (no setting, no environment variable).

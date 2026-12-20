@@ -3,6 +3,7 @@
  * The companion's command line.
  *
  *   pair <code> --api <dashboard address> [--label <text>] [--chrome-path <file>]   exchange the one-time code from the dashboard for a device token and save it
+ *   account                                                                          open the dedicated Chrome profile for manual LinkedIn sign-in
  *   run                                                                              work through the queue (the claim loop)
  *   rehearse                                                                         look at the next task and click nothing that connects or sends; reports REHEARSED
  *   status                                                                           show whether this computer is paired and what the dashboard says
@@ -19,8 +20,8 @@ import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { ApiProblem, CompanionApi, validateApiUrl } from "./api.mjs";
-import { loadPlaywright, openPlaywrightBrowser } from "./browser-playwright.mjs";
-import { parseAllowOrigin } from "./linkedin-urls.mjs";
+import { BrowserLibraryMissingError, BrowserStartError, loadPlaywright, openPlaywrightBrowser } from "./browser-playwright.mjs";
+import { LINKEDIN_ORIGIN, parseAllowOrigin } from "./linkedin-urls.mjs";
 import { makeLogger } from "./log.mjs";
 import { EXIT, runLoop } from "./loop.mjs";
 import { HEARTBEAT_STATE_TEXT, NOT_PAIRED_TEXT, UNAUTHORIZED_TEXT } from "./messages.mjs";
@@ -42,9 +43,10 @@ const OPTIONS = {
 export const USAGE = [
   "Usage: node companion/src/cli.mjs <command>      (from the main project folder; inside companion/ use: node src/cli.mjs <command>)",
   "",
-  "  pair <code> --api <dashboard address>   pair this computer with the dashboard (the code comes from Settings, LinkedIn companion)",
+  "  pair <code> --api <dashboard address>   pair this computer with the dashboard (the code comes from Connections)",
   "  rehearse                                look at the next task and click nothing that connects or sends",
   "  run                                     work through the queue",
+  "  account                                 open Chrome to sign in or switch LinkedIn accounts yourself",
   "  status                                  show whether this computer is paired",
   "  unpair                                  forget the pairing on this computer",
   "",
@@ -106,6 +108,7 @@ const defaultLabel = (host) => `Companion on ${host}`.replace(/[^\x20-\x7e]/g, "
  * @property {typeof fetch} [fetch]
  * @property {() => string} [hostname]
  * @property {(path: string, isDir: boolean) => Promise<boolean>} [restrict]
+ * @property {(options: { profileDir: string, chromePath: string | null }) => Promise<{ open(url: string): Promise<void>, close(): Promise<void>, closed(): Promise<void> }>} [openAccountBrowser]
  * @property {() => Promise<import("./browser-port.mjs").BrowserPort>} [openBrowser]
  * @property {AbortSignal} [signal]
  * @property {(ms: number, signal: AbortSignal) => Promise<void>} [sleep]
@@ -156,6 +159,12 @@ export async function main(argv, deps = {}) {
         return await work({ say, home, deps }, values, false);
       case "rehearse":
         return await work({ say, home, deps }, values, true);
+      case "account":
+        if (rest.length > 0 || Object.keys(values).length > 0) {
+          say("Run account without options.");
+          return EXIT.ERROR;
+        }
+        return await account({ say, home, deps });
       case "status":
         return await status({ say, home, deps }, values);
       case "unpair":
@@ -302,6 +311,51 @@ async function work({ say, home, deps }, values, rehearse) {
   } finally {
     if (deps.signal === undefined) for (const name of STOP_SIGNALS) process.off(name, onInterrupt);
     await lock.release();
+  }
+}
+
+/** Opens the dedicated profile for the person. This command never contacts the dashboard or claims a task. */
+async function account({ say, home, deps }) {
+  const lock = await acquireRunLock(home, { isAlive: deps.isAlive });
+  if (!lock.acquired) {
+    say("The companion is using this Chrome profile. Stop it from its terminal before switching accounts.");
+    return EXIT.ERROR;
+  }
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  if (deps.signal?.aborted) stop();
+  deps.signal?.addEventListener("abort", stop, { once: true });
+  if (!deps.signal) for (const name of STOP_SIGNALS) process.on(name, stop);
+  let browser;
+  try {
+    if (controller.signal.aborted) return EXIT.OK;
+    const settings = await loadSettings(home);
+    const { profileDir } = settingsPaths(home);
+    if (!await ensurePrivateDir(profileDir, deps.restrict ?? restrictToCurrentUser)) {
+      say("The program could not secure the Chrome profile folder for your user account.");
+      return EXIT.ERROR;
+    }
+    const open = deps.openAccountBrowser ?? openPlaywrightBrowser;
+    browser = await open({ profileDir, chromePath: settings?.chrome_path ?? null });
+    const closed = browser.closed();
+    if (controller.signal.aborted) return EXIT.OK;
+    await browser.open(`${LINKEDIN_ORIGIN}/`);
+    say("In the Chrome window, sign out of LinkedIn if needed and sign in to the account you want to use. Close Chrome when you finish.");
+    await Promise.race([closed, deps.waitForPerson?.() ?? waitForPersonDefault(controller.signal, say)]);
+    return EXIT.OK;
+  } catch (error) {
+    say(error instanceof SettingsError || error instanceof BrowserLibraryMissingError || error instanceof BrowserStartError
+      ? error.message : "The LinkedIn account window could not be opened.");
+    return EXIT.ERROR;
+  } finally {
+    controller.abort();
+    deps.signal?.removeEventListener("abort", stop);
+    if (!deps.signal) for (const name of STOP_SIGNALS) process.off(name, stop);
+    try {
+      await browser?.close();
+    } finally {
+      await lock.release();
+    }
   }
 }
 

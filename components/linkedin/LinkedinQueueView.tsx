@@ -12,6 +12,7 @@ import {
   linkedinCompanyHref,
   linkedinDraftHref,
   linkedinQueueHref,
+  CONNECTIONS_HREF,
   LINKEDIN_SETTINGS_HREF,
   parseQueueFilter,
   QUEUE_FILTERS,
@@ -279,6 +280,9 @@ export function QueueStatus({
       <div className="flex flex-wrap items-center gap-3">
         <CompanionStatusChip status={status} />
         <p className="m-0 min-w-0 flex-1 basis-60 text-sm leading-[1.55] text-ink">{status.text}</p>
+        <Link href={CONNECTIONS_HREF} className="inline-flex min-h-11 items-center text-sm font-semibold text-link underline underline-offset-[3px]">
+          Connections
+        </Link>
         <Link href={LINKEDIN_SETTINGS_HREF} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-link underline underline-offset-[3px]">
           Settings
           <ArrowRight aria-hidden className="size-4" />

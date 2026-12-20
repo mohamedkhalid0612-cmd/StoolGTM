@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Ban, CircleCheck, KeyRound, Laptop, X } from "lucide-react";
+import { Ban, CircleCheck, KeyRound, Laptop, RefreshCw, X } from "lucide-react";
 import { LINKEDIN_PAIRING_TTL_MINUTES, type DeviceView } from "@/lib/contracts/linkedin";
 import { linkedinApi } from "@/lib/ui/api-linkedin";
 import { longDay } from "@/lib/ui/date-range";
@@ -9,6 +9,7 @@ import {
   DEVICES_FOR_ADMINS_NOTE,
   deviceSeenWords,
   hidePairing,
+  LINKEDIN_ACCOUNT_COMMAND,
   noPairing,
   PAIRING_LABEL_NOTE,
   PAIRING_NEEDS_HTTPS_NOTE,
@@ -26,6 +27,7 @@ import {
   showPairing,
   type PairingView,
 } from "@/lib/ui/linkedin";
+import { COMPANION_DOWNLOAD, desktopCompanionLink } from "@/lib/ui/desktop-companion";
 import { timeAgo } from "@/lib/ui/shell-notifications";
 import { Banner } from "@/components/companies/Banner";
 import { Btn } from "@/components/companies/Btn";
@@ -34,6 +36,7 @@ import { BentoSkeleton } from "@/components/ui/BentoSkeleton";
 import { Chip } from "@/components/ui/Chip";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { BODY, NOTE } from "./parts";
+import { CompanionCommand } from "./CompanionCommand";
 
 /**
  * The one-time pairing code, shown once. It is in the answer that created it and in this panel only: hiding the panel drops it, the list of computers never has it, and it is
@@ -48,6 +51,7 @@ export function PairingPanel({
   origin,
   onHide,
   headingRef,
+  desktop = false,
 }: {
   code: string;
   expiresAt: string;
@@ -55,8 +59,10 @@ export function PairingPanel({
   origin: string | null;
   onHide: () => void;
   headingRef?: React.Ref<HTMLHeadingElement>;
+  desktop?: boolean;
 }) {
   const address = pairingAddress(origin);
+  const localFlag = address?.thisComputerOnly ? " --insecure-localhost" : "";
   const CMD = "mt-1 block overflow-x-auto rounded-control bg-surface px-3 py-2 font-mono text-[13px] whitespace-pre text-ink select-all";
   return (
     <section aria-labelledby="pairing-heading" className="flex flex-col gap-3 rounded-2xl bg-info-soft p-4 text-ink">
@@ -75,11 +81,23 @@ export function PairingPanel({
       <p role="status" className={BODY}>
         {pairingExpiryWords(expiresAt, now)} We will not show this code again.
       </p>
+      {desktop ? (
+        <>
+          <p className={BODY}>Open the desktop companion and sign in to LinkedIn in the window it opens.</p>
+          <div className="flex flex-wrap gap-2">
+            {address && now.getTime() < Date.parse(expiresAt) ? (
+              <Btn variant="pri" onClick={() => { window.location.href = desktopCompanionLink("pair", address.api, { code }); }}>Open companion</Btn>
+            ) : <p className={BODY}>Use a fresh code from the Connections page.</p>}
+            <Btn variant="ghost" onClick={() => { window.location.href = COMPANION_DOWNLOAD; }}>Download for Windows</Btn>
+          </div>
+          <p className={NOTE}>If the companion asks for a code, enter the one above.</p>
+        </>
+      ) : <>
       <ol className="m-0 flex list-decimal flex-col gap-2.5 pl-5 text-sm leading-[1.55]">
         <li>{PAIRING_OPEN_STEP}</li>
         <li>
           {PAIRING_RUN_STEP}
-          <code className={CMD}>{pairCommand(code, origin)}</code>
+          <div className="mt-1"><CompanionCommand key={code} command={pairCommand(code, origin)} copyLabel="Copy pairing command" /></div>
           <span className="mt-1 block text-[13px] leading-snug text-ink-muted">{PAIRING_LABEL_NOTE}</span>
           {address === null ? (
             <span role="note" className="mt-1 block text-[13px] leading-snug font-medium text-ink">
@@ -93,17 +111,22 @@ export function PairingPanel({
           ) : null}
         </li>
         <li>
+          Open the dedicated Chrome window, sign in to LinkedIn yourself, and close that window.
+          <code className={CMD}>{LINKEDIN_ACCOUNT_COMMAND}</code>
+        </li>
+        <li>
           {PAIRING_REHEARSE_STEP}
-          <code className={CMD}>{REHEARSE_COMMAND}</code>
+          <code className={CMD}>{REHEARSE_COMMAND}{localFlag}</code>
         </li>
         <li>
           {PAIRING_RUN_NEXT_STEP}
-          <code className={CMD}>{RUN_COMMAND}</code>
+          <code className={CMD}>{RUN_COMMAND}{localFlag}</code>
         </li>
       </ol>
       <p className={NOTE}>
         The companion is then listed below; come back here if you want to remove it later. {PAIRING_README_NOTE}
       </p>
+      </>}
     </section>
   );
 }
@@ -136,9 +159,9 @@ export function DeviceRow({ device, now, onRemove }: { device: DeviceView; now: 
 }
 
 /** The list of computers, newest first. */
-export function DeviceList({ devices, now, onRemove }: { devices: readonly DeviceView[]; now: Date; onRemove: (d: DeviceView) => void }) {
+export function DeviceList({ devices, now, onRemove, desktop = false }: { devices: readonly DeviceView[]; now: Date; onRemove: (d: DeviceView) => void; desktop?: boolean }) {
   if (devices.length === 0) {
-    return <p className={BODY}>No computer is paired yet. Create a pairing code and run the command on the computer that will send the messages.</p>;
+    return <p className={BODY}>No computer is paired yet.{desktop ? " Connect LinkedIn from the computer you’ll use for outreach." : " Create a pairing code and run the command on the computer that will send the messages."}</p>;
   }
   return (
     <ul aria-label="Paired computers" className="m-0 flex list-none flex-col p-0">
@@ -153,7 +176,7 @@ export function DeviceList({ devices, now, onRemove }: { devices: readonly Devic
  * The computers the companion is paired with (Admin): the list, Remove device with a confirmation, and Create pairing code. Another role sees one sentence and how many computers
  * are paired. The device list is Admin-only on the server too (403 otherwise).
  */
-export function DevicesCard({ isAdmin, deviceCount }: { isAdmin: boolean; deviceCount: number }) {
+export function DevicesCard({ isAdmin, deviceCount, desktop = false, onRefresh }: { isAdmin: boolean; deviceCount: number; desktop?: boolean; onRefresh?: () => void }) {
   const [devices, setDevices] = useState<DeviceView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pairing, setPairing] = useState<PairingView>(noPairing);
@@ -183,6 +206,16 @@ export function DevicesCard({ isAdmin, deviceCount }: { isAdmin: boolean; device
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [isAdmin, load]);
+
+  useEffect(() => {
+    if (!desktop || !isAdmin) return;
+    function refresh() {
+      void load();
+      onRefresh?.();
+    }
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [desktop, isAdmin, load, onRefresh]);
 
   // While a code is shown, the words about its time left keep true.
   useEffect(() => {
@@ -246,13 +279,14 @@ export function DevicesCard({ isAdmin, deviceCount }: { isAdmin: boolean; device
       actions={
         <Btn variant="pri" size="sm" onClick={() => void create()} loading={creating} ref={createRef}>
           <KeyRound aria-hidden className="size-4" />
-          Create pairing code
+          {desktop ? (deviceCount === 0 ? "Connect LinkedIn" : "Add computer") : "Create pairing code"}
         </Btn>
       }
     >
       {pairingError ? <Banner tone="danger">{pairingError}</Banner> : null}
       {pairing.shown ? (
         <PairingPanel
+          desktop={desktop}
           code={pairing.shown.code}
           expiresAt={pairing.shown.expires_at}
           now={now}
@@ -265,7 +299,7 @@ export function DevicesCard({ isAdmin, deviceCount }: { isAdmin: boolean; device
           }}
         />
       ) : (
-        <p className={NOTE}>A pairing code works once and for {LINKEDIN_PAIRING_TTL_MINUTES} minutes. It is shown only when you create it.</p>
+        desktop ? null : <p className={NOTE}>A pairing code works once and for {LINKEDIN_PAIRING_TTL_MINUTES} minutes. It is shown only when you create it.</p>
       )}
       {removeError ? <Banner tone="danger">{removeError}</Banner> : null}
       {error ? (
@@ -273,7 +307,15 @@ export function DevicesCard({ isAdmin, deviceCount }: { isAdmin: boolean; device
           {error}
         </Banner>
       ) : devices ? (
-        <DeviceList devices={devices} now={now} onRemove={setRemoving} />
+        <>
+          <DeviceList devices={devices} now={now} onRemove={setRemoving} desktop={desktop} />
+          <div>
+            <Btn size="sm" variant="ghost" onClick={() => { void load(); onRefresh?.(); }}>
+              <RefreshCw aria-hidden className="size-4" />
+              Refresh devices
+            </Btn>
+          </div>
+        </>
       ) : (
         <BentoSkeleton variant="card" label="Loading the computers…" chartHeight={60} />
       )}

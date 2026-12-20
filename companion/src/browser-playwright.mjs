@@ -214,6 +214,11 @@ class PlaywrightPort {
     await target.fill(text, { timeout: TIMING.actionTimeoutMs });
   }
 
+  /** Resolves when the person closes the browser, including when there is no terminal attached. */
+  closed() {
+    return new Promise((resolve) => this.context.once("close", resolve));
+  }
+
   async close() {
     try {
       await this.context.close();
