@@ -7,7 +7,7 @@ import { icpToOfferInput } from "@/lib/domain/offers";
 import type { ActivityReview } from "@/lib/research/linkedin-activity";
 import { getRegistrableDomain } from "@/lib/research/domain";
 import { loadPublicDecisionMakerActivity } from "./autopilot-activity";
-import { autopilotOutreachIcpMatch, type AutopilotCompanyEvidence } from "./autopilot-contact-policy";
+import { autopilotOutreachIcpMatch, withCompanyStage, type AutopilotCompanyEvidence } from "./autopilot-contact-policy";
 import { findOutreachServiceNeed } from "./outreach-service-need";
 import type { PageReader } from "./discovery-page-reader";
 import { pageReaderForRun } from "./discovery-seam";
@@ -16,7 +16,7 @@ import { websiteQualificationEvidence } from "./lya-website-qualification";
 import type { Store } from "./store";
 
 const DAY = 86_400_000;
-export const OUTREACH_UNQUALIFIED_MESSAGE = "Autopilot requires an ICP match, verified LinkedIn history, a clear service need, and a combined LAYA score above 90%.";
+export const OUTREACH_UNQUALIFIED_MESSAGE = "Autopilot requires an ICP match, verified LinkedIn history, and a combined LAYA score above 90%. A stated service need is recorded as a signal and is not required.";
 
 type QualificationContext = Pick<LeadGenContext, "criteria" | "profile">;
 type WebsiteCandidate = LyaCandidate & { source_url: string };
@@ -72,6 +72,7 @@ export async function evaluateOutreachQualification(
     evidence_checks: {
       icp_match: companyEvidence ? autopilotOutreachIcpMatch(context.criteria, companyEvidence, at) : false,
       service_need: serviceNeed,
+      ...(companyEvidence?.stage ? { stage_evidence: companyEvidence.stage } : {}),
     },
     history: posts.length ? review.status : review.status === "unavailable" ? "unavailable" : "none_verified",
     posts: posts.map(({ url, day, topics }) => ({ url, day, topics })), checked_at: at.toISOString(),
@@ -118,8 +119,10 @@ export async function refreshOutreachQualification(store: Store, org: string, co
   const review = await loadPublicDecisionMakerActivity(org, company, contact, at);
   const fallback: LyaWebsiteExcerpt[] = facts.slice(prior ? 0 : 1, prior ? 3 : 4)
     .map((fact) => ({ text: fact.snippet!, source: "research" }));
-  const result = await evaluateOutreachQualification(context, candidate, contact, review, at, pageReaderForRun(), fallback, {
-    company, icpVersion: version.version, rows: research.rows,
-  });
+  // Only worth a search once the history check can pass; the stage lookup is cached per company.
+  const evidence = review.status === "found" && review.posts.length
+    ? await withCompanyStage(context.criteria, { company, icpVersion: version.version, rows: research.rows }, at)
+    : { company, icpVersion: version.version, rows: research.rows };
+  const result = await evaluateOutreachQualification(context, candidate, contact, review, at, pageReaderForRun(), fallback, evidence);
   await store.saveOutreachQualification(org, context.icp_version, { profile_url: contact.profile_url, result });
 }

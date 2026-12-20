@@ -25,7 +25,7 @@ import {
   type OfferRow,
 } from "@/lib/domain/offers";
 import type { IcpVersion } from "@/lib/contracts";
-import type { ActingContext } from "./actor";
+import { uid, type ActingContext } from "./actor";
 import type { SessionContext } from "./auth";
 import { getDeps } from "./deps";
 import { ApiError, notFound } from "./errors";
@@ -33,6 +33,8 @@ import { logEvent, queueRoot, readResult, readTask, rejectResult, updateTask } f
 import { resolveOffersAi, type OffersAi, type OffersAiInput, type OfferBody } from "./offers-ai";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The development queue stores who asked; the system has no user id, so the task carries this word instead. */
+const AUTOPILOT_USER = "autopilot";
 const WAITING = "Waiting for the AI. In development, ask Claude Code to process the pending AI tasks.";
 
 /** The answer was not usable (shape or guarantee rules). In development the reason goes back to Claude Code; in production it is an INTERNAL error. */
@@ -45,19 +47,19 @@ async function currentIcp(ctx: ActingContext): Promise<{ current: IcpVersion | n
 }
 
 /** Offer ids come from the URL and are matched in the database: anything that is not an id is simply not found. */
-async function findOffer(ctx: SessionContext, id: string): Promise<OfferRow> {
+async function findOffer(ctx: ActingContext, id: string): Promise<OfferRow> {
   const { store } = await getDeps();
   if (!UUID.test(id)) throw notFound();
   const row = await store.getOffer(ctx.org.id, id);
   if (row) return row;
   if (await store.existsInOtherOrg("offer", id, ctx.org.id)) {
-    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "offer", targetId: id });
+    await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "CROSS_ORG_ACCESS_DENIED", targetType: "offer", targetId: id });
   }
   throw notFound(); // another organization's offer is indistinguishable from a missing one (NFR-SEC-2)
 }
 
 /** GET /api/offers (all roles). */
-export async function getOffers(ctx: SessionContext): Promise<OffersState> {
+export async function getOffers(ctx: ActingContext): Promise<OffersState> {
   const { store } = await getDeps();
   const { current } = await currentIcp(ctx);
   const rows = await store.listOffers(ctx.org.id);
@@ -110,7 +112,7 @@ function keptOffers(rows: readonly OfferRow[], version: number, kinds: readonly 
 }
 
 /** Saves a verified answer: replaces the offers of these kinds for the ICP version and records one audit event without any offer text. */
-async function saveGenerated(ctx: SessionContext, f: Finalize): Promise<GenerateOffersResponse> {
+async function saveGenerated(ctx: ActingContext, f: Finalize): Promise<GenerateOffersResponse> {
   const { store } = await getDeps();
   const prepared = prepare(f.result, f.icp, f.kinds, f.ai, new Date().toISOString());
   // M4d audit: regenerating the selected offer replaces it with a new row, so the selection no longer points at anything. Say so, instead of silently losing it.
@@ -118,13 +120,13 @@ async function saveGenerated(ctx: SessionContext, f: Finalize): Promise<Generate
   const chosen = currentSelectionSet(await store.listSelections(ctx.org.id, f.icp.icp_version), f.icp.icp_version);
   const chosenKinds = chosen.map((c) => before.find((r) => r.id === c.offer_id)?.kind).filter((k): k is OfferKind => !!k);
   const selectionReplaced = chosenKinds.some((k) => f.kinds.includes(k));
-  await store.replaceOffers(ctx.org.id, f.icp.icp_version, f.kinds, prepared, ctx.user.id);
+  await store.replaceOffers(ctx.org.id, f.icp.icp_version, f.kinds, prepared, uid(ctx));
   const rows = (await store.listOffers(ctx.org.id)).filter((r) => r.icp_version === f.icp.icp_version);
   const offers = rows.map(toOffer).filter((o): o is Offer => o !== null);
   const templates = prepared.filter((p) => (p.content.risk_reversal as { is_template?: boolean } | undefined)?.is_template === true).length;
   await store.audit({
     orgId: ctx.org.id,
-    actor: ctx.user.id,
+    actor: uid(ctx),
     action: "OFFERS_GENERATED",
     targetType: "icp_version",
     targetId: String(f.icp.icp_version),
@@ -144,7 +146,7 @@ export type GenerateOffersOutcome = GenerateOffersResponse | GenerateOffersPendi
  * POST /api/offers/generate (admin). Makes the three offers of the current ICP version, or only some kinds (the rest stay untouched).
  * 201 with the offers, or 202 "waiting_for_ai" when the AI step runs through the development queue (CR-004).
  */
-export async function generateOffers(ctx: SessionContext, input: GenerateOffersInput): Promise<GenerateOffersOutcome> {
+export async function generateOffers(ctx: ActingContext, input: GenerateOffersInput): Promise<GenerateOffersOutcome> {
   const { store } = await getDeps();
   const { current, versions } = await currentIcp(ctx);
   if (input.icp_version !== undefined && !versions.some((v) => v.version === input.icp_version)) throw notFound();
@@ -160,14 +162,14 @@ export async function generateOffers(ctx: SessionContext, input: GenerateOffersI
 
   const keep = keptOffers(await store.listOffers(ctx.org.id), icp.icp_version, kinds); // the offers that stay as they are: the new one must differ from them
   const aiInput: OffersAiInput = { icp_version: icp.icp_version, criteria: icp.criteria, profile: icp.profile, kinds, today: new Date().toISOString().slice(0, 10), ...(keep.length > 0 ? { keep } : {}) };
-  const ai = resolveOffersAi({ orgId: ctx.org.id, userId: ctx.user.id, icpVersion: icp.icp_version, kinds }); // AI_NOT_CONFIGURED before anything is counted
+  const ai = resolveOffersAi({ orgId: ctx.org.id, userId: uid(ctx) ?? AUTOPILOT_USER, icpVersion: icp.icp_version, kinds }); // AI_NOT_CONFIGURED before anything is counted
 
   // Cost guard: reserved BEFORE the AI is asked. The event is written first and counted afterwards, so parallel requests and still-pending
   // development tasks all count, and at most the allowed number get through. A refused attempt writes nothing.
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const limited = (): ApiError => new ApiError("RATE_LIMITED", "You have reached today's limit for making offers. Please try again tomorrow, or edit the offers you have.");
   if ((await store.countAuditEvents(ctx.org.id, "OFFERS_GENERATION_STARTED", since)) >= OFFER_GENERATIONS_PER_DAY) throw limited();
-  await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "OFFERS_GENERATION_STARTED", targetType: "icp_version", targetId: String(icp.icp_version) });
+  await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "OFFERS_GENERATION_STARTED", targetType: "icp_version", targetId: String(icp.icp_version) });
   if ((await store.countAuditEvents(ctx.org.id, "OFFERS_GENERATION_STARTED", since)) > OFFER_GENERATIONS_PER_DAY) throw limited();
 
   try {
@@ -178,7 +180,7 @@ export async function generateOffers(ctx: SessionContext, input: GenerateOffersI
       // Development queue: the task exists, the answer comes later. Nothing is saved yet.
       return { status: "waiting_for_ai", task_id: e.taskId, message: WAITING };
     }
-    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "OFFERS_GENERATION_FAILED", targetType: "icp_version", targetId: String(icp.icp_version), details: { code: e instanceof ApiError ? e.code : "INTERNAL" } });
+    await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "OFFERS_GENERATION_FAILED", targetType: "icp_version", targetId: String(icp.icp_version), details: { code: e instanceof ApiError ? e.code : "INTERNAL" } });
     if (e instanceof ApiError) throw e;
     throw new ApiError("INTERNAL", "The AI service could not draft your offers right now. Please try again.");
   }
@@ -190,7 +192,7 @@ const finalizing = new Set<string>();
  * GET /api/offers/generate/[taskId] (admin, development queue only). Checks whether Claude Code has written the answer; if so, verifies it
  * with the SAME code as production and saves it. Another organization's task is 404 (NFR-SEC-2).
  */
-export async function getOffersTask(ctx: SessionContext, taskId: string): Promise<OffersTaskStatus> {
+export async function getOffersTask(ctx: ActingContext, taskId: string): Promise<OffersTaskStatus> {
   const { store } = await getDeps();
   let root: string;
   try {
@@ -201,7 +203,7 @@ export async function getOffersTask(ctx: SessionContext, taskId: string): Promis
   const task = readTask(root, taskId);
   if (!task || task.kind !== "offers" || !task.offers) throw notFound();
   if (task.org_id !== ctx.org.id) {
-    await store.audit({ orgId: ctx.org.id, actor: ctx.user.id, action: "CROSS_ORG_ACCESS_DENIED", targetType: "ai_task", targetId: taskId });
+    await store.audit({ orgId: ctx.org.id, actor: uid(ctx), action: "CROSS_ORG_ACCESS_DENIED", targetType: "ai_task", targetId: taskId });
     throw notFound();
   }
   const pending = (): OffersTaskStatus => {
@@ -239,7 +241,7 @@ export async function getOffersTask(ctx: SessionContext, taskId: string): Promis
   try {
     const started = Date.now();
     const kinds = requested;
-    const ai = resolveOffersAi({ orgId: ctx.org.id, userId: ctx.user.id, icpVersion: version, kinds });
+    const ai = resolveOffersAi({ orgId: ctx.org.id, userId: uid(ctx) ?? AUTOPILOT_USER, icpVersion: version, kinds });
     const keep = keptOffers(await store.listOffers(ctx.org.id), version, kinds);
     const aiInput: OffersAiInput = { icp_version: version, criteria: icp.criteria, profile: icp.profile, kinds, today: task.input.today, ...(keep.length > 0 ? { keep } : {}) };
     let saved: GenerateOffersResponse;
@@ -312,7 +314,7 @@ export async function editOffer(ctx: SessionContext, id: string, input: EditOffe
  * POST /api/offers/select (admin). The owner selects ONE or TWO offers per ICP version: the selection is sent as a whole and replaces the earlier
  * one; the history stays. Only offers of the CURRENT ICP version can be chosen. Returns the new state of the page.
  */
-export async function selectOffer(ctx: SessionContext, input: SelectOfferInput): Promise<OffersState> {
+export async function selectOffer(ctx: ActingContext, input: SelectOfferInput): Promise<OffersState> {
   const { store } = await getDeps();
   const ids = [...new Set(input.offer_ids ?? (input.offer_id ? [input.offer_id] : []))];
   if (ids.length === 0 || ids.length > MAX_SELECTED_OFFERS) throw new ApiError("VALIDATION_FAILED", `Select one or two offers (at most ${MAX_SELECTED_OFFERS}).`);
@@ -333,10 +335,10 @@ export async function selectOffer(ctx: SessionContext, input: SelectOfferInput):
   // One time for the whole selection, and always later than the previous selection (so "the newest selection" is well defined, even inside one millisecond).
   const newestBefore = previous.reduce((m, p) => (p.selected_at > m ? p.selected_at : m), "");
   const at = new Date(Math.max(Date.now(), newestBefore ? new Date(newestBefore).getTime() + 1 : 0)).toISOString();
-  await store.insertSelections(ctx.org.id, rows.map((r) => ({ icpVersion: version, offerId: r.id, offerKind: r.kind, selectedBy: ctx.user.id })), at);
+  await store.insertSelections(ctx.org.id, rows.map((r) => ({ icpVersion: version, offerId: r.id, offerKind: r.kind, selectedBy: uid(ctx) })), at);
   await store.audit({
     orgId: ctx.org.id,
-    actor: ctx.user.id,
+    actor: uid(ctx),
     action: "OFFER_SELECTED",
     targetType: "offer",
     targetId: rows[0]!.id,

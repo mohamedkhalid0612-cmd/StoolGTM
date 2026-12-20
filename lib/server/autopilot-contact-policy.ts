@@ -3,6 +3,8 @@ import { scoringInputFor, toFindingView, type StoredFinding } from "@/lib/domain
 import { nicheLevelOf } from "@/lib/research/discovery/fit";
 import { computeScore, mentionsAffirmed } from "@/lib/research/scoring";
 import { parseEmployeeRange } from "@/lib/research/verify";
+import type { StageEvidence } from "@/lib/research/company-stage";
+import { loadCompanyStageEvidence } from "./autopilot-company-stage";
 import type { Store } from "./store";
 
 /** Size determines how high to start. An unknown size leaves the decision with functional leaders. */
@@ -42,15 +44,36 @@ export type AutopilotCompanyEvidence = {
   company: { id: string; country: string; employees: number | null };
   icpVersion: number;
   rows: readonly StoredFinding[];
+  /** Public proof of an early round or a recent founding year, found by search when the company's own pages state no stage (see withCompanyStage). */
+  stage?: StageEvidence | null;
 };
 
-function researchedCompanyFit(criteria: IcpInput, { company, icpVersion, rows }: AutopilotCompanyEvidence, at: Date) {
+const isStartupFact = (row: { field?: string; claim: string }, year: number) => startupEvidence(row.field, row.claim, year);
+
+/**
+ * When the ICP asks for startups and research found no sourced stage, look once for public proof (funding round or founding year). Fail-closed:
+ * no proof leaves the evidence as it was and the company stays unqualified.
+ */
+export async function withCompanyStage<T extends AutopilotCompanyEvidence>(
+  criteria: IcpInput, evidence: T & { company: { name: string; domain: string } }, at: Date,
+): Promise<T> {
+  if (criteria.company_stage !== "startup") return evidence;
+  const year = at.getUTCFullYear();
+  const sourced = evidence.rows.map((row) => toFindingView(row, { today: at, freshnessMonths: criteria.freshness_months }))
+    .filter((row) => row.citable && (row.label === "VERIFIED_SOURCE" || row.label === "REGISTRY"));
+  if (sourced.some((row) => isStartupFact(row, year))) return evidence;
+  const stage = await loadCompanyStageEvidence({ ...evidence.company, country: evidence.company.country }, at);
+  return stage ? { ...evidence, stage } : evidence;
+}
+
+function researchedCompanyFit(criteria: IcpInput, { company, icpVersion, rows, stage }: AutopilotCompanyEvidence, at: Date) {
   const outcome = computeScore(scoringInputFor({
     companyId: company.id, icpVersion, icp: criteria, company, rows, today: at,
   }));
   const facts = rows.map((row) => toFindingView(row, { today: at, freshnessMonths: criteria.freshness_months })).filter((row) => row.citable);
   const sourced = facts.filter((row) => row.label === "VERIFIED_SOURCE" || row.label === "REGISTRY");
-  if (criteria.company_stage === "startup" && !sourced.some((row) => startupEvidence(row.field, row.claim, at.getUTCFullYear()))) return null;
+  if (criteria.company_stage === "startup" && !sourced.some((row) => isStartupFact(row, at.getUTCFullYear())) &&
+      !(stage && isStartupFact(stage, at.getUTCFullYear()))) return null;
   const b2bSoftware = criteria.industries.some((industry) => BUSINESS_SOFTWARE.test(industry)) &&
     sourced.some((row) => row.field === "industry" && productForBusinesses(`${row.claim} ${row.snippet ?? ""}`));
   if (!b2bSoftware && !outcome.score?.criteria.some((item) => item.id === "C1_industry" && item.result === "MET" &&
@@ -79,7 +102,8 @@ export async function autopilotContactPolicy(store: Store, orgId: string, compan
     store.loadEvidence(orgId, companyId),
   ]);
   if (!company || company.status !== "RESEARCHED" || !icp || !evidence.runId || evidence.injectionFlagged) return null;
-  const fit = researchedCompanyFit(icp.criteria, { company, icpVersion: icp.version, rows: evidence.rows }, at);
+  const withStage = await withCompanyStage(icp.criteria, { company, icpVersion: icp.version, rows: evidence.rows }, at);
+  const fit = researchedCompanyFit(icp.criteria, withStage, at);
   if (!fit) return null;
   const sizes = fit.facts.filter((row) => row.field === "employee_count" && row.label !== "USER_SUPPLIED")
     .flatMap((row) => {

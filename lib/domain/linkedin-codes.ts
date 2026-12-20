@@ -70,7 +70,7 @@ export const CANCEL_MESSAGE: Record<CancelCode, string> = {
   FOLLOW_UP_NOT_NEEDED: FOLLOW_UP_NOT_NEEDED_MESSAGE,
   QUEUER_REMOVED: "The person who queued this task was removed from the organization, so it was not run. Queue it again if it is still needed.",
   AUTOPILOT_STOPPED: "Autopilot was switched off or paused before the companion took this task, so it was not run. When Autopilot is resumed it queues the message again.",
-  OUTREACH_NOT_QUALIFIED: "This task was stopped because Autopilot requires an ICP match, verified LinkedIn history, a clear service need, and a current LAYA score above 90%.",
+  OUTREACH_NOT_QUALIFIED: "This task was stopped because Autopilot requires an ICP match, verified LinkedIn history, and a current LAYA score above 90%.",
   QUEUE_EXPIRED: "The companion did not take this search in time, so it was cancelled. It can be queued again.",
   NO_TITLE_KEYWORDS: "The ICP has no decision role to search for, so no people search was run. Add the roles that decide in your ICP first.",
   DO_NOT_CONTACT: "This person asked not to be contacted, so nothing more is done for them.",

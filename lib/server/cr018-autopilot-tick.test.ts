@@ -896,13 +896,14 @@ describe("discovery, the confirmation and research follow the human path's switc
     expect(consoleSpies.flatMap((s) => s.mock.calls)).toEqual([]);
   });
 
-  it("with no complete ICP or no offer it skips quietly too", async () => {
+  it("with no offer selected for the current ICP the system chooses one itself, then searches (owner decision 2026-12-20)", async () => {
     store.selections = [];
     await autopilotOn(store);
     withProvider();
     const r = await tick();
-    expect(r.discovery_runs).toBe(0);
-    expect(searches).toBe(0);
+    expect(store.selections).toHaveLength(1); // the step selected an offer as the system
+    expect(r.discovery_runs).toBe(1);
+    expect(searches).toBe(1);
     expect(consoleSpies.flatMap((s) => s.mock.calls)).toEqual([]);
   });
 
@@ -1444,7 +1445,6 @@ describe("the pass stops itself when Autopilot is paused or switched off, and qu
 
     for (const evidence_checks of [
       { ...original.result.evidence_checks!, icp_match: false },
-      { ...original.result.evidence_checks!, service_need: null },
       undefined,
     ]) {
       await store.saveOutreachQualification(ORG, version, {
@@ -1453,6 +1453,14 @@ describe("the pass stops itself when Autopilot is paused or switched off, and qu
       });
       await expect(queue()).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("above 90%") });
     }
+
+    // A stated need for our services is a signal, not a gate: without one the lead still qualifies on the other checks.
+    await store.saveOutreachQualification(ORG, version, {
+      ...original,
+      result: { ...original.result, combined_score: .99, evidence_checks: { ...original.result.evidence_checks!, service_need: null } },
+    });
+    const { hasQualifiedOutreach } = await import("./outreach-qualification");
+    expect(await hasQualifiedOutreach(store, ORG, company.contact, w.now())).toBe(true);
 
     await store.saveOutreachQualification(ORG, version, original);
     const task = await queue();

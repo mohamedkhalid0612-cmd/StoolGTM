@@ -260,12 +260,12 @@ export interface M4dStore {
   listOffers(orgId: string): Promise<OfferRow[]>;
   getOffer(orgId: string, offerId: string): Promise<OfferRow | null>;
   /** Atomic: the offers of these kinds for the ICP version are replaced by the new ones (new ids, status DRAFT). SQL `replace_offers`. Returns the rows now stored for those kinds. */
-  replaceOffers(orgId: string, icpVersion: number, kinds: OfferKind[], contents: { kind: OfferKind; content: OfferContent }[], createdBy: string): Promise<OfferRow[]>;
+  replaceOffers(orgId: string, icpVersion: number, kinds: OfferKind[], contents: { kind: OfferKind; content: OfferContent }[], createdBy: string | null): Promise<OfferRow[]>;
   /** An edit: new content, status EDITED, `updated_at` now. Null when the offer does not exist in the organization. */
   updateOffer(orgId: string, offerId: string, content: OfferContent): Promise<OfferRow | null>;
   /** Insert-only history of choices. */
   /** Writes a whole selection (one or two offers) in ONE statement, with the SAME `selectedAt` (set by the service): that shared time is what makes them one selection. */
-  insertSelections(orgId: string, sels: { icpVersion: number; offerId: string; offerKind: OfferKind; selectedBy: string }[], selectedAt: string): Promise<void>;
+  insertSelections(orgId: string, sels: { icpVersion: number; offerId: string; offerKind: OfferKind; selectedBy: string | null }[], selectedAt: string): Promise<void>;
   listSelections(orgId: string, icpVersion: number): Promise<OfferSelectionRow[]>;
 }
 

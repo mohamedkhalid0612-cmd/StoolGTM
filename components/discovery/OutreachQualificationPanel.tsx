@@ -1,4 +1,4 @@
-import { outreachStatus, type OutreachQualification } from "@/lib/contracts/outreach-qualification";
+import { confirmedServiceNeed, outreachStatus, type OutreachQualification } from "@/lib/contracts/outreach-qualification";
 import { DCard, CardTitle } from "./DCard";
 
 function percent(value: number | null) {
@@ -12,7 +12,7 @@ export function OutreachQualificationPanel({ reviews, now }: { reviews: readonly
   return (
     <DCard labelledBy="outreach-qualification-heading">
       <CardTitle id="outreach-qualification-heading">Outreach qualification</CardTitle>
-      <p className="m-0 text-sm text-ink-muted">Autopilot requires an ICP match, verified LinkedIn activity, a clear service need, and a combined LYA-GTM-v1 score above 90%.</p>
+      <p className="m-0 text-sm text-ink-muted">Autopilot requires an ICP match, verified LinkedIn activity, and a combined LYA-GTM-v1 score above 90%. A stated need for our services is shown as a signal and is not required.</p>
       <ul className="m-0 list-none divide-y divide-line p-0" aria-label="Decision-maker qualifications">
         {reviews.map((review) => {
           const status = outreachStatus(review, new Date(now));
@@ -26,6 +26,7 @@ export function OutreachQualificationPanel({ reviews, now }: { reviews: readonly
               <div className="text-sm"><div className="text-ink-muted">LAYA with LinkedIn</div><strong>{percent(review.combined_score)}</strong></div>
               <div className="text-sm">
                 <strong className={status === "Qualified for outreach" ? "text-brand" : "text-ink"}>{status}</strong>
+                <div className="text-ink-muted">{confirmedServiceNeed(review) ? "Signal: stated need for our services" : "Signal: no stated need found"}</div>
                 {review.posts.length ? (
                   <ul className="m-0 list-none p-0 text-ink-muted">
                     {review.posts.map((post, index) => <li key={post.url}><a className="underline" href={post.url} rel="noreferrer" target="_blank">Post from {post.day}</a>{index >= 2 ? " (additional context)" : null}</li>)}

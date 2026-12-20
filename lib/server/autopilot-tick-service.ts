@@ -44,6 +44,7 @@ import { cleanReadForFollowUp } from "@/lib/domain/reply-schedule";
 import { autopilotAuditStore, autopilotContext, runAsAutopilot, type AutopilotContext } from "./actor";
 import { runAnswerStep } from "./autopilot-answer-step";
 import { assessDraft, kindOfDraft, loadOrgFacts, type OrgFacts } from "./autopilot-gate";
+import { resetOffersStepMemory, runOffersStep } from "./autopilot-offers-step";
 import { runPeopleStep } from "./autopilot-people-step";
 import { purgeExpiredReplyTexts, runReplyReadStep } from "./autopilot-reply-read-step";
 import type { AutopilotStepEnv } from "./autopilot-step-env";
@@ -122,6 +123,7 @@ export const resetAutopilotTickMemory = (): void => {
   askedPending.clear();
   pendingDraftTasks.clear();
   heldLookedAt.clear();
+  resetOffersStepMemory();
 };
 
 /**
@@ -660,6 +662,7 @@ async function tickOrg(store: Store, org: { id: string; name: string }, deadline
         fresh: new Set<string>(),
       };
       const steps: [string, (run: OrgRun) => Promise<void>][] = [
+        ["offers", (run) => runOffersStep(envOf(run))], // the system chooses its own offers for the current ICP version (owner decision 2026-12-20)
         ["discovery", stepDiscovery],
         ["confirm", stepConfirm],
         ["research", stepResearch],

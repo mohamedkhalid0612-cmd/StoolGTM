@@ -309,7 +309,7 @@ export class FakeStore implements Store {
     const o = this.offers.find((x) => x.org_id === orgId && x.id === offerId);
     return o ? stripOrg(o) : null;
   }
-  async replaceOffers(orgId: string, icpVersion: number, kinds: OfferKind[], contents: { kind: OfferKind; content: OfferContent }[], createdBy: string): Promise<OfferRow[]> {
+  async replaceOffers(orgId: string, icpVersion: number, kinds: OfferKind[], contents: { kind: OfferKind; content: OfferContent }[], createdBy: string | null): Promise<OfferRow[]> {
     this.offers = this.offers.filter((o) => !(o.org_id === orgId && o.icp_version === icpVersion && kinds.includes(o.kind)));
     const now = new Date().toISOString();
     const made = contents.filter((c) => kinds.includes(c.kind)).map((c) => ({ org_id: orgId, id: this.id("0d0d0d0d"), icp_version: icpVersion, kind: c.kind, content: c.content, status: "DRAFT" as const, created_by: createdBy, created_at: now, updated_at: now }));
@@ -324,7 +324,7 @@ export class FakeStore implements Store {
     o.updated_at = new Date().toISOString();
     return stripOrg(o);
   }
-  async insertSelections(orgId: string, sels: { icpVersion: number; offerId: string; offerKind: OfferKind; selectedBy: string }[], at: string): Promise<void> {
+  async insertSelections(orgId: string, sels: { icpVersion: number; offerId: string; offerKind: OfferKind; selectedBy: string | null }[], at: string): Promise<void> {
     for (const sel of sels) this.selections.push({ org_id: orgId, id: this.id("0e0e0e0e"), icp_version: sel.icpVersion, offer_id: sel.offerId, offer_kind: sel.offerKind, selected_by: sel.selectedBy, selected_at: at });
   }
   async listSelections(orgId: string, icpVersion: number): Promise<OfferSelectionRow[]> {
