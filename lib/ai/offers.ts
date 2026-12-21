@@ -23,7 +23,7 @@ import { z } from "zod";
 import { GUARANTEE_LABEL, Offer, OFFER_KINDS, OfferBasis, OfferKind, RiskReversalType, type OfferKind as OfferKindT } from "../contracts/offers";
 import { IcpProfile, type IcpItem } from "../contracts/icp";
 import { detectInjection } from "../research/injection";
-import { AI_MODEL, AiError, type MessagesClientLike } from "./client";
+import { AI_MODEL, AiError, type MessagesClientLike, createMessagesClient } from "./client";
 import { DATA_BLOCK_TAG, escapeDataBlock } from "./prompts";
 import {
   buildSafeTemplate,
@@ -257,7 +257,7 @@ export interface OffersGenerator {
 }
 
 export function createAnthropicOffersGenerator(opts: { apiKey?: string; client?: MessagesClientLike }): OffersGenerator {
-  const client: MessagesClientLike = opts.client ?? (new Anthropic({ apiKey: opts.apiKey, maxRetries: 2 }) as unknown as MessagesClientLike);
+  const client: MessagesClientLike = opts.client ?? (createMessagesClient({ apiKey: opts.apiKey, maxRetries: 2 }));
   return {
     async propose(input) {
       let msg: Anthropic.Message;

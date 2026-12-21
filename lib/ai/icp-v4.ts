@@ -26,7 +26,7 @@ import {
 } from "../contracts/icp";
 import { detectInjection } from "../research/injection";
 import { isClaimSupported } from "../research/verify";
-import { AI_MODEL, AiError, type MessagesClientLike } from "./client";
+import { AI_MODEL, AiError, type MessagesClientLike, createMessagesClient } from "./client";
 import { IcpGenerationError, SIGNAL_WORDS, digitsIn, quoteFound, type IcpPage } from "./icp";
 import { ICP_TOP_COUNTRIES, ICP_TOP_INDUSTRIES, countCountryMentions, countMentions, countryCodeFrom, countryMentioned, countryNames, rankByMentions } from "./icp-narrow";
 import { DATA_BLOCK_TAG, escapeDataBlock } from "./prompts";
@@ -213,7 +213,7 @@ export interface IcpV4Generator {
 }
 
 export function createAnthropicIcpV4Generator(opts: { apiKey?: string; client?: MessagesClientLike }): IcpV4Generator {
-  const client: MessagesClientLike = opts.client ?? (new Anthropic({ apiKey: opts.apiKey, maxRetries: 2 }) as unknown as MessagesClientLike);
+  const client: MessagesClientLike = opts.client ?? (createMessagesClient({ apiKey: opts.apiKey, maxRetries: 2 }));
   return {
     async propose(input) {
       let msg: Anthropic.Message;

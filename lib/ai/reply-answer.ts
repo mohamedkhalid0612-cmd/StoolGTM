@@ -12,7 +12,7 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { AiReplyDraft } from "../contracts/replies";
-import { AiError, type MessagesClientLike } from "./client";
+import { AiError, type MessagesClientLike, createMessagesClient } from "./client";
 import { buildReplyAnswerRequest, checkedReplyAnswerJob, type ReplyAnswerJob } from "./prompts-reply-answer";
 
 export { ReplyAnswerInputError, ReplyAnswerJob } from "./prompts-reply-answer";
@@ -59,7 +59,7 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 export function createAnthropicReplyAnswerGenerator(opts: { apiKey?: string; client?: MessagesClientLike; timeoutMs?: number }): ReplyAnswerGenerator {
   const timeoutMs = opts.timeoutMs ?? REPLY_ANSWER_TIMEOUT_MS;
   // no retry inside the SDK either: one call per try
-  const client: MessagesClientLike = opts.client ?? (new Anthropic({ apiKey: opts.apiKey, maxRetries: 0, timeout: timeoutMs }) as unknown as MessagesClientLike);
+  const client: MessagesClientLike = opts.client ?? (createMessagesClient({ apiKey: opts.apiKey, maxRetries: 0, timeout: timeoutMs }));
   return {
     async propose(job) {
       let msg: Anthropic.Message;

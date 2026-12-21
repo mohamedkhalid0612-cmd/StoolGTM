@@ -13,7 +13,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { AiReplyClassification } from "../contracts/replies";
 import { detectInjection } from "../research/injection";
-import { AiError, type MessagesClientLike } from "./client";
+import { AiError, type MessagesClientLike, createMessagesClient } from "./client";
 import { buildReplyClassifyRequest } from "./prompts-reply-classify";
 
 /** The longest the server waits for the model. A reply that is not classified in time is handed to a person. */
@@ -50,7 +50,7 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 export function createAnthropicReplyClassifier(opts: { apiKey?: string; client?: MessagesClientLike; timeoutMs?: number }): ReplyClassifier {
   const timeoutMs = opts.timeoutMs ?? REPLY_CLASSIFY_TIMEOUT_MS;
   // no retry inside the SDK either: one call per reply
-  const client: MessagesClientLike = opts.client ?? (new Anthropic({ apiKey: opts.apiKey, maxRetries: 0, timeout: timeoutMs }) as unknown as MessagesClientLike);
+  const client: MessagesClientLike = opts.client ?? (createMessagesClient({ apiKey: opts.apiKey, maxRetries: 0, timeout: timeoutMs }));
   return {
     async propose(input) {
       let msg: Anthropic.Message;

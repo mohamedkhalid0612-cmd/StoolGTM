@@ -29,7 +29,7 @@ import { z } from "zod";
 import { PERSONA_COUNT, PERSONA_CRITERIA, PERSONA_CRITERION_TEXT, PERSONA_RATING_MAX, PERSONA_RATING_MIN, PERSONA_ROLE_MAX_WORDS, PERSONA_TEXT_MAX_CHARS, PersonaJobInput, PersonaScoreProposal } from "../contracts/persona-score";
 import type { DraftFact, DraftOfferContext } from "../contracts/draft";
 import { detectInjection } from "../research/injection";
-import { AI_MODEL, AiError, type MessagesClientLike } from "./client";
+import { AI_MODEL, AiError, type MessagesClientLike, createMessagesClient } from "./client";
 import { CONTACT_REDACTED } from "./draft";
 import { DATA_BLOCK_TAG, escapeDataBlock } from "./prompts";
 
@@ -323,7 +323,7 @@ export function buildPersonaTaskFields(input: PersonaPromptInput) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 export function createAnthropicPersonaScorer(opts: { apiKey?: string; client?: MessagesClientLike }): PersonaScorer {
-  const client: MessagesClientLike = opts.client ?? (new Anthropic({ apiKey: opts.apiKey, maxRetries: 2 }) as unknown as MessagesClientLike);
+  const client: MessagesClientLike = opts.client ?? (createMessagesClient({ apiKey: opts.apiKey, maxRetries: 2 }));
   return {
     async propose(input) {
       let msg: Anthropic.Message;

@@ -17,7 +17,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { IcpInput, type IcpEvidence } from "../contracts/icp";
 import { isClaimSupported, normalizeText } from "../research/verify";
-import { AI_MODEL, AiError, type MessagesClientLike } from "./client";
+import { AI_MODEL, AiError, type MessagesClientLike, createMessagesClient } from "./client";
 import { DATA_BLOCK_TAG, escapeDataBlock } from "./prompts";
 import {
   ICP_TOP_COUNTRIES,
@@ -106,7 +106,7 @@ export interface IcpGenerator {
 }
 
 export function createAnthropicIcpGenerator(opts: { apiKey?: string; client?: MessagesClientLike }): IcpGenerator {
-  const client: MessagesClientLike = opts.client ?? (new Anthropic({ apiKey: opts.apiKey, maxRetries: 2 }) as unknown as MessagesClientLike);
+  const client: MessagesClientLike = opts.client ?? (createMessagesClient({ apiKey: opts.apiKey, maxRetries: 2 }));
   return {
     async propose(input) {
       let msg: Anthropic.Message;

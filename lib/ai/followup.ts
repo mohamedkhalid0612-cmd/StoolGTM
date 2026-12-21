@@ -15,7 +15,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { DraftJobInput, DraftProposal, DraftRuleFailure } from "../contracts/draft";
 import { FOLLOWUP_PROMPT_VERSION, FollowUpJobInput } from "../contracts/followup";
-import { AI_MODEL, AiError, type MessagesClientLike } from "./client";
+import { AI_MODEL, AiError, type MessagesClientLike, createMessagesClient } from "./client";
 import {
   DRAFT_MAX_TOKENS,
   DraftInputError,
@@ -196,7 +196,7 @@ export function buildFollowUpTaskFields(input: FollowUpPromptInput) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 export function createAnthropicFollowUpGenerator(opts: { apiKey?: string; client?: MessagesClientLike }): DraftGenerator {
-  const client: MessagesClientLike = opts.client ?? (new Anthropic({ apiKey: opts.apiKey, maxRetries: 2 }) as unknown as MessagesClientLike);
+  const client: MessagesClientLike = opts.client ?? (createMessagesClient({ apiKey: opts.apiKey, maxRetries: 2 }));
   return {
     async propose(input) {
       let msg: Anthropic.Message;

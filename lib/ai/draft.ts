@@ -38,7 +38,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { DRAFT_RULE_TEXT, DraftJobInput, DraftProposal, type DraftFact, type DraftOfferContext, type DraftReaderFeedback, type DraftRuleFailure } from "../contracts/draft";
 import { detectInjection } from "../research/injection";
-import { AI_MODEL, AiError, type MessagesClientLike } from "./client";
+import { AI_MODEL, AiError, type MessagesClientLike, createMessagesClient } from "./client";
 import { DATA_BLOCK_TAG, escapeDataBlock } from "./prompts";
 
 export { DraftJobInput, DraftProposal } from "../contracts/draft";
@@ -343,7 +343,7 @@ export function buildDraftTaskFields(input: DraftPromptInput) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 export function createAnthropicDraftGenerator(opts: { apiKey?: string; client?: MessagesClientLike }): DraftGenerator {
-  const client: MessagesClientLike = opts.client ?? (new Anthropic({ apiKey: opts.apiKey, maxRetries: 2 }) as unknown as MessagesClientLike);
+  const client: MessagesClientLike = opts.client ?? (createMessagesClient({ apiKey: opts.apiKey, maxRetries: 2 }));
   return {
     async propose(input) {
       let msg: Anthropic.Message;

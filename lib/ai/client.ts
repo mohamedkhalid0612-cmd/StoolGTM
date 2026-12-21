@@ -10,6 +10,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { ExtractionProposal } from "../contracts/research";
+import { compatConfigFromEnv, createOpenAiCompatClient } from "./openai-compat";
 import { EXTRACTION_SYSTEM_PROMPT, buildExtractionUserMessage, type ExtractionPromptInput } from "./prompts";
 
 export const AI_MODEL = "claude-opus-5-5";
@@ -63,6 +64,17 @@ export interface MessagesClientLike {
   messages: { create(params: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message> };
 }
 
+/**
+ * The one place that decides who answers: a free OpenAI-compatible service when AI_COMPAT_BASE_URL and AI_COMPAT_MODEL are set (owner request 2026-12-20: no budget for the Claude API),
+ * otherwise Claude. The environment is read here only when the runtime has one (Node); the Supabase Edge Function (Deno) has none and always gets Claude, as before.
+ */
+export function createMessagesClient(opts: { apiKey?: string; maxRetries?: number; timeout?: number }): MessagesClientLike {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  const compat = env ? compatConfigFromEnv(env, opts.apiKey) : null;
+  if (compat) return createOpenAiCompatClient({ ...compat, ...(opts.timeout ? { timeoutMs: opts.timeout } : {}), maxRetries: opts.maxRetries === 0 ? 0 : 3 }) as unknown as MessagesClientLike;
+  return new Anthropic({ apiKey: opts.apiKey, maxRetries: opts.maxRetries ?? 2, ...(opts.timeout ? { timeout: opts.timeout } : {}) }) as unknown as MessagesClientLike;
+}
+
 /** JSON schema for the structured output, generated from the contract schema. */
 export function extractionJsonSchema(): Record<string, unknown> {
   return z.toJSONSchema(ExtractionProposal, { io: "input" }) as Record<string, unknown>;
@@ -79,7 +91,7 @@ export function buildExtractionRequest(input: ExtractionPromptInput): Anthropic.
 }
 
 export function createAnthropicExtractor(opts: { apiKey?: string; client?: MessagesClientLike }): Extractor {
-  const client: MessagesClientLike = opts.client ?? (new Anthropic({ apiKey: opts.apiKey, maxRetries: 2 }) as unknown as MessagesClientLike);
+  const client: MessagesClientLike = opts.client ?? createMessagesClient({ apiKey: opts.apiKey, maxRetries: 2 });
   return {
     async extract(input) {
       let msg: Anthropic.Message;
