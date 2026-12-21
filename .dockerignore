@@ -1,0 +1,17 @@
+# Keep secrets, local state and bulk out of the Docker build context.
+.git
+.claude
+.next
+node_modules
+.env
+.env.*
+!.env.example
+output
+docs
+.dev-ai
+coverage
+*.tsbuildinfo
+companion/desktop
+public/downloads
+deploy
+npm-debug.log*

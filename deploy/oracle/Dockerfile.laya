@@ -1,0 +1,12 @@
+# LYA-GTM-v1 qualification service (CPU). The model files are NOT in the image: they are mounted from /opt/stoolgtm/models (see README.md).
+# Versions are the ones the model was run with on the development computer (laya 0.5.10, torch 2.15.0, transformers 5.25.0).
+FROM python:3.12-slim
+WORKDIR /srv
+RUN pip install --no-cache-dir "laya==0.5.10" "torch==2.15.0" "transformers==5.25.0" "numpy==2.5.5" "safetensors==0.8.0" "huggingface_hub==2.5.0" "tokenizers==0.23.3"
+COPY scripts/lya-gtm-service.py /srv/lya-gtm-service.py
+# The service reads the model offline from these folders and listens on all addresses of the container network (it is never published to the internet: only the app container reaches it).
+ENV LYA_HOST=0.0.0.0 LYA_PORT=8766 HF_HOME=/models/hf-cache PYTHONUNBUFFERED=1
+RUN useradd --create-home laya && chown laya /srv
+USER laya
+EXPOSE 8766
+CMD ["python", "/srv/lya-gtm-service.py", "/models/run"]

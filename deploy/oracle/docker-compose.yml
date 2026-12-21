@@ -1,0 +1,46 @@
+# One machine, three containers: the website (app), the LYA model (laya, private) and the HTTPS front door (caddy).
+# Run from this folder:  docker compose --env-file .env.production up -d --build
+name: stoolgtm
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/oracle/Dockerfile.app
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
+    env_file: .env.production
+    environment:
+      LYA_GTM_URL: http://laya:8766
+    depends_on:
+      - laya
+    restart: unless-stopped
+    expose:
+      - "3000"
+  laya:
+    build:
+      context: ../..
+      dockerfile: deploy/oracle/Dockerfile.laya
+    volumes:
+      - /opt/stoolgtm/models/run:/models/run:ro
+      - /opt/stoolgtm/models/hf-cache:/models/hf-cache:ro
+    restart: unless-stopped
+    expose:
+      - "8766"
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+volumes:
+  caddy_data:
+  caddy_config:

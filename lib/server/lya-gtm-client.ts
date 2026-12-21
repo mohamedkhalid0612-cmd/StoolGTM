@@ -2,7 +2,8 @@ import { LeadQualificationScore, type Candidate, type LeadGenContext } from "@/l
 import type { DecisionMakerPost } from "@/lib/research/linkedin-activity";
 import { redactForModel } from "@/lib/research/discovery/contact";
 
-const QUALIFICATION_URL = "http://127.0.0.1:8766/qualify";
+/** The LYA-GTM service address. This computer by default; a server with the service in another container sets LYA_GTM_URL (for example http://laya:8766). */
+const QUALIFICATION_URL = `${(process.env.LYA_GTM_URL?.trim() || "http://127.0.0.1:8766").replace(/\/+$/, "")}/qualify`;
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
 
 export interface LyaWebsiteExcerpt {

@@ -1,0 +1,5 @@
+# Caddy gets and renews the HTTPS certificate by itself. SITE_ADDRESS is set in .env.production (for example 203-0-113-5.sslip.io, or your own domain).
+{$SITE_ADDRESS} {
+	encode gzip
+	reverse_proxy app:3000
+}

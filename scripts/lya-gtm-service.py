@@ -1,4 +1,4 @@
-"""Serve the LYA-GTM-v1 qualification checkpoint on 127.0.0.1:8766.
+"""Serve the LYA-GTM-v1 qualification checkpoint on 127.0.0.1:8766 (LYA_HOST and LYA_PORT change that, for a container: 0.0.0.0).
 
 Use the Python environment from the model project and pass the local checkpoint
 directory as the only argument. The service runs offline.
@@ -78,7 +78,7 @@ def serve(model):
         def log_message(self, *_args):
             pass
 
-    with HTTPServer(("127.0.0.1", 8766), Handler) as server:
+    with HTTPServer((os.environ.get("LYA_HOST", "127.0.0.1"), int(os.environ.get("LYA_PORT", "8766"))), Handler) as server:
         server.serve_forever()
 
 
