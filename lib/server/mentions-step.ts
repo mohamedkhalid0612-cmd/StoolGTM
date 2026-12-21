@@ -15,6 +15,7 @@ import { MENTION_SEARCHES_PER_COMPANY } from "@/lib/contracts";
 import { companyNameFor } from "@/lib/research/discovery/brand";
 import { CollectedMentions, NOT_SET_UP_MESSAGE, SEARCH_CANCELLED_MESSAGE, SEARCH_FAILED_MESSAGE, prepareMentions, type MentionsToSave } from "@/lib/domain/mentions";
 import type { ExecuteRunDeps } from "./execute-run";
+import { extractSocialLinks } from "@/lib/research/mentions/social-links";
 import { budgetedSearch, getCollectMentions, resolveMentionsSearch, type MentionsPage } from "./mentions-seam";
 
 /** The extra method `createRunStorePort` provides (the Edge Function store has none: the step is then skipped silently). */
@@ -50,6 +51,17 @@ export function withMentions(inner: MentionsRunStore, deps: ExecuteRunDeps, opti
     }
   };
 
+  /** The company's own social links need no search (they are read from the pages already fetched), so they are kept even when the public search is not set up, is out of credits or fails. */
+  async function saveLinksOnly(runId: string): Promise<void> {
+    try {
+      const social_links = extractSocialLinks(pages);
+      if (social_links.length === 0) return;
+      await saveRows(runId, prepareMentions({ social_links, mentions: [], counts: {} } as CollectedMentions, 0, (options.now?.() ?? new Date()).toISOString()));
+    } catch {
+      // never changes the outcome of the run
+    }
+  }
+
   /** Runs the step. Never throws. Returns the warning to add to the run message, or null. */
   async function step(runId: string): Promise<string | null> {
     if (!company) return null;
@@ -60,6 +72,7 @@ export function withMentions(inner: MentionsRunStore, deps: ExecuteRunDeps, opti
       }
       const base = resolveMentionsSearch();
       if (!base) {
+        await saveLinksOnly(runId);
         await log(runId, { outcome: "stopped", code: "NOT_SET_UP", message: NOT_SET_UP_MESSAGE });
         return null;
       }
@@ -92,6 +105,7 @@ export function withMentions(inner: MentionsRunStore, deps: ExecuteRunDeps, opti
         if (timer) clearTimeout(timer);
       }
     } catch {
+      await saveLinksOnly(runId);
       // Never logged with its message: it could carry provider text. Counts and a fixed code only.
       await log(runId, { outcome: "error", code: "SEARCH_FAILED", message: SEARCH_FAILED_MESSAGE });
       return SEARCH_FAILED_MESSAGE;
@@ -128,6 +142,12 @@ export function withMentions(inner: MentionsRunStore, deps: ExecuteRunDeps, opti
 
   const wrappedDeps: ExecuteRunDeps = {
     ...deps,
+    // the full home page (header and footer) is where a company lists its social links; the main-content read drops them
+    ...(deps.fetchFullPage ? { fetchFullPage: async (url: string) => {
+      const res = await deps.fetchFullPage!(url);
+      if (res.status >= 200 && res.status < 300) pages.splice(MAX_PAGES_KEPT - 1, pages.length, { url: res.finalUrl, markdown: res.markdown });
+      return res;
+    } } : {}),
     fetchPage: async (url) => {
       const res = await deps.fetchPage(url);
       if (pages.length < MAX_PAGES_KEPT && res.status >= 200 && res.status < 300) pages.push({ url: res.finalUrl, markdown: res.markdown });

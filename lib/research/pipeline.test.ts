@@ -1101,3 +1101,27 @@ describe("CR-013 llms fallback: the company's bare name redirects to its www nam
     expect(asked).toEqual(["acme.example/llms.txt", "acme.example/llms-full.txt"]); // the other site was never asked
   });
 });
+
+describe("the home page is read again with its footer when no LinkedIn company link was seen (owner report 2026-12-20)", () => {
+  it("asks for the full home page, and keeps asking only that once", async () => {
+    const r = rig([NORTHWIND]);
+    const asked: string[] = [];
+    r.deps.fetchFullPage = async (url) => {
+      asked.push(url);
+      return { markdown: "Footer: https://www.linkedin.com/company/northwind-logistics", status: 200, finalUrl: url } as never;
+    };
+    await run(r, NORTHWIND);
+    expect(asked).toEqual([`https://${NORTHWIND.domain}/`]);
+  });
+  it("does not ask when a page already shows the LinkedIn company link and a contact was found", async () => {
+    const withLink: FixtureSite = { ...NORTHWIND, pages: Object.fromEntries(Object.entries(NORTHWIND.pages).map(([k, v]) => [k, typeof v === "object" && v && "markdown" in v ? { ...(v as object), markdown: `${(v as { markdown: string }).markdown}\nsales@${NORTHWIND.domain} https://www.linkedin.com/company/northwind-logistics` } : v])) } as FixtureSite;
+    const r = rig([withLink]);
+    const asked: string[] = [];
+    r.deps.fetchFullPage = async (url) => {
+      asked.push(url);
+      return { markdown: "x", status: 200, finalUrl: url } as never;
+    };
+    await run(r, withLink);
+    expect(asked).toEqual([]);
+  });
+});

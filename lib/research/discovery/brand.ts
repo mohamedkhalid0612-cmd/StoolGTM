@@ -72,3 +72,28 @@ export function sameLettersRename(current: string, spoken: string): string | nul
   if (next === "" || next === current.trim() || next.length > SPOKEN_NAME_MAX) return null;
   return compact(current) === compact(next) ? next : null;
 }
+
+/**
+ * The name LinkedIn knows a company by, taken from the LinkedIn company page its OWN website links to (owner report 2026-12-20: the site said "A2b Software" in the header and linked
+ * linkedin.com/company/a2b-softwares-llc, so a search for "A2B Software" found nobody; LinkedIn's company is "A2B Softwares"). Pure. Returns the slug's words as the company page writes them ("a2b-softwares-llc" gives "A2b Softwares Llc"; owner decision
+ * 2026-12-20: the name as LinkedIn has it, legal ending included) without trailing numeric ids, or null when the link is not a LinkedIn company page or the name shares no letters with the domain's brand (a link to some other company is never used).
+ */
+export function linkedinCompanyName(url: string, domain: string): string | null {
+  let slug: string;
+  try {
+    const u = new URL(url);
+    if (!/(^|\.)linkedin\.com$/i.test(u.hostname)) return null;
+    const m = u.pathname.match(/^\/company\/([^/?#]+)\/?/i);
+    if (!m) return null;
+    slug = decodeURIComponent(m[1]!);
+  } catch {
+    return null;
+  }
+  const words = slug.toLowerCase().split(/[-_]+/).filter(Boolean);
+  while (words.length > 1 && /^\d+$/.test(words[words.length - 1]!)) words.pop();
+  const name = words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  const have = compact(name);
+  const brand = compact(brandLabel(domain));
+  if (name.length > SPOKEN_NAME_MAX || have.length < 3 || brand.length < 3) return null;
+  return have.includes(brand) || brand.includes(have) ? name : null;
+}

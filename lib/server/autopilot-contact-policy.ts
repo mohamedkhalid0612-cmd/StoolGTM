@@ -1,6 +1,6 @@
 import { titleKeywordsFromRoles, type IcpInput } from "@/lib/contracts";
 import { scoringInputFor, toFindingView, type StoredFinding } from "@/lib/domain/evidence";
-import { spokenBrandName } from "@/lib/research/discovery/brand";
+import { linkedinCompanyName, spokenBrandName } from "@/lib/research/discovery/brand";
 import { nicheLevelOf } from "@/lib/research/discovery/fit";
 import { computeScore, mentionsAffirmed } from "@/lib/research/scoring";
 import { parseEmployeeRange } from "@/lib/research/verify";
@@ -8,15 +8,18 @@ import type { StageEvidence } from "@/lib/research/company-stage";
 import { loadCompanyStageEvidence } from "./autopilot-company-stage";
 import type { Store } from "./store";
 
-/** Size determines how high to start. An unknown size leaves the decision with functional leaders. */
-export function decisionTitles(employees: number | null, functionalRoles: readonly string[]) {
+/**
+ * Size determines how high to start. An unknown size leaves the decision with functional leaders. A startup (the ICP asks for one) is led by its founders whatever its head count says: a company
+ * founded in 2025 with a wide size range still has no marketing department to find (owner report 2026-12-20: the search for A2B asked only for marketing leaders and the six-title cap cut CEO).
+ */
+export function decisionTitles(employees: number | null, functionalRoles: readonly string[], startup = false) {
   const primary = titleKeywordsFromRoles(functionalRoles).slice(0, 3);
   const growthRoles = primary.includes("head of marketing") ? ["head of growth and marketing", "growth and marketing lead"] : [];
   const specialties = primary.flatMap((role) => {
     const match = /^(?:head|director|vp|vice president) of (.+)$/i.exec(role);
     return match ? [`VP of ${match[1]}`, `${match[1]} Director`] : [];
   });
-  if (employees !== null && employees <= 50) {
+  if (startup || (employees !== null && employees <= 50)) {
     return titleKeywordsFromRoles(["Founder", "CEO", "Managing Director", "Owner", ...primary, "Director", "General Manager"]);
   }
   if (employees !== null && employees <= 250) {
@@ -112,8 +115,10 @@ export async function autopilotContactPolicy(store: Store, orgId: string, compan
       return range ? [range.hi] : [];
     });
   const employees = sizes.length ? Math.max(...sizes) : company.employees;
-  // The people search asks LinkedIn for the company by name. A record named after the domain ("A2bsoftware") finds nobody when the company writes "A2B Software" (owner report 2026-12-20):
-  // the name the company's own verified pages use is searched instead, and the stored name only when no page writes it.
-  const spoken = spokenBrandName(company.domain, evidence.rows.filter((row) => row.label === "VERIFIED_SOURCE" && row.snippet).map((row) => row.snippet as string));
-  return { company_name: spoken ?? company.name, title_keywords: decisionTitles(employees, roles) };
+  // The people search asks LinkedIn for the company by name, so the name must be the one LinkedIn knows. In order: the LinkedIn company page the company's OWN website links to ("a2b-softwares-llc"),
+  // then the name its verified pages write for itself, then the stored name (owner report 2026-12-20: the record said "A2bsoftware", the site "A2b Software", LinkedIn "A2B Softwares").
+  const links = (await store.loadMentions(orgId, companyId)).links;
+  const onLinkedin = links.flatMap((link) => (link.platform === "LINKEDIN" ? [linkedinCompanyName(link.url, company.domain)] : [])).find((name) => name !== null) ?? null;
+  const spoken = onLinkedin ?? spokenBrandName(company.domain, evidence.rows.filter((row) => row.label === "VERIFIED_SOURCE" && row.snippet).map((row) => row.snippet as string));
+  return { company_name: spoken ?? company.name, title_keywords: decisionTitles(employees, roles, icp.criteria.company_stage === "startup") };
 }

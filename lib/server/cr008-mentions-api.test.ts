@@ -232,10 +232,11 @@ describe("AC64: failure isolation, no provider, cancelled run", () => {
     expect(run.message).toContain("Public search did not finish");
     expect(run.message.length).toBeLessThanOrEqual(300);
     const list = await getList(company);
-    expect(list).toMatchObject({ searched: false, message: "Public search did not finish", social_links: [], mentions: [] });
+    // the company's own social links need no search: they are kept when the public search fails or is not set up (owner report 2026-12-20)
+    expect(list).toMatchObject({ searched: false, message: "Public search did not finish", social_links: expect.arrayContaining([expect.objectContaining({ platform: "LINKEDIN" })]), mentions: [] });
     expect(JSON.stringify(run.log)).not.toContain(SECRET);
     expect(JSON.stringify(store.audits)).not.toContain(SECRET);
-    expect(audits("MENTIONS_SAVED")).toHaveLength(0);
+    expect(audits("MENTIONS_SAVED")).toHaveLength(1);
   });
 
   it("a timeout is a failure of this step only", async () => {
@@ -260,8 +261,8 @@ describe("AC64: failure isolation, no provider, cancelled run", () => {
     expect(run.message).not.toContain("Public search");
     expect(collectCalls).toBe(0);
     expect(providerCalls).toBe(0);
-    expect(await getList(company)).toMatchObject({ searched: false, message: "Public search is not set up yet", social_links: [], mentions: [] });
-    expect(audits("MENTIONS_SAVED")).toHaveLength(0);
+    expect(await getList(company)).toMatchObject({ searched: false, message: "Public search is not set up yet", social_links: expect.arrayContaining([expect.objectContaining({ platform: "LINKEDIN" })]), mentions: [] });
+    expect(audits("MENTIONS_SAVED")).toHaveLength(1);
   });
 
   it("a cancelled run skips the step", async () => {

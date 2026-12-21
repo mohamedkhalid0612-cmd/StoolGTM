@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { brandLabel, companyNameFor, looksLikeTitle, sameLettersRename, spokenBrandName } from "./brand";
+import { brandLabel, companyNameFor, linkedinCompanyName, looksLikeTitle, sameLettersRename, spokenBrandName } from "./brand";
 import { nameFrom } from "./run";
 
 describe("the company name when the stored name may be a page title (live check 2026-12-01)", () => {
@@ -56,5 +56,18 @@ describe("renaming only by spelling (letters and digits stay identical)", () => 
     expect(sameLettersRename("A2bsoftware", "Other Company")).toBeNull();
     expect(sameLettersRename("A2B Software", "A2B Software")).toBeNull();
     expect(sameLettersRename("Acme", "")).toBeNull();
+  });
+});
+
+describe("the name from the company's own LinkedIn link (owner report 2026-12-20: a2b-softwares-llc)", () => {
+  it("takes the words of the company page as LinkedIn has them, without trailing ids", () => {
+    expect(linkedinCompanyName("https://www.linkedin.com/company/a2b-softwares-llc", "a2bsoftware.com")).toBe("A2b Softwares Llc");
+    expect(linkedinCompanyName("https://in.linkedin.com/company/acme-pvt-ltd-1234567/", "acme.in")).toBe("Acme Pvt Ltd");
+  });
+  it("ignores other hosts, personal pages, and pages of a different company", () => {
+    expect(linkedinCompanyName("https://example.com/company/a2b-softwares-llc", "a2bsoftware.com")).toBeNull();
+    expect(linkedinCompanyName("https://www.linkedin.com/in/someone", "a2bsoftware.com")).toBeNull();
+    expect(linkedinCompanyName("https://www.linkedin.com/company/other-partner-inc", "a2bsoftware.com")).toBeNull();
+    expect(linkedinCompanyName("not a url", "a2bsoftware.com")).toBeNull();
   });
 });

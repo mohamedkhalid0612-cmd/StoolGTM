@@ -316,7 +316,10 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
         findings.push(Finding.parse({ id: (deps.newId ?? (() => globalThis.crypto.randomUUID()))(), claim: d.claim, field: d.field, label: "VERIFIED_SOURCE", source_url: url, retrieved_at: retrievedAt, snippet: d.snippet }));
       }
     };
+    // Owner report 2026-12-20: the main-content read drops the footer, where a company links its LinkedIn page; without that link the people and post searches go by name and can miss the company.
+    let sawLinkedinCompany = false;
     const contactFrom = (markdown: string, url: string, finalUrl: string): void => {
+      if (/linkedin\.com\/(company|school)\//i.test(markdown)) sawLinkedinCompany = true;
       if (options.skipExtraction || injectionWarning(finalUrl, markdown)) return; // a page that tries to instruct an AI is not trusted for anything
       addContact(extractContactDetails(markdown, host, url), url, new Date(deps.clock.now()).toISOString());
     };
@@ -573,9 +576,9 @@ export async function runResearchPipeline(rawInput: ResearchJobInput, deps: Pipe
       }
     }
 
-    // 7c. The main-content read drops header and footer, where most contact details sit. When no email or phone was found, read the home page once more
+    // 7c. The main-content read drops header and footer, where most contact details and the company's social links sit. When no email or phone was found, or no LinkedIn company link, read the home page once more
     // with header and footer (robots.txt already allowed it; one more request on the same rate limit).
-    if (deps.fetchFullPage && !options.skipExtraction && pagesRead > 0 && (stop === null || stop.status === "RESEARCHED") && contactCounts.contact_email + contactCounts.contact_phone === 0) {
+    if (deps.fetchFullPage && !options.skipExtraction && pagesRead > 0 && (stop === null || stop.status === "RESEARCHED") && (contactCounts.contact_email + contactCounts.contact_phone === 0 || !sawLinkedinCompany)) {
       const home = `https://${host}/`;
       if (robots.isAllowed(home) && !(deps.isCancelled && (await deps.isCancelled()))) {
         try {
