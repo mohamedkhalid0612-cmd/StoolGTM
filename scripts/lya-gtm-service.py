@@ -1,8 +1,9 @@
-"""Serve the LYA-GTM-v1 qualification checkpoint on 127.0.0.1:8766 (LYA_HOST and LYA_PORT change that, for a container: 0.0.0.0).
+"""Serve the LYA-GTM-v1 qualification checkpoint on 127.0.0.1:8766 (LYA_HOST and LYA_PORT change that, for a container: 0.0.0.0). With LYA_TOKEN set, /qualify needs the header Authorization: Bearer <token>.
 
 Use the Python environment from the model project and pass the local checkpoint
 directory as the only argument. The service runs offline.
 """
+import hmac
 import json
 import math
 import os
@@ -33,7 +34,17 @@ def probability(model, state):
 
 
 def serve(model):
+    token = os.environ.get("LYA_TOKEN", "").strip()
+
     class Handler(BaseHTTPRequestHandler):
+        timeout = 10  # a slow or stuck caller must not hold the single worker
+
+        def allowed(self):
+            if not token:
+                return True
+            sent = self.headers.get("Authorization", "")
+            return hmac.compare_digest(sent.encode(), ("Bearer " + token).encode())
+
         def reply(self, status, body):
             data = json.dumps(body).encode()
             self.send_response(status)
@@ -54,6 +65,9 @@ def serve(model):
         def do_POST(self):
             if self.path != "/qualify":
                 self.reply(404, {})
+                return
+            if not self.allowed():
+                self.reply(401, {})
                 return
             if self.headers.get_content_type() != "application/json":
                 self.reply(415, {})

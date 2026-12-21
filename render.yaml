@@ -1,0 +1,59 @@
+# Render Blueprint: the StoolGTM website on Render's free web service (see deploy/render/README.md).
+# Secrets are NOT in this file: every "sync: false" value is typed by the owner in Render's dashboard.
+# Free plan: 512 MB memory, sleeps after 15 minutes without visitors, local files are lost on restart.
+services:
+  - type: web
+    name: stoolgtm
+    runtime: node
+    plan: free
+    region: singapore
+    autoDeploy: false
+    # --ignore-scripts: the Supabase CLI package downloads a binary in its install step; the server does not need it.
+    buildCommand: npm ci --ignore-scripts && NODE_OPTIONS=--max-old-space-size=3072 node node_modules/next/dist/bin/next build
+    # A lower memory cap than the machine's 512 MB so a busy moment is slow instead of killed.
+    startCommand: NODE_OPTIONS=--max-old-space-size=400 node node_modules/next/dist/bin/next start -p $PORT
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      # Supabase (the same project as today)
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: SUPABASE_DB_URL
+        sync: false
+      # AI: the free NVIDIA service through the adapter. The placeholder is never used as a key.
+      - key: AI_PROVIDER
+        value: anthropic
+      - key: ANTHROPIC_API_KEY
+        value: unused-placeholder
+      - key: AI_COMPAT_BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      - key: AI_COMPAT_MODEL
+        value: qwen/qwen4-35b-a3b
+      - key: AI_COMPAT_JSON_MODE
+        value: none
+      - key: AI_COMPAT_API_KEY
+        sync: false
+      # Website reading and discovery
+      - key: FETCH_PROVIDER
+        value: firecrawl
+      - key: DISCOVERY_PROVIDER
+        value: firecrawl
+      - key: DISCOVERY_ALLOW_REAL
+        value: "1"
+      - key: FIRECRAWL_API_KEY
+        sync: false
+      # Research runs happen inside the website process
+      - key: RUN_DISPATCHER
+        value: inprocess
+      # LAYA runs on the owner's computer, reached through a Cloudflare Tunnel. Both change when the tunnel is restarted (the address) or created (the password).
+      - key: LYA_GTM_URL
+        sync: false
+      - key: LYA_GTM_TOKEN
+        sync: false
+      # Autopilot's own timer is NOT set here: a sleeping site would not run it. See the guide for an outside scheduler.

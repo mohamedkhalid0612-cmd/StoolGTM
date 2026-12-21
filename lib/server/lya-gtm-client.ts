@@ -2,8 +2,16 @@ import { LeadQualificationScore, type Candidate, type LeadGenContext } from "@/l
 import type { DecisionMakerPost } from "@/lib/research/linkedin-activity";
 import { redactForModel } from "@/lib/research/discovery/contact";
 
-/** The LYA-GTM service address. This computer by default; a server with the service in another container sets LYA_GTM_URL (for example http://laya:8766). */
-const QUALIFICATION_URL = `${(process.env.LYA_GTM_URL?.trim() || "http://127.0.0.1:8766").replace(/\/+$/, "")}/qualify`;
+/** The LYA-GTM service address, read on every call. This computer by default; a website hosted elsewhere sets LYA_GTM_URL to the address of the service (for example a Cloudflare Tunnel address). */
+function qualificationUrl(): string {
+  return `${(process.env.LYA_GTM_URL?.trim() || "http://127.0.0.1:8766").replace(/\/+$/, "")}/qualify`;
+}
+
+/** When the service is reachable from the internet it asks for a shared password (LYA_TOKEN there, LYA_GTM_TOKEN here). */
+function qualificationHeaders(): Record<string, string> {
+  const token = process.env.LYA_GTM_TOKEN?.trim();
+  return token ? { "Content-Type": "application/json", Authorization: `Bearer ${token}` } : { "Content-Type": "application/json" };
+}
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
 
 export interface LyaWebsiteExcerpt {
@@ -53,9 +61,9 @@ export async function scoreShortlist(
   });
 
   try {
-    const response = await fetch(QUALIFICATION_URL, {
+    const response = await fetch(qualificationUrl(), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: qualificationHeaders(),
       body: JSON.stringify({ states }),
       redirect: "error",
       signal: AbortSignal.timeout(35_000),
