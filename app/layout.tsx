@@ -16,6 +16,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className={inter.variable}>
+      <head><script async src="http://localhost:3000/sdk/v1.js" data-site="EYxgXNcF2e9UmH8s4f8yqNMdOm8ZMIgssj4GMX6aOXY"></script></head>
       <body className="antialiased">
         <Providers>{children}</Providers>
       </body>
